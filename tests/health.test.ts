@@ -1,10 +1,10 @@
 import { test, expect } from "bun:test";
-import { createRoutes } from "../src/server/app";
+import { startTestServer } from "./helpers";
 
 test("health route responds", async () => {
-  const server = Bun.serve({ port: 0, routes: createRoutes({} as never) });
-  const res = await fetch(`${server.url}api/health`);
+  const s = startTestServer();
+  const res = await fetch(`${s.url}/api/health`);
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ ok: true });
-  server.stop(true);
+  s.stop();
 });

@@ -1,10 +1,17 @@
+import { mkdirSync } from "node:fs";
 import index from "../web/index.html";
 import { createRoutes } from "./app";
+import { createDb } from "./db";
+import { createGateway } from "./gateway";
+import { keysFor } from "./env";
+
+mkdirSync("data", { recursive: true });
+const deps = { db: createDb("data/checkout.sqlite"), gateway: createGateway(), keysFor };
 
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   routes: {
-    ...createRoutes({} as never),
+    ...createRoutes(deps),
     "/api/*": () => Response.json({ error: "Not found" }, { status: 404 }),
     "/*": index,
   },
