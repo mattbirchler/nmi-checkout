@@ -2,7 +2,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import type { Receipt } from "../../shared/public";
 import { formatMoney } from "../../shared/amount";
 import { fetchReceipt } from "./api";
-import { googleFontUrl, themeVars } from "./theme";
+import { themeVars } from "./theme";
+import { useGoogleFont } from "./useGoogleFont";
 import { CardBrand, cardBrandName } from "./CardBrand";
 import { Unavailable } from "./Unavailable";
 import { formatCalendarDate, formatPaidAt, summaryRows } from "./receiptFormat";
@@ -13,18 +14,6 @@ type Props = {
   /** The `payment` query parameter, or null when the link has none. */
   paymentId: string | null;
 };
-
-// Mirrors the hook inside CheckoutPage.tsx, which is not exported.
-function useGoogleFont(font: string | undefined) {
-  useEffect(() => {
-    if (!font) return;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = googleFontUrl(font);
-    document.head.appendChild(link);
-    return () => link.remove();
-  }, [font]);
-}
 
 /** Shown while the receipt loads. The branding is not known yet, so it uses the neutral page colors. */
 function ReceiptSkeleton() {
@@ -60,7 +49,7 @@ function ReceiptView({ receipt }: { receipt: Receipt }) {
 
   return (
     <div className="receipt" data-theme={branding.theme} style={themeVars(branding) as CSSProperties}>
-      {receipt.mode === "test" && <div className="receipt-ribbon">Test mode</div>}
+      {receipt.mode === "test" && <div className="test-ribbon">Test mode</div>}
 
       <div className="receipt-stage">
         <main className="receipt-card">

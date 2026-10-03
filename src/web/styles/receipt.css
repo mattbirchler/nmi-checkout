@@ -8,7 +8,7 @@
 
   Sections
     1. Root and derived tones
-    2. Test ribbon
+    2. Test ribbon (in shared.css)
     3. Stage and card
     4. Identity: logo and merchant name
     5. Hero: check mark, title, amount, thank-you message
@@ -52,24 +52,7 @@
 .receipt :where(h1, p, dl, dd) { margin: 0; }
 :where(.receipt) .receipt-figure { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 
-/* ---------- 2. Test ribbon (matches the checkout's) ---------- */
-
-:where(.receipt) .receipt-ribbon {
-  flex: none;
-  padding: 6px var(--space-4);
-  background: #FFF1CC;
-  color: #6B4500;
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  line-height: 20px;
-  text-align: center;
-  box-shadow: inset 0 -1px 0 rgb(107 69 0 / 0.14);
-}
-.receipt[data-theme="dark"] .receipt-ribbon {
-  background: #3A2C0A;
-  color: #FFD98A;
-  box-shadow: inset 0 -1px 0 rgb(255 217 138 / 0.16);
-}
+/* ---------- 2. Test ribbon: see shared.css ---------- */
 
 /* ---------- 3. Stage and card ---------- */
 
@@ -219,13 +202,8 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
-:where(.receipt) .card-brand {
-  flex: none;
-  display: block;
-  width: 26px;
-  height: 18px;
-  border-radius: 3px;
-}
+/* The mark itself is in shared.css. Here it sits beside one line of text. */
+:where(.receipt) .card-brand { width: 26px; height: 18px; }
 :where(.receipt) .receipt-reference { user-select: all; }
 
 /* ---------- 7. Schedule notice ---------- */
@@ -369,7 +347,7 @@
     background: none;
     color-scheme: light;
   }
-  .receipt .receipt-ribbon,
+  .receipt .test-ribbon,
   .receipt .receipt-print { display: none; }
 
   .receipt .receipt-stage { display: block; padding: 0; }

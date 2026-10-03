@@ -11,6 +11,9 @@
   --space-8: 64px;
   --space-9: 96px;
 
+  /* Between one field and the next: a half step under --space-5, so a form reads as one group. */
+  --field-gap: 20px;
+
   /* Type scale */
   --text-label: 13px;
   --text-body: 15px;

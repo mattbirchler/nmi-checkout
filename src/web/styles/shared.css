@@ -1,0 +1,27 @@
+/*
+  Pieces the checkout page and the receipt page both draw: the test mode ribbon and the card brand mark.
+  Scoped to either root with :where(), which adds no specificity, so each page can still adjust them.
+*/
+
+/* ---------- Test ribbon ---------- */
+
+:where(.checkout, .receipt) .test-ribbon {
+  flex: none;
+  padding: 6px var(--space-4);
+  background: #FFF1CC;
+  color: #6B4500;
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: 20px;
+  text-align: center;
+  box-shadow: inset 0 -1px 0 rgb(107 69 0 / 0.14);
+}
+:where(.checkout, .receipt)[data-theme="dark"] .test-ribbon {
+  background: #3A2C0A;
+  color: #FFD98A;
+  box-shadow: inset 0 -1px 0 rgb(255 217 138 / 0.16);
+}
+
+/* ---------- Card brand mark ---------- */
+
+:where(.checkout, .receipt) .card-brand { flex: none; display: block; border-radius: 3px; }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react";
 import type { PublicCheckout } from "../../shared/public";
 import { computeTotals, formatMoney, parseAmountInput, type Totals } from "../../shared/amount";
-import { googleFontUrl, themeVars } from "./theme";
+import { themeVars } from "./theme";
+import { useGoogleFont } from "./useGoogleFont";
 import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formState";
 import { submitPayment } from "./api";
 import { payOutcome, type PayOutcome } from "./payOutcome";
@@ -27,16 +28,6 @@ type Props = {
   /** Rendered inside the builder's preview pane: fills its container and leaves the document title alone. */
   preview?: boolean;
 };
-
-function useGoogleFont(font: string) {
-  useEffect(() => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = googleFontUrl(font);
-    document.head.appendChild(link);
-    return () => link.remove();
-  }, [font]);
-}
 
 /** The total to charge, or null while a custom amount is missing or out of range. */
 function totalsFor(charge: PublicCheckout["charge"], amountText: string): Totals | null {
