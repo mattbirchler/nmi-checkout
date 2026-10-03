@@ -65,3 +65,21 @@ test("keysFor", () => {
   expect(keysFor("test", env)).toEqual({ securityKey: "a", v4Key: "b", tokenizationKey: "c" });
   expect(keysFor("live", env)).toBeNull();
 });
+
+test("add_subscription falls back to transactionid for subscriptionId", async () => {
+  const r = await createGateway(stub("response=1&responsetext=Subscription+added&transactionid=555&response_code=100"))
+    .transact("k", { recurring: "add_subscription" });
+  expect(r.subscriptionId).toBe("555");
+});
+
+test("subscription_id wins over transactionid on add_subscription", async () => {
+  const r = await createGateway(stub("response=1&transactionid=555&subscription_id=77"))
+    .transact("k", { recurring: "add_subscription" });
+  expect(r.subscriptionId).toBe("77");
+});
+
+test("a plain sale never gets a subscriptionId from transactionid", async () => {
+  const r = await createGateway(stub("response=1&transactionid=555&response_code=100"))
+    .transact("k", { type: "sale", amount: "1.00" });
+  expect(r.subscriptionId).toBeNull();
+});

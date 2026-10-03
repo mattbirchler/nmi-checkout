@@ -14,16 +14,18 @@ show("1. sale of 10.00 (expect approved)", approved);
 const declined = await gw.transact(keys.securityKey, { type: "sale", amount: "0.50", ...card });
 show("2. sale of 0.50 (expect declined, code 200)", declined);
 
+// The gateway does not return a generated vault ID, so we supply our own.
+const vaultId = `probe-${Date.now()}`;
 const vaulted = await gw.transact(keys.securityKey, {
-  type: "sale", amount: "11.00", ...card, customer_vault: "add_customer",
+  type: "sale", amount: "11.00", ...card, customer_vault: "add_customer", customer_vault_id: vaultId,
   stored_credential_indicator: "stored", initiated_by: "customer", first_name: "Probe", last_name: "Customer",
 });
-show("3. sale + add to vault (expect customerVaultId)", vaulted);
+show("3. sale + add to vault with our own ID (expect approved)", vaulted);
 
-if (vaulted.customerVaultId) {
-  show("4. vault lookup (expect brand, last4, exp, bin)", await gw.getVaultCustomer(keys.securityKey, vaulted.customerVaultId));
+if (vaulted.status === "approved") {
+  show("4. vault lookup (expect brand, last4, exp, bin)", await gw.getVaultCustomer(keys.securityKey, vaultId));
   show("5. sale with saved card (expect approved)", await gw.transact(keys.securityKey, {
-    type: "sale", amount: "12.00", customer_vault_id: vaulted.customerVaultId,
+    type: "sale", amount: "12.00", customer_vault_id: vaultId,
     stored_credential_indicator: "used", initiated_by: "customer",
   }));
 }

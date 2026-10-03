@@ -50,7 +50,10 @@ export function createGateway(fetchImpl: typeof fetch = fetch) {
         text: r.get("responsetext") ?? "",
         transactionId: r.get("transactionid") || null,
         customerVaultId: r.get("customer_vault_id") || null,
-        subscriptionId: r.get("subscription_id") || null,
+        subscriptionId:
+          r.get("subscription_id") ||
+          (params.recurring === "add_subscription" ? r.get("transactionid") : null) ||
+          null,
       };
     },
 
