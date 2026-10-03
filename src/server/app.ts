@@ -1,12 +1,13 @@
 import { parseConfig, type CheckoutConfig } from "../shared/config";
-import { toPublicCheckout, type Receipt, type SavedCard } from "../shared/public";
+import { toPublicCheckout, type PublicCheckout, type Receipt, type SavedCard } from "../shared/public";
 import { newId, type Db, type ReceiptSnapshot } from "./db";
 import type { Gateway } from "./gateway";
 import type { Keys } from "./env";
 import { parsedTemplates } from "../shared/templates";
 import { handlePay, receiptSnapshot } from "./pay";
+import { cachedAccountLookup, type AccountSurcharge, type SurchargeClient } from "./surcharge";
 
-export type Deps = { db: Db; gateway: Gateway; keysFor: (mode: "test" | "live") => Keys | null };
+export type Deps = { db: Db; gateway: Gateway; surcharge: SurchargeClient; keysFor: (mode: "test" | "live") => Keys | null };
 
 type Req = Request & { params: Record<string, string> };
 const notFound = () => Response.json({ error: "Not found" }, { status: 404 });
@@ -47,12 +48,48 @@ export function createRoutes(deps: Deps) {
     return c?.last4 ? { brand: c.brand, last4: c.last4, exp: c.exp } : null;
   }
 
+  // One cache per set of routes, so each server (and each test server) starts with nothing remembered.
+  const lookUpAccount = cachedAccountLookup((v4Key) => deps.surcharge.getAccount(v4Key));
+
+  /** The account's surcharge setting for a mode. Null without keys for it, or when the gateway could not be asked. */
+  async function accountSurcharge(mode: "test" | "live"): Promise<AccountSurcharge | null> {
+    const keys = keysFor(mode);
+    return keys ? lookUpAccount(mode, keys.v4Key) : null;
+  }
+
+  /**
+    What the checkout page is told about surcharging. Non-null only when all three hold: the checkout is live,
+    the merchant switched surcharging on, and the account has it enabled. A failed lookup counts as not enabled.
+  */
+  async function publicSurcharge(config: CheckoutConfig): Promise<PublicCheckout["surcharge"]> {
+    if (config.mode !== "live" || !config.surcharge.enabled || config.charge.type === "subscription") return null;
+    const account = await accountSurcharge("live");
+    return account?.enabled ? { displayPercent: account.displayPercent } : null;
+  }
+
   return {
     "/api/health": { GET: () => Response.json({ ok: true }) },
 
     // Only whether each mode has its keys, never the keys themselves.
     "/api/account": {
       GET: () => Response.json({ modes: { test: keysFor("test") !== null, live: keysFor("live") !== null } }),
+    },
+
+    // For the builder: whether this mode's account can surcharge, and the most it adds. `available` is false
+    // when the mode has no keys or the gateway could not be asked.
+    "/api/account/surcharge": {
+      GET: async (req: Request) => {
+        const modes = new URL(req.url).searchParams.getAll("mode");
+        const mode = modes[0];
+        if (modes.length !== 1 || (mode !== "test" && mode !== "live"))
+          return Response.json({ error: "mode must be test or live" }, { status: 400 });
+        const account = await accountSurcharge(mode);
+        return Response.json({
+          available: account !== null,
+          enabled: account?.enabled ?? false,
+          displayPercent: account?.enabled ? account.displayPercent : null,
+        });
+      },
     },
 
     "/api/templates": { GET: () => Response.json({ templates }) },
@@ -97,8 +134,8 @@ export function createRoutes(deps: Deps) {
         const row = db.getCheckout(req.params.id!);
         if (!row) return notFound();
         const keys = keysFor(row.config.mode);
-        const savedCard = await savedCardFor(row.config);
-        return Response.json(toPublicCheckout(row.id, row.config, keys?.tokenizationKey ?? null, savedCard));
+        const [savedCard, surcharge] = await Promise.all([savedCardFor(row.config), publicSurcharge(row.config)]);
+        return Response.json(toPublicCheckout(row.id, row.config, keys?.tokenizationKey ?? null, savedCard, surcharge));
       },
     },
 

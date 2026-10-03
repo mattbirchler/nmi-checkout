@@ -1,6 +1,7 @@
 import { createRoutes, type Deps } from "../src/server/app";
 import { createDb } from "../src/server/db";
 import type { Gateway, GatewayResult } from "../src/server/gateway";
+import type { AccountSurcharge, QuoteInput, SurchargeClient, SurchargeQuote } from "../src/server/surcharge";
 
 const approved: GatewayResult = {
   status: "approved", code: "100", text: "SUCCESS",
@@ -25,12 +26,32 @@ export function stubGateway(results: Partial<GatewayResult>[] = []) {
 
 /** Distinctive values, so a test can search a response for a leaked key. */
 export const STUB_KEYS = { securityKey: "stub-security-key-9f3", v4Key: "stub-v4-key-7c1", tokenizationKey: "pk_test" };
+export const STUB_LIVE_KEYS = { securityKey: "stub-live-security-key-2d8", v4Key: "stub-live-v4-key-5e4", tokenizationKey: "pk_live" };
+
+/**
+  An account with surcharging on at 3.00%, where every card may carry 3% of the amount, rounded down.
+  Records the key and input of each call. Pass `getAccount` or `quote` to answer differently.
+*/
+export function stubSurcharge(overrides: Partial<SurchargeClient> = {}) {
+  const accountCalls: string[] = [];
+  const quoteCalls: { v4Key: string; input: QuoteInput }[] = [];
+  const getAccount = overrides.getAccount
+    ?? (async (): Promise<AccountSurcharge | null> => ({ enabled: true, percent: 3, displayPercent: "3.00" }));
+  const quote = overrides.quote ?? (async (_key: string, input: QuoteInput): Promise<SurchargeQuote> =>
+    ({ allowed: true, amount: Math.floor(input.amount * 3 / 100), percent: 3, reason: "merchant_cap", requestId: "req_stub" }));
+  const client: SurchargeClient & { accountCalls: string[]; quoteCalls: typeof quoteCalls } = {
+    accountCalls, quoteCalls,
+    async getAccount(v4Key) { accountCalls.push(v4Key); return getAccount(v4Key); },
+    async quote(v4Key, input) { quoteCalls.push({ v4Key, input }); return quote(v4Key, input); },
+  };
+  return client;
+}
 
 export function startTestServer(overrides: Partial<Deps> = {}) {
   const db = createDb(":memory:");
   const gateway = stubGateway();
   const deps: Deps = {
-    db, gateway,
+    db, gateway, surcharge: stubSurcharge(),
     keysFor: (mode) => mode === "test" ? STUB_KEYS : null,
     ...overrides,
   };

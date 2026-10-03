@@ -40,3 +40,17 @@ Observed in Chromium on 2026-10-03 against the test tokenization key, inline var
 - **Console errors without wallet options.** On load and on every `configure()`, Collect.js prepares Apple Pay and Google Pay requests and logs "Could not create PaymentRequestAbstraction" unless `country`, `currency` and `price` are present, even when no wallet button exists. The hook passes `US`, `USD` and `0.00` (as `data-*` attributes on the script and as `configure()` keys) to keep the console clean. A surcharge integration would need the real price there (see `surcharging-with-collectjs.md`).
 - **Tokens are single use, and a second `startPaymentRequest()` works.** After a decline the page tokenizes again without redrawing the fields, and what the customer typed stays in place.
 - **Token response.** `{ token, card: { number: "411111******1111", type: "visa", ... } }`, as the brief describes.
+
+## Surcharging
+Observed with `scripts/probe-surcharge.ts` on 2026-10-03. Base `https://secure.nmi.com/api/v4`, authenticated with the header `Authorization: <v4 key>` and no prefix. Both calls are read-only and create nothing. No keys or account identifiers recorded here.
+
+The probe asks each account for its configuration (`GET /customer_fees/config`), then checks three BINs on a $25.00 amount at a San Francisco, CA address (`POST /surcharge/eligibility`).
+
+- **Live account, configuration.** HTTP 200. Surcharging is enabled, with a fixed `value` of 3 percent (shown as 3.00%).
+- **Live account, credit BIN `45463411`.** HTTP 200. `allowed: true`, `max_percent` 2.49, `max_amount` 0.62 (62 cents), `applied_cap: merchant_cap`, `request_id` present.
+- **The quoted rate is lower than the configured rate.** The account says 3.00% and the card is quoted 2.49%. The page must show the quoted rate for a card and treat the configured rate only as an "up to" figure.
+- **Live account, debit BIN `45397850`.** HTTP 200. `allowed: false`, percent and amount null, `applied_cap: non_credit_card`, `request_id` present.
+- **Live account, BIN `411111`.** HTTP 200. `allowed: false`, `applied_cap: non_credit_card`. The usual test card (`4111111111111111`) is listed as "Visa Other" in the API reference and is not surcharged, so it cannot be used to see a surcharge. Use the `45463411` BIN for that.
+- **Test account, configuration.** HTTP 200. It reports surcharging enabled, with a `value` of 2.8 percent (shown as 2.80%).
+- **Test account, eligibility.** HTTP 403 for all three BINs, so every quote comes back as `unavailable` (no surcharge). The test account's configuration says enabled, but it cannot run an eligibility check on this host. Surcharging never applies to test checkouts in this project, so nothing depends on it.
+- **Rounding.** 2.49% of $25.00 is 62.25 cents; the gateway already returns 0.62. The client still rounds `max_amount` down to the cent and never up.

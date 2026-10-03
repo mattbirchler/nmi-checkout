@@ -43,7 +43,20 @@ test("rejects surcharge on test and on subscriptions", () => {
   });
   expect(onTest.ok).toBe(false);
   expect(onSub.ok).toBe(false);
-  expect(parseConfig({ ...minimal, mode: "live", surcharge: { enabled: true } }).ok).toBe(true);
+  expect(parseConfig({ ...minimal, mode: "live", fields: { billingAddress: "required" }, surcharge: { enabled: true } }).ok).toBe(true);
+});
+
+test("surcharging needs a required billing address", () => {
+  const live = (billingAddress?: string) => parseConfig({
+    ...minimal, mode: "live", surcharge: { enabled: true }, ...(billingAddress ? { fields: { billingAddress } } : {}),
+  });
+  expect(live("required").ok).toBe(true);
+  for (const r of [live("optional"), live("off"), live()]) {
+    expect(r).toEqual({ ok: false, errors: [{ field: "fields.billingAddress", message: "Surcharging needs a required billing address" }] });
+  }
+  // With surcharging off, the billing address is the merchant's choice.
+  for (const billingAddress of ["off", "optional", "required"])
+    expect(parseConfig({ ...minimal, mode: "live", fields: { billingAddress } }).ok).toBe(true);
 });
 
 test("rejects presets below the minimum, duplicate custom field ids and empty dropdowns", () => {

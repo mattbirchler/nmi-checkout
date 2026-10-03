@@ -83,16 +83,17 @@ test("null is omitted when it is the default and kept when it differs from a non
   expect(minimalBody(parsed({ name: "x", charge: fixed, content: { thankYou: "" } })).content).toEqual({ thankYou: "" });
 });
 
-test("surcharge needs live mode, and the body carries both", () => {
-  const body = minimalBody(parsed({ name: "x", mode: "live", charge: fixed, surcharge: { enabled: true } }));
-  expect(body).toEqual({ name: "x", mode: "live", charge: fixed, surcharge: { enabled: true } });
+test("surcharge needs live mode and a required billing address, and the body carries all three", () => {
+  const billing = { billingAddress: "required" };
+  const body = minimalBody(parsed({ name: "x", mode: "live", charge: fixed, fields: billing, surcharge: { enabled: true } }));
+  expect(body).toEqual({ name: "x", mode: "live", charge: fixed, fields: billing, surcharge: { enabled: true } });
   expectRoundTrip(parsed(body));
 });
 
 test("keys come in a stable, readable order", () => {
   const body = minimalBody(parsed({
     surcharge: { enabled: true }, customer: { offerSave: true }, branding: { theme: "dark" }, content: { headline: "H" },
-    fields: { phone: "optional" }, charge: fixed, mode: "live", name: "x",
+    fields: { phone: "optional", billingAddress: "required" }, charge: fixed, mode: "live", name: "x",
   }));
   expect(Object.keys(body)).toEqual(["name", "mode", "charge", "fields", "content", "branding", "customer", "surcharge"]);
 });
@@ -146,7 +147,9 @@ function generate(rnd: () => number): unknown {
     name: str(), mode, charge,
     fields: {
       ...(maybe() ? { email: mode3() } : {}), ...(maybe() ? { phone: mode3() } : {}), ...(maybe() ? { company: mode3() } : {}),
-      ...(maybe() ? { billingAddress: mode3() } : {}), ...(maybe() ? { shippingAddress: mode3() } : {}),
+      // Surcharging needs a required billing address; otherwise any setting, or none, is valid.
+      ...(surchargeOn ? { billingAddress: "required" } : maybe() ? { billingAddress: mode3() } : {}),
+      ...(maybe() ? { shippingAddress: mode3() } : {}),
       custom: many(4, (i) => {
         const t = pick(["text", "dropdown", "checkbox"] as const);
         return {

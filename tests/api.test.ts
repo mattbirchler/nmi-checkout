@@ -1,5 +1,5 @@
 import { test, expect, afterEach, spyOn } from "bun:test";
-import { startTestServer, json, stubGateway, STUB_KEYS } from "./helpers";
+import { startTestServer, json, stubGateway, stubSurcharge, STUB_KEYS, STUB_LIVE_KEYS } from "./helpers";
 import { parseConfig } from "../src/shared/config";
 
 let s: ReturnType<typeof startTestServer>;
@@ -58,7 +58,8 @@ test("public view has the tokenization key and no secrets, vault id or internal 
   const text = await res.text();
   const pub = JSON.parse(text);
   expect(Object.keys(pub).sort()).toEqual(
-    ["branding", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "tokenizationKey"]);
+    ["branding", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "surcharge", "tokenizationKey"]);
+  expect(pub.surcharge).toBeNull();
   expect(pub.tokenizationKey).toBe("pk_test");
   expect(pub.savedCard).toEqual({ brand: "visa", last4: "1111", exp: "1029" });
   expect(pub.offerSave).toBe(true);
@@ -163,5 +164,149 @@ test("saved card route turns a gateway failure into null and logs it without the
     for (const secret of [STUB_KEYS.securityKey, "vault_ok"]) expect(logged[0]).not.toContain(secret);
   } finally {
     error.mockRestore();
+  }
+});
+
+// ---- surcharging ---------------------------------------------------------------------------------------------
+
+const bothModes = (mode: "test" | "live") => (mode === "live" ? STUB_LIVE_KEYS : STUB_KEYS);
+const ALL_KEYS = [...Object.values(STUB_KEYS), ...Object.values(STUB_LIVE_KEYS)];
+const surchargeOn = { ...fixed, mode: "live", fields: { billingAddress: "required" }, surcharge: { enabled: true } };
+
+const accountSurcharge = async (query: string) => {
+  const res = await fetch(`${s.url}/api/account/surcharge${query}`);
+  return { res, text: await res.text() };
+};
+
+test("account surcharge route reports each mode's setting, asking with that mode's v4 key and never returning a key", async () => {
+  const surcharge = stubSurcharge({
+    getAccount: async (key) => key === STUB_LIVE_KEYS.v4Key
+      ? { enabled: true, percent: null, displayPercent: "3.00" }
+      : { enabled: true, percent: 2.5, displayPercent: "2.50" },
+  });
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const live = await accountSurcharge("?mode=live");
+  expect(live.res.status).toBe(200);
+  expect(JSON.parse(live.text)).toEqual({ available: true, enabled: true, displayPercent: "3.00" });
+  const testMode = await accountSurcharge("?mode=test");
+  expect(testMode.res.status).toBe(200);
+  expect(JSON.parse(testMode.text)).toEqual({ available: true, enabled: true, displayPercent: "2.50" });
+  expect(surcharge.accountCalls).toEqual([STUB_LIVE_KEYS.v4Key, STUB_KEYS.v4Key]);
+  for (const key of ALL_KEYS) expect(live.text + testMode.text).not.toContain(key);
+});
+
+test("account surcharge route reports an account without surcharging as available and not enabled", async () => {
+  s = startTestServer({ surcharge: stubSurcharge({ getAccount: async () => ({ enabled: false, percent: 3, displayPercent: "3.00" }) }) });
+  expect(JSON.parse((await accountSurcharge("?mode=test")).text)).toEqual({ available: true, enabled: false, displayPercent: null });
+});
+
+test("account surcharge route is unavailable without keys for the mode, and does not ask the gateway", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ surcharge });
+  const { res, text } = await accountSurcharge("?mode=live");
+  expect(res.status).toBe(200);
+  expect(JSON.parse(text)).toEqual({ available: false, enabled: false, displayPercent: null });
+  expect(surcharge.accountCalls).toEqual([]);
+});
+
+test("account surcharge route is unavailable when the lookup fails or throws", async () => {
+  const failing = [
+    stubSurcharge({ getAccount: async () => null }),
+    stubSurcharge({ getAccount: async (key) => { throw new Error(`down for ${key}`); } }),
+  ];
+  for (const surcharge of failing) {
+    s = startTestServer({ surcharge });
+    const { res, text } = await accountSurcharge("?mode=test");
+    expect(res.status).toBe(200);
+    expect(JSON.parse(text)).toEqual({ available: false, enabled: false, displayPercent: null });
+    for (const key of ALL_KEYS) expect(text).not.toContain(key);
+    s.stop();
+  }
+});
+
+test("account surcharge route refuses a missing or unknown mode", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  for (const query of ["", "?mode=", "?mode=prod", "?mode=LIVE", "?mode=test&mode=live"]) {
+    const { res, text } = await accountSurcharge(query);
+    expect(res.status).toBe(400);
+    expect(JSON.parse(text)).toEqual({ error: "mode must be test or live" });
+  }
+  expect(surcharge.accountCalls).toEqual([]);
+});
+
+test("the account's surcharge setting is asked for once, then remembered", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(surchargeOn);
+  await accountSurcharge("?mode=live");
+  await fetch(`${s.url}/api/checkouts/${data.id}/public`);
+  await fetch(`${s.url}/api/checkouts/${data.id}/public`);
+  await accountSurcharge("?mode=live");
+  expect(surcharge.accountCalls).toEqual([STUB_LIVE_KEYS.v4Key]);
+});
+
+const publicView = async (body: unknown) => {
+  const { data } = await create(body);
+  const res = await fetch(`${s.url}/api/checkouts/${data.id}/public`);
+  return { res, text: await res.text() };
+};
+
+test("public view carries the surcharge rate on a live checkout with surcharging on, and no key", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { res, text } = await publicView(surchargeOn);
+  expect(res.status).toBe(200);
+  const pub = JSON.parse(text);
+  expect(Object.keys(pub).sort()).toEqual(
+    ["branding", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "surcharge", "tokenizationKey"]);
+  expect(pub.surcharge).toEqual({ displayPercent: "3.00" });
+  expect(pub.tokenizationKey).toBe("pk_live");
+  expect(surcharge.accountCalls).toEqual([STUB_LIVE_KEYS.v4Key]);
+  for (const secret of [STUB_KEYS.securityKey, STUB_KEYS.v4Key, STUB_LIVE_KEYS.securityKey, STUB_LIVE_KEYS.v4Key]) {
+    expect(text).not.toContain(secret);
+  }
+});
+
+test("public view has no surcharge on a test checkout or with the setting off, and does not ask the gateway", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  for (const body of [fixed, { ...fixed, fields: { billingAddress: "required" } }, { ...surchargeOn, surcharge: { enabled: false } }]) {
+    expect(JSON.parse((await publicView(body)).text).surcharge).toBeNull();
+  }
+  expect(surcharge.accountCalls).toEqual([]);
+});
+
+test("public view has no surcharge when the account does not have surcharging on", async () => {
+  s = startTestServer({
+    keysFor: bothModes,
+    surcharge: stubSurcharge({ getAccount: async () => ({ enabled: false, percent: 3, displayPercent: "3.00" }) }),
+  });
+  expect(JSON.parse((await publicView(surchargeOn)).text).surcharge).toBeNull();
+});
+
+test("public view has no surcharge without live keys", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ surcharge });
+  const pub = JSON.parse((await publicView(surchargeOn)).text);
+  expect(pub.surcharge).toBeNull();
+  expect(pub.tokenizationKey).toBeNull();
+  expect(surcharge.accountCalls).toEqual([]);
+});
+
+test("public view still loads, without a surcharge, when the account lookup fails or throws", async () => {
+  const failing = [
+    stubSurcharge({ getAccount: async () => null }),
+    stubSurcharge({ getAccount: async (key) => { throw new Error(`down for ${key}`); } }),
+  ];
+  for (const surcharge of failing) {
+    s = startTestServer({ keysFor: bothModes, surcharge });
+    const { res, text } = await publicView(surchargeOn);
+    expect(res.status).toBe(200);
+    const pub = JSON.parse(text);
+    expect(pub.surcharge).toBeNull();
+    expect(pub.charge).toEqual({ type: "fixed", amount: 2500, description: "" });
+    for (const key of [STUB_LIVE_KEYS.securityKey, STUB_LIVE_KEYS.v4Key]) expect(text).not.toContain(key);
+    s.stop();
   }
 });

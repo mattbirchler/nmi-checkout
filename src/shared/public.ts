@@ -13,15 +13,18 @@ export type PublicCheckout = {
   content: CheckoutConfig["content"];
   branding: CheckoutConfig["branding"];
   offerSave: boolean;
+  /** Set only when a surcharge can apply. `displayPercent` is the most a credit card could be surcharged, as "3.00". */
+  surcharge: { displayPercent: string } | null;
 };
 
 export function toPublicCheckout(
   id: string, config: CheckoutConfig, tokenizationKey: string | null, savedCard: SavedCard | null,
+  surcharge: PublicCheckout["surcharge"] = null,
 ): PublicCheckout {
   return {
     id, mode: config.mode, tokenizationKey, savedCard,
     charge: config.charge, fields: config.fields, content: config.content, branding: config.branding,
-    offerSave: config.customer.offerSave,
+    offerSave: config.customer.offerSave, surcharge,
   };
 }
 

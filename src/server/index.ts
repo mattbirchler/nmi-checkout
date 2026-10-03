@@ -4,10 +4,11 @@ import { createRoutes } from "./app";
 import { createDb } from "./db";
 import { createGateway } from "./gateway";
 import { keysFor } from "./env";
+import { createSurchargeClient } from "./surcharge";
 import { seedOnce } from "./seed";
 
 mkdirSync("data", { recursive: true });
-const deps = { db: createDb("data/checkout.sqlite"), gateway: createGateway(), keysFor };
+const deps = { db: createDb("data/checkout.sqlite"), gateway: createGateway(), surcharge: createSurchargeClient(), keysFor };
 
 const seeded = seedOnce(deps.db);
 if (seeded) console.log(`Added ${seeded} sample checkouts`);
