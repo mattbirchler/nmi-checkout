@@ -1,5 +1,6 @@
 import type { CheckoutConfig, FieldError } from "../../shared/config";
 import type { SavedCard } from "../../shared/public";
+import type { SurchargeAccount } from "./surchargeToggle";
 
 export type CheckoutView = { id: string; url: string; config: CheckoutConfig };
 export type CheckoutSummary = CheckoutView & { createdAt: string; updatedAt: string };
@@ -85,6 +86,11 @@ export const merchantApi = {
 
   async getAccount(): Promise<Account> {
     return (await expectOk(await fetch("/api/account"))).json();
+  },
+
+  /** Whether the account behind a mode can surcharge, and the most it adds. */
+  async getSurchargeAccount(mode: CheckoutConfig["mode"]): Promise<SurchargeAccount> {
+    return (await expectOk(await fetch(`/api/account/surcharge?mode=${mode}`))).json();
   },
 
   async getTemplates(): Promise<MerchantTemplate[]> {

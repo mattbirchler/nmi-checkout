@@ -11,6 +11,8 @@ type Props = {
   device: PreviewDevice;
   /** The card a returning customer would be offered, when the checkout names one. The vault ID itself never comes here. */
   savedCard: SavedCard | null;
+  /** The most a credit card could be surcharged, as "3.00", when a customer of this checkout would be told so. */
+  surchargePercent: string | null;
 };
 
 /** How long the frame takes to change shape. The stylesheet's transition uses the same figure. */
@@ -37,10 +39,14 @@ const MoreIcon = () => (
  * The real checkout page, in a browser window or a phone. The page stays mounted while the configuration
  * and the device change, so anything typed into it while exploring is kept.
  */
-export function Preview({ config, id, device, savedCard }: Props) {
+export function Preview({ config, id, device, savedCard, surchargePercent }: Props) {
   const pane = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null);
-  const checkout = useMemo(() => toPublicCheckout(id, config, "preview", savedCard), [id, config, savedCard]);
+  // With a rate, the page shows what a customer sees before a card is entered. A preview never asks for a quote.
+  const checkout = useMemo(
+    () => toPublicCheckout(id, config, "preview", savedCard, surchargePercent === null ? null : { displayPercent: surchargePercent }),
+    [id, config, savedCard, surchargePercent],
+  );
 
   useLayoutEffect(() => {
     const el = pane.current!;

@@ -11,13 +11,14 @@ import { ContentSection, describeContent } from "./editor/ContentSection";
 import { Segmented, type Option } from "./editor/controls";
 import { GetLink } from "./GetLink";
 import { describeFields, FieldsSection } from "./editor/FieldsSection";
-import { describePayment, PaymentSection } from "./editor/PaymentSection";
+import { describePayment, PaymentSection, SURCHARGE_TURNED_OFF } from "./editor/PaymentSection";
 import { Section } from "./editor/Section";
 import { MerchantShell, useMerchantFont } from "./MerchantShell";
 import { Preview } from "./Preview";
 import { defaultDevice, type PreviewDevice } from "./previewFrame";
 import type { SaveStatus } from "./saveQueue";
 import { placeOfError, unsavedOnLeave, type Place } from "./saveState";
+import { previewSurcharge } from "./surchargeToggle";
 import { useCheckoutEditor, type CheckoutEditor } from "./useCheckoutEditor";
 
 const icon = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true } as const;
@@ -164,9 +165,9 @@ const SECTIONS: { id: SectionId; title: string; summary: (config: CheckoutConfig
 ];
 
 /** The settings inside a section. */
-function SectionBody({ id, editor }: { id: SectionId; editor: CheckoutEditor }) {
+function SectionBody({ id, editor, onShowSurcharge }: { id: SectionId; editor: CheckoutEditor; onShowSurcharge: () => void }) {
   if (id === "charge") return <ChargeSection editor={editor} />;
-  if (id === "fields") return <FieldsSection editor={editor} />;
+  if (id === "fields") return <FieldsSection editor={editor} onShowSurcharge={onShowSurcharge} />;
   if (id === "content") return <ContentSection editor={editor} />;
   if (id === "branding") return <BrandingSection editor={editor} />;
   return <PaymentSection editor={editor} />;
@@ -181,8 +182,10 @@ type TabKey = (typeof TABS)[number]["key"];
 /** Where each tab's pane was scrolled to when it was last left. */
 type PaneScroll = Record<TabKey, number>;
 
-function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup, scrolled }: {
+function EditorPane({ editor, tab, onTab, openSection, onOpen, onShowSurcharge, lookup, scrolled }: {
   editor: CheckoutEditor; tab: TabKey; onTab: (tab: TabKey) => void; openSection: SectionId; onOpen: (id: SectionId) => void;
+  /** Opens "Payment options" and puts the focus on the surcharge switch. */
+  onShowSurcharge: () => void;
   lookup: SavedCardLookup; scrolled: { current: PaneScroll };
 }) {
   // The headers describe the checkout as it is saved. A half-typed value is not a charge that can be described.
@@ -247,12 +250,15 @@ function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup, scrolled 
       <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-editor`} aria-labelledby={`${ids}-tab-editor`} data-pane="editor" hidden={tab !== "editor"} ref={scroller}>
         {SECTIONS.map((s) => (
           <Section
-            key={s.id} id={s.id} title={s.title} summary={s.summary(config)}
+            key={s.id} id={s.id} title={s.title}
+            summary={s.id === "payment" ? describePayment(config, editor.surchargeTurnedOff) : s.summary(config)}
             open={openSection === s.id} onToggle={() => onOpen(s.id)}
           >
-            <SectionBody id={s.id} editor={editor} />
+            <SectionBody id={s.id} editor={editor} onShowSurcharge={onShowSurcharge} />
           </Section>
         ))}
+        {/* Out here, not in its section: the edit that turns surcharging off is usually made with that section closed. */}
+        <p className="visually-hidden" role="status">{editor.surchargeTurnedOff ? SURCHARGE_TURNED_OFF : ""}</p>
       </div>
       <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-developers`} aria-labelledby={`${ids}-tab-developers`} data-pane="developers" hidden={tab !== "developers"} ref={devScroller}>
         <DevelopersPanel editor={editor} active={tab === "developers"} lookup={lookup} />
@@ -358,7 +364,8 @@ export function BuilderPage({ id }: { id: string }) {
   const [tab, setTab] = useState<TabKey>("editor");
   const [openSection, setOpenSection] = useState<SectionId>(SECTIONS[0]!.id);
   // Set when the merchant asks to be taken to the field that cannot be saved.
-  const [fixing, setFixing] = useState<{ place: Place } | null>(null);
+  // Or to a control by name: `selector` finds it inside the section.
+  const [fixing, setFixing] = useState<{ place: Place; selector?: string } | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const { config, validConfig, url } = editor;
   const leave = useLeaveGuard(editor);
@@ -380,6 +387,10 @@ export function BuilderPage({ id }: { id: string }) {
     }
     setFixing({ place });
   }
+  function showSurcharge() {
+    setOpenSection("payment");
+    setFixing({ place: "payment", selector: ".ed-surcharge input" });
+  }
 
   // Outlives the render that starts it: clearing `fixing` below re-runs the effect, and must not cancel this.
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -391,6 +402,8 @@ export function BuilderPage({ id }: { id: string }) {
     const root = frame.current;
     const field = fixing.place === "name"
       ? root?.querySelector<HTMLElement>(".name-field input")
+      : fixing.selector
+      ? root?.querySelector<HTMLElement>(`.panel[data-section="${fixing.place}"] ${fixing.selector}`)
       : root?.querySelector<HTMLElement>(`.panel[data-section="${fixing.place}"] [aria-invalid="true"]`)
         ?? root?.querySelector<HTMLElement>(`.panel[data-section="${fixing.place}"] .panel-head`);
     // Not scrolled to yet: the sections are still changing height, and where the field ends up is not known.
@@ -463,8 +476,11 @@ export function BuilderPage({ id }: { id: string }) {
       )}
     >
       <div className="builder-body" inert={gone} data-tab={tab}>
-        <EditorPane editor={editor} tab={tab} onTab={showTab} openSection={openSection} onOpen={setOpenSection} lookup={lookup} scrolled={paneScroll} />
-        <Preview config={validConfig} id={id} device={device} savedCard={lookup.state === "found" ? lookup.card : null} />
+        <EditorPane editor={editor} tab={tab} onTab={showTab} openSection={openSection} onOpen={setOpenSection} onShowSurcharge={showSurcharge} lookup={lookup} scrolled={paneScroll} />
+        <Preview
+          config={validConfig} id={id} device={device} savedCard={lookup.state === "found" ? lookup.card : null}
+          surchargePercent={previewSurcharge(validConfig, editor.surchargeAccount ?? null)?.displayPercent ?? null}
+        />
       </div>
       {leave.dialog}
     </BuilderFrame>

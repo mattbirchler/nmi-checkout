@@ -1,16 +1,80 @@
+import { useState } from "react";
 import type { CheckoutConfig } from "../../../shared/config";
+import { applySurcharge, surchargeToggleState } from "../surchargeToggle";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import { Toggle } from "./controls";
 
-/** One line for the section's header. */
-export const describePayment = (config: CheckoutConfig): string =>
-  (config.customer.offerSave ? "Card, with the option to save it" : "Card");
+/** Said by the switch, and in its section's header, after an edit elsewhere turned surcharging off. */
+export const SURCHARGE_TURNED_OFF = "Surcharging was turned off";
 
-/** Why the surcharge switch cannot be turned on. Surcharging itself arrives in a later phase. */
-function surchargeNote(config: CheckoutConfig): string {
-  if (config.mode === "test") return "Requires a live account with Surcharge Plus or Premium";
-  if (config.charge.type === "subscription") return "Not available for subscriptions yet";
-  return "Available once surcharging is switched on for this demo";
+const BILLING_NOW_REQUIRED = "Billing address is now required, because the surcharge depends on where the customer is.";
+
+/** One line for the section's header. */
+export function describePayment(config: CheckoutConfig, surchargeTurnedOff = false): string {
+  const extras = [
+    config.customer.offerSave ? "the option to save it" : "",
+    config.surcharge.enabled ? "a credit card surcharge" : "",
+  ].filter(Boolean);
+  const text = extras.length ? `Card, with ${extras.join(" and ")}` : "Card";
+  return surchargeTurnedOff ? `${text}. ${SURCHARGE_TURNED_OFF}` : text;
+}
+
+const CheckIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path d="M2.75 6.5l2.25 2.25 4.25-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const NoneIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" data-kind="none">
+    <path d="M3 6h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);
+
+/**
+ * The surcharge switch. It can be turned on only where a surcharge could apply, and says why when it cannot.
+ * It can always be turned off.
+ */
+function SurchargeSetting({ editor }: { editor: CheckoutEditor }) {
+  const config = editor.config!;
+  const on = config.surcharge.enabled;
+  const account = editor.surchargeAccount;
+  // Only a live checkout that is not a subscription waits on the account: the others have their answer already.
+  const state = surchargeToggleState(config, account ?? null);
+  const asking = account === undefined && config.mode === "live" && config.charge.type !== "subscription";
+  const note = asking ? "Checking this account's surcharge settings" : state.note;
+  const noAnswer = !asking && config.mode === "live" && config.charge.type !== "subscription" && (!account || !account.available);
+  // Said once, to a screen reader, when the switch changes something outside itself.
+  const [said, setSaid] = useState("");
+
+  function change(next: boolean) {
+    const changesBilling = next && config.fields.billingAddress !== "required";
+    editor.update((draft) => applySurcharge(draft, next));
+    setSaid(changesBilling ? BILLING_NOW_REQUIRED : "");
+  }
+
+  return (
+    <div className="ed-surcharge" data-on={on ? "" : undefined}>
+      <Toggle
+        label="Add a surcharge on credit cards" value={on} disabled={!on && (asking || !state.canEnable)}
+        error={editor.errorFor("surcharge.enabled")} onChange={change}
+        hint={editor.surchargeTurnedOff ? <><span className="ed-surcharge-off">{SURCHARGE_TURNED_OFF}.</span> {note}</> : note}
+      />
+      {noAnswer ? (
+        <button type="button" className="ed-surcharge-retry" onClick={editor.retrySurchargeAccount}>Try again</button>
+      ) : null}
+      {on ? (
+        <ul className="ed-surcharge-effects">
+          {/* On, on an account that cannot surcharge (or cannot say): the checkout is as it was, and customers pay no more. */}
+          {asking ? null : state.canEnable
+            ? <li><CheckIcon />Customers see the surcharge before they pay. Debit cards are never surcharged.</li>
+            : <li><NoneIcon />Customers are not surcharged until this is resolved.</li>}
+          <li><CheckIcon />{BILLING_NOW_REQUIRED}</li>
+        </ul>
+      ) : null}
+      <p className="visually-hidden" role="status">{on ? said : ""}</p>
+    </div>
+  );
 }
 
 /** "Payment options": what a customer can do with their card besides pay. */
@@ -23,10 +87,7 @@ export function PaymentSection({ editor }: { editor: CheckoutEditor }) {
         hint="Adds a checkbox for saving the card to the checkout. A returning customer's saved card is passed in through the API."
         onChange={(offerSave) => editor.update((draft) => { draft.customer.offerSave = offerSave; })}
       />
-      <Toggle
-        label="Add a surcharge on credit cards" value={config.surcharge.enabled} disabled
-        hint={surchargeNote(config)} onChange={() => {}}
-      />
+      <SurchargeSetting editor={editor} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 # NMI Checkout
 
-A hosted checkout page for NMI merchants: you build a checkout in the browser (or describe it as JSON), and customers pay it at a link. This is a concept build, one Bun server with a React frontend, that takes real payments on the NMI test gateway.
+A hosted checkout page for NMI merchants: you build a checkout in the browser (or describe it as JSON), and customers pay it at a link. This is a concept build, one Bun server with a React frontend, that takes real payments on the NMI test gateway. On a live account it can also add a surcharge to credit card payments where that is allowed.
 
 ## Setup
 
@@ -15,15 +15,15 @@ Create a `.env` file in the project root with these six variables. Bun loads it 
 | Variable | What it is |
 |---|---|
 | `TEST_API` | Security key for the test gateway account. Stays on the server. |
-| `TEST_V4` | v4 API key for the test account. Stays on the server. Not used until surcharging is built. |
+| `TEST_V4` | v4 API key for the test account. Stays on the server. Only read for the account's surcharge settings: nothing is surcharged in Test. |
 | `TEST_PUBLIC` | Collect.js tokenization key for the test account. Sent to the browser. |
 | `LIVE_API` | Security key for the live gateway account. Stays on the server. |
-| `LIVE_V4` | v4 API key for the live account. Stays on the server. |
+| `LIVE_V4` | v4 API key for the live account. Stays on the server. Used for surcharging: the account's settings and the check of each card. Both are read-only. |
 | `LIVE_PUBLIC` | Collect.js tokenization key for the live account. Sent to the browser. |
 
 A checkout uses the test keys unless it is switched to Live (`"mode": "live"` in its configuration). All three keys for a mode must be present, or checkouts in that mode show "This checkout isn't able to take payments right now." Without `LIVE_API`, `LIVE_V4` and `LIVE_PUBLIC`, the builder's Live switch says that live payments aren't set up on the account and leaves the checkout in Test.
 
-**The live keys charge real cards.** Never use a live checkout for a test payment. Everything in this README uses test mode, which is the default.
+**The live keys charge real cards.** Never use a live checkout for a test payment. Everything in this README uses test mode, which is the default, except [Surcharging](#surcharging), which needs a live checkout and says how to look at it without paying.
 
 ## Run
 
@@ -45,7 +45,7 @@ bun run typecheck
 Open `http://localhost:3000`. The first page lists your checkouts, each with a miniature of its page, what it charges, and whether it is in Test or Live.
 
 1. Choose **New checkout** and pick a template: invoice payment, product order, donation or membership. The builder opens with the editor on the left and the real checkout page on the right.
-2. Edit it. There are five sections: what you're charging, what you collect, content, branding, and payment options. The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
+2. Edit it. There are five sections: what you're charging, what you collect, content, branding, and payment options (saving a card, and [surcharging](#surcharging)). The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
 3. Click the name in the top bar to rename the checkout. The two icons in the middle of the bar switch the preview between a desktop window and a phone.
 4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. On `localhost` a phone can't reach the address in the QR code, so use your computer's network address there instead.
 5. Pay it with the test card below. The receipt has its own address, and it keeps working if you later delete the checkout.
@@ -76,6 +76,8 @@ The builder's **Developers** tab writes this request for the checkout you are ed
 
 To offer a returning customer their saved card, pass their Customer Vault ID as `customer.vaultId`. The Developers tab has a field for it, says which card it found, and shows that card in the preview. The vault ID never reaches the checkout page: the customer sees only the card's brand, last four digits and expiry.
 
+To add a surcharge on credit cards, send `"surcharge": { "enabled": true }`. It is accepted only together with `"mode": "live"` and `"fields": { "billingAddress": "required" }`, and never on a subscription. Anything else comes back as a `422` that names the field. See [Surcharging](#surcharging).
+
 Amounts are in cents. The other charge types are `items` (line items with tax and shipping), `custom` (the customer chooses the amount) and `subscription`. There is a working example of each in `src/shared/templates.ts`, which the server uses to seed a first run. The full schema is in `src/shared/config.ts`.
 
 Other endpoints:
@@ -85,6 +87,8 @@ Other endpoints:
 - `DELETE /api/checkouts/:id` deletes a checkout. Its link stops working, and receipts for payments already made stay.
 - `GET /api/templates` returns the four templates as complete configurations.
 - `GET /api/checkouts/:id/saved-card` returns `{ "savedCard": { "brand", "last4", "exp" } }` for the checkout's vault ID, or `{ "savedCard": null }`. It is what the builder uses, and it never returns the vault ID.
+- `GET /api/account/surcharge?mode=live` (or `mode=test`) returns `{ "available", "enabled", "displayPercent" }`: whether that account can surcharge, and the most it adds, as `"3.00"`. `available` is false when the mode has no keys or the gateway could not be asked. The builder uses it to decide whether the surcharge switch can be turned on.
+- `POST /api/checkouts/:id/surcharge-quote` returns `{ "surcharge", "percent", "reason" }` for a card: the surcharge in cents and its rate. The body has the billing address, `"card": "new"` with `"bin"` (the first 6 to 8 digits of the number) or `"card": "saved"`, and `customAmount` on a checkout where the customer chooses the amount. It is what the checkout page uses. It charges nothing.
 
 ## Test cards
 
@@ -96,6 +100,43 @@ Other endpoints:
 
 An amount under $1.00 is declined, which is how to see the decline message.
 
+## Surcharging
+
+A surcharge is a fee added to a credit card payment to cover the cost of accepting the card. A checkout adds one only when all of these hold:
+
+- The checkout is in **Live**. Nothing is ever surcharged in Test.
+- The live account is enrolled in surcharging (Surcharge Plus or Premium). The server asks the gateway.
+- The charge is not a subscription.
+- The billing address is required, because what a card may be surcharged depends on where the customer is.
+
+**Turning it on.** In the builder, switch the checkout to Live, open **Payment options** and turn on **Add a surcharge on credit cards**. The line under the switch gives the most a card can be charged, such as "Up to 3.00% on credit cards". Turning it on also sets the billing address to Required and says so, and the billing address then stays at Required in "What you collect" until the switch is off again. When the switch cannot be turned on it says why: the checkout is in Test, it is a subscription, the account is not enrolled, or the account's settings could not be read. Switching the checkout back to Test, or changing it to a subscription, turns surcharging off and says so. A checkout with surcharging on is marked "Surcharge" in the list.
+
+**What the customer sees.** Before a card is entered, the summary says "A surcharge of up to 3.00% applies to credit cards. Debit cards are not surcharged." The builder's preview shows the page at this point. Once a credit card number is typed, the page shows that card's own surcharge as a line above the total, with its rate, and the total and the pay button include it. The rate is the one quoted for that card, which can be lower than the account's maximum. A debit or prepaid card gets "No surcharge on this card" and the total stays as it was. The receipt shows the surcharge as its own line.
+
+**The server checks again.** The amount on the page is never trusted. When the customer pays, the server asks the gateway what this card may be surcharged and charges only if the answer matches what the page showed. If it does not match (the card changed, the address changed, or the rate did), nothing is charged and the customer is shown the new total and asked to confirm it. A customer is never charged a total they did not see.
+
+**Safety limits.** A surcharge is never more than 4% of the amount: a quote above that is treated as no surcharge. The quoted amount is rounded down to the cent, never up. A check that fails or times out means no surcharge, and never stops a payment.
+
+**Where the figure comes from.** NMI's guide has Collect.js return the surcharge with its card lookup. On this account it does not, so the page asks this server (`POST /api/checkouts/:id/surcharge-quote`) with the first digits of the card, and the server asks the gateway's eligibility check. The details are in `docs/gateway-notes.md`.
+
+### Try it without paying
+
+**A live checkout charges real cards. Do not press the pay button.** Typing a card number only looks the card up. Nothing is charged until the pay button is pressed.
+
+1. In the builder, make a checkout with a one-time amount of $25.00, switch it to Live and turn the surcharge on.
+2. Choose **Get link** and open the checkout.
+3. Fill in a billing address in a state that allows surcharging, for example San Francisco, CA 94105.
+4. Type a card number that starts with `454634` (a credit card) and leave the field. The summary shows "Credit card surcharge (2.49%)" of $0.62 and a total of $25.62. Any 16 digits with that start and a valid check digit will do. Do not use a real card.
+5. Replace it with a number that starts with `453978` or `411111`. These are not treated as credit cards, so the page says "No surcharge on this card" and the total goes back to $25.00.
+6. Close the page without paying, and switch the checkout back to Test.
+
+### Known limits
+
+- The first digits of a typed card reach the server from the browser. A changed browser could send a debit card's digits for a credit card and avoid the surcharge. It can only lower the charge, never raise it: the customer pays the total the page showed, and the server caps what it accepts.
+- The account's `surcharge_is_taxable` setting is ignored. Tax is whatever the checkout's configuration says.
+- Not available on subscriptions or in Test.
+- A surcharged payment has never been sent to the live gateway from this project, because no live payment is ever made from it. The quotes above are real. The sale itself is covered by tests against a stand-in gateway only.
+
 ## What works
 
 - The builder: a list of checkouts, four templates, a visual editor with a live preview of the real page at desktop and phone sizes, automatic saving, and "Get link" with a QR code.
@@ -106,6 +147,7 @@ An amount under $1.00 is declined, which is how to see the decline message.
 - Three layouts (split, centered, compact), light and dark themes, the merchant's color, font, corners and logo, and a phone layout for each.
 - Optional and required fields: email, phone, company, billing and shipping address, custom text, dropdown and checkbox fields, consent checkboxes, text blocks and policy links.
 - Saving a card to the Customer Vault, and paying with a saved card.
+- Surcharging on live checkouts: one switch in the builder, a notice on the checkout before a card is entered, the card's own surcharge and new total once it is, a second check on the server at payment, and the surcharge on the receipt. To see it: a live checkout with the switch on, a credit card number typed in, and no payment unless you mean to charge a real card. See [Surcharging](#surcharging).
 - Subscriptions through NMI recurring billing: the first payment is charged at checkout and the schedule starts one interval later.
 - Declines keep what the customer typed. A payment whose outcome is unknown locks the form so it cannot be charged twice, and a repeated request for the same attempt is never charged again.
 - A receipt page that can be printed. It is a snapshot taken at payment time.
@@ -113,5 +155,5 @@ An amount under $1.00 is declined, which is how to see the decline message.
 
 ## Not yet built
 
-- Surcharging. The configuration has a `surcharge.enabled` flag, but it is rejected on test and subscription checkouts and nothing reads it yet.
+- Surcharging on subscriptions.
 - Email receipts, refunds, and changes to the payments table without deleting the database.

@@ -249,7 +249,14 @@
 
 :where(.merchant) .card-body { padding: 14px var(--space-4) var(--space-4); }
 
+:where(.merchant) .card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 :where(.merchant) .card-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font-size: var(--m-text-base);
   font-weight: var(--weight-semibold);
@@ -320,6 +327,20 @@
   color: var(--m-live-ink);
 }
 :where(.merchant) .badge[data-mode="live"]::before { background: #18A058; }
+/* Beside the name: something a customer of this checkout may pay on top. Outlined, so the mode below stays the louder of the two. */
+:where(.merchant) .card-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--m-border-strong);
+  color: #47505B;
+  font-size: var(--m-text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
 
 :where(.merchant) .card-loading {
   height: 262px;
@@ -1595,6 +1616,26 @@
 :where(.merchant) .ed-setting[data-layout="stack"] { grid-template-columns: minmax(0, 1fr); }
 :where(.merchant) .ed-setting[data-layout="stack"] .ed-label { margin-bottom: 6px; }
 :where(.merchant) .ed-setting[data-layout="stack"] .segmented { display: grid; }
+/* Why a switch is held where it is, under the whole row. */
+:where(.merchant) .ed-setting-note {
+  grid-column: 1 / -1;
+  margin-top: 5px;
+  color: var(--m-faint);
+  font-size: var(--m-text-sm);
+  line-height: 16px;
+  text-wrap: pretty;
+}
+:where(.merchant) .ed-setting-note svg {
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+/* The choices another setting rules out stay in view, and say by their look that they cannot be picked. */
+:where(.merchant) .segmented-option[data-held],
+:where(.merchant) .segmented-option[data-held]:hover {
+  color: var(--m-faint);
+  opacity: 0.55;
+  cursor: default;
+}
 
 :where(.merchant) .ed-toggle {
   display: inline-flex;
@@ -2148,8 +2189,60 @@
 :where(.merchant) .ed-toggle:has(:disabled) .ed-toggle-track { opacity: 0.55; }
 :where(.merchant) .ed-toggle:has(:disabled) .ed-toggle-label { color: var(--m-faint); }
 
+/* The surcharge switch, and under it what turning it on does. Everything lines up with the label. */
+:where(.merchant) .ed-surcharge-off {
+  color: var(--m-text);
+  font-weight: var(--weight-medium);
+}
+:where(.merchant) .ed-surcharge-effects {
+  display: grid;
+  gap: 5px;
+  margin: 9px 0 0 36px;
+  padding: 0;
+  list-style: none;
+  color: var(--m-muted);
+  font-size: var(--m-text-sm);
+  line-height: 16px;
+  text-wrap: pretty;
+  animation: merchant-fade-in var(--duration) var(--ease-out);
+}
+:where(.merchant) .ed-surcharge-effects li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  column-gap: 7px;
+}
+:where(.merchant) .ed-surcharge-effects svg {
+  margin-top: 2px;
+  color: var(--m-accent);
+}
+:where(.merchant) .ed-surcharge-effects svg[data-kind="none"] { color: var(--m-faint); }
+
+/* A link inside a line of help: it goes to the setting the line is about, or tries again. */
+:where(.merchant) :is(.ed-note-link, .ed-surcharge-retry) {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--m-accent);
+  font-size: var(--m-text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 16px;
+  cursor: pointer;
+}
+:where(.merchant) :is(.ed-note-link, .ed-surcharge-retry):hover { text-decoration: underline; }
+/* An outline, not the usual ring: the ring's white gap would cover the words on either side. */
+:where(.merchant) :is(.ed-note-link, .ed-surcharge-retry):focus-visible {
+  outline: 2px solid var(--m-accent);
+  outline-offset: 1px;
+}
+:where(.merchant) .ed-surcharge-retry {
+  display: block;
+  margin: 3px 0 0 36px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :where(.merchant) :is(.ed-logo, .ed-logo-thumb, .ed-swatch, .ed-tile) { transition: none; }
+  :where(.merchant) .ed-surcharge-effects { animation: none; }
   :where(.merchant) .ed-swatch:hover { transform: none; }
 }
 

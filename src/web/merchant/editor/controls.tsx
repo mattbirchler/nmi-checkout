@@ -167,29 +167,40 @@ type SegmentedProps<T extends string> = {
   error?: string;
   /** "bare": the switch alone, named for screen readers. "row": label on the left. "stack": label above, full width. */
   layout?: "bare" | "row" | "stack";
+  /** The one value that can be chosen while another setting holds it there. The others are shown and cannot be picked. */
+  only?: T;
+  /** A line under the switch, in a row or a stack: why it is held, and where to change that. */
+  note?: ReactNode;
 };
 
 /** A small either-or switch. Radio buttons underneath, so the arrow keys and screen readers treat it as one. */
-export function Segmented<T extends string>({ label, value, options, onChange, error, layout = "bare" }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ label, value, options, onChange, error, layout = "bare", only, note }: SegmentedProps<T>) {
   const name = useId();
   const style = { "--count": options.length, "--index": options.findIndex((o) => o.value === value) } as CSSProperties;
+  const described = [error ? `${name}-error` : "", note ? `${name}-note` : ""].filter(Boolean).join(" ");
   const group = (
     <div
-      className="segmented" role="radiogroup" style={style}
+      className="segmented" role="radiogroup" style={style} data-held={only === undefined ? undefined : ""}
       aria-label={layout === "bare" ? label : undefined} aria-labelledby={layout === "bare" ? undefined : `${name}-label`}
-      aria-describedby={error ? `${name}-error` : undefined}
+      aria-describedby={described || undefined}
     >
       <span className="segmented-thumb" aria-hidden="true" />
-      {options.map((o) => (
-        <label key={o.value} className="segmented-option" data-selected={o.value === value ? "" : undefined} title={o.icon ? o.label : undefined}>
-          <input
-            type="radio" className="visually-hidden" name={name} value={o.value}
-            checked={o.value === value} onChange={() => onChange(o.value)}
-          />
-          {o.icon ? <>{o.icon}<span className="visually-hidden">{o.label}</span></>
-            : o.mark ? <span className="segmented-marked">{o.mark}{o.label}</span> : o.label}
-        </label>
-      ))}
+      {options.map((o) => {
+        const held = only !== undefined && o.value !== only;
+        return (
+          <label
+            key={o.value} className="segmented-option" title={o.icon ? o.label : undefined}
+            data-selected={o.value === value ? "" : undefined} data-held={held ? "" : undefined}
+          >
+            <input
+              type="radio" className="visually-hidden" name={name} value={o.value} disabled={held}
+              checked={o.value === value} onChange={() => onChange(o.value)}
+            />
+            {o.icon ? <>{o.icon}<span className="visually-hidden">{o.label}</span></>
+              : o.mark ? <span className="segmented-marked">{o.mark}{o.label}</span> : o.label}
+          </label>
+        );
+      })}
     </div>
   );
   if (layout === "bare") return group;
@@ -198,6 +209,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, e
       <span className="ed-label" id={`${name}-label`}>{label}</span>
       {group}
       {error ? <p className="ed-error" id={`${name}-error`}>{error}</p> : null}
+      {note ? <div className="ed-setting-note" id={`${name}-note`}>{note}</div> : null}
     </div>
   );
 }
@@ -208,7 +220,7 @@ export function Toggle({ label, name, value, onChange, error, hint, disabled }: 
   /** The switch's name for screen readers, where the label alone does not say which row it belongs to. */
   name?: string;
   /** A line of help under the switch, replaced by the error when there is one. */
-  hint?: string;
+  hint?: ReactNode;
 }) {
   const id = useId();
   const note = error ?? hint;

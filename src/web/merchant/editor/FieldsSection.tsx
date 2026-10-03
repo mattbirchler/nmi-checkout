@@ -25,6 +25,12 @@ const STANDARD: { key: StandardField; label: string }[] = [
 const TYPES: Option<CustomField["type"]>[] = [
   { value: "text", label: "Text" }, { value: "dropdown", label: "Dropdown" }, { value: "checkbox", label: "Checkbox" },
 ];
+const LockIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <rect x="2.25" y="5.25" width="7.5" height="5" rx="1.25" fill="currentColor" />
+    <path d="M4 5.25V4a2 2 0 014 0v1.25" stroke="currentColor" strokeWidth="1.25" />
+  </svg>
+);
 const MAX_CUSTOM = 10;
 const MAX_OPTIONS = 30;
 
@@ -75,8 +81,12 @@ function OptionsEditor({ field, index, editor, seeded }: {
 }
 
 /** "What you collect": the standard fields a checkout can ask for, then the merchant's own. */
-export function FieldsSection({ editor }: { editor: CheckoutEditor }) {
-  const { fields } = editor.config!;
+export function FieldsSection({ editor, onShowSurcharge }: {
+  editor: CheckoutEditor;
+  /** Takes the merchant to the surcharge switch, which is what holds the billing address at Required. */
+  onShowSurcharge: () => void;
+}) {
+  const { fields, surcharge } = editor.config!;
   const { root, focus } = useFocusAfterChange<HTMLDivElement>();
   const addBox = useRef<HTMLInputElement>(null);
   // The dropdowns that were given their first option here, by field id.
@@ -115,12 +125,23 @@ export function FieldsSection({ editor }: { editor: CheckoutEditor }) {
   return (
     <div className="ed-stack">
       <div className="ed-modes">
-        {STANDARD.map((f) => (
-          <Segmented
-            key={f.key} layout="row" label={f.label} value={fields[f.key]} options={MODES}
-            error={editor.errorFor(`fields.${f.key}`)} onChange={(mode) => editor.update((draft) => { draft.fields[f.key] = mode; })}
-          />
-        ))}
+        {STANDARD.map((f) => {
+          // A surcharge depends on where the customer is, so the address cannot be made optional while one is on.
+          const held = f.key === "billingAddress" && surcharge.enabled;
+          return (
+            <Segmented
+              key={f.key} layout="row" label={f.label} value={fields[f.key]} options={MODES}
+              error={editor.errorFor(`fields.${f.key}`)} onChange={(mode) => editor.update((draft) => { draft.fields[f.key] = mode; })}
+              only={held ? "required" : undefined}
+              note={held ? (
+                <>
+                  <LockIcon />Required for surcharging, which depends on the customer's location.{" "}
+                  <button type="button" className="ed-note-link" onClick={onShowSurcharge}>Go to the surcharge setting</button>
+                </>
+              ) : undefined}
+            />
+          );
+        })}
       </div>
 
       <div className="ed-stack ed-divided" ref={root}>

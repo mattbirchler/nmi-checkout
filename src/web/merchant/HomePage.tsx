@@ -175,12 +175,16 @@ function CheckoutCard({ checkout, now, onCopied, onDelete }: CardProps) {
     <li className="card" data-menu-open={menuOpen ? "" : undefined}>
       <CheckoutThumb config={config} />
       <div className="card-body">
-        <h2 className="card-name">
-          {/* The link stretches over the whole card, so the card is one target named by the checkout. */}
-          <a className="card-link" href={`/builder/${encodeURIComponent(checkout.id)}`} onClick={followLink}>
-            {config.name}
-          </a>
-        </h2>
+        <div className="card-head">
+          <h2 className="card-name">
+            {/* The link stretches over the whole card, so the card is one target named by the checkout. */}
+            <a className="card-link" href={`/builder/${encodeURIComponent(checkout.id)}`} onClick={followLink}>
+              {config.name}
+            </a>
+          </h2>
+          {/* Beside the name, not with the mode below: that row is full once it says when the checkout was edited. */}
+          {config.surcharge.enabled ? <span className="card-tag">Surcharge</span> : null}
+        </div>
         <p className="card-charge">{describeCharge(config.charge)}</p>
         <div className="card-meta">
           <span className="badge" data-mode={config.mode}>{live ? "Live" : "Test"}</span>
