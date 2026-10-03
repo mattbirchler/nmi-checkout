@@ -1,5 +1,6 @@
 import type { PublicCheckout, Receipt } from "../../shared/public";
 import { UNKNOWN_MESSAGE } from "./payOutcome";
+import { NO_SURCHARGE, quoteFromServer, type Quote } from "./surchargeState";
 
 export async function fetchPublicCheckout(id: string): Promise<PublicCheckout | null> {
   const res = await fetch(`/api/checkouts/${encodeURIComponent(id)}/public`);
@@ -23,5 +24,26 @@ export async function submitPayment(id: string, body: unknown): Promise<unknown>
     return await res.json();
   } catch {
     return { status: "unknown", message: UNKNOWN_MESSAGE };
+  }
+}
+
+/**
+ * The surcharge the saved card would carry, by the same check the pay route runs. Any failure is no surcharge:
+ * the server checks again at payment, and a surcharge check never holds up a sale.
+ */
+export async function fetchSurchargeQuote(
+  id: string, body: { billing: { address1: string; city: string; state: string; zip: string }; customAmount?: number }, signal?: AbortSignal,
+): Promise<Quote> {
+  try {
+    const res = await fetch(`/api/checkouts/${encodeURIComponent(id)}/surcharge-quote`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+    });
+    if (!res.ok) return NO_SURCHARGE;
+    const { surcharge, percent, reason } = await res.json();
+    if (typeof surcharge !== "number" || !Number.isSafeInteger(surcharge) || surcharge < 0) return NO_SURCHARGE;
+    return quoteFromServer(surcharge, typeof percent === "number" && Number.isFinite(percent) ? percent : null,
+      reason === "non_credit_card" ? "not_credit" : "none");
+  } catch {
+    return NO_SURCHARGE;
   }
 }

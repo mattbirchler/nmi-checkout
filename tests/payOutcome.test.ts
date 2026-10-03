@@ -43,3 +43,26 @@ test("anything unrecognised or malformed blocks, as if the outcome were unknown"
     expect(payOutcome(body)).toEqual(blocked);
   }
 });
+
+const CHANGED = "The total changed. Review it and confirm your payment.";
+
+test("a changed surcharge asks the customer to confirm the new total", () => {
+  expect(payOutcome({ status: "surcharge_changed", surcharge: 62, percent: 2.49, total: 2562, message: CHANGED }))
+    .toEqual({ kind: "confirm", surcharge: 62, percent: 2.49, total: 2562, banner: CHANGED });
+  expect(payOutcome({ status: "surcharge_changed", surcharge: 0, percent: null, total: 2500, message: CHANGED }))
+    .toEqual({ kind: "confirm", surcharge: 0, percent: null, total: 2500, banner: CHANGED });
+  // Without the server's words the page uses its own.
+  expect(payOutcome({ status: "surcharge_changed", surcharge: 62, percent: 2.49, total: 2562 }))
+    .toEqual({ kind: "confirm", surcharge: 62, percent: 2.49, total: 2562, banner: CHANGED });
+});
+
+test("a changed surcharge with missing or unusable figures blocks", () => {
+  const good = { status: "surcharge_changed", surcharge: 62, percent: 2.49, total: 2562, message: CHANGED };
+  for (const patch of [
+    { surcharge: undefined }, { surcharge: "62" }, { surcharge: -1 }, { surcharge: 0.5 }, { surcharge: Number.NaN },
+    { total: undefined }, { total: "2562" }, { total: 0 }, { total: 25.62 }, { total: 61 },
+    { percent: "2.49" }, { percent: undefined }, { percent: Number.NaN }, { percent: -1 },
+  ]) {
+    expect(payOutcome({ ...good, ...patch })).toEqual(blocked);
+  }
+});

@@ -7,15 +7,23 @@ export type PayOutcome =
   | { kind: "paid"; receiptUrl: string }
   /** Nothing was charged: the customer can fix things and pay again as a new attempt. */
   | { kind: "retry"; banner?: string; fieldErrors?: FieldError[]; newAttempt: true }
+  /**
+   * Nothing was charged: the server's surcharge differs from the one the page sent. The page shows the new
+   * figures and the customer pays again on the same attempt. `surcharge` and `total` are in cents.
+   */
+  | { kind: "confirm"; surcharge: number; percent: number | null; total: number; banner: string }
   /** The same attempt is still running on the server. The attempt id is kept. */
   | { kind: "wait"; banner: string }
   /** The charge may have gone through. The attempt id is kept and the form stays locked. */
   | { kind: "blocked"; banner: string };
 
+export const TOTAL_CHANGED = "The total changed. Review it and confirm your payment.";
+
 const BLOCKED: PayOutcome = { kind: "blocked", banner: UNKNOWN_MESSAGE };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+const isCents = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const isFieldError = (v: unknown): v is FieldError => isRecord(v) && typeof v.field === "string" && typeof v.message === "string";
 
 /**
@@ -40,6 +48,13 @@ export function payOutcome(response: unknown): PayOutcome {
       return Array.isArray(errors) && errors.every(isFieldError)
         ? { kind: "retry", fieldErrors: errors.map((e) => ({ field: e.field, message: e.message })), newAttempt: true }
         : BLOCKED;
+    }
+    case "surcharge_changed": {
+      const { surcharge, percent, total } = response;
+      // Figures the page cannot show are figures the customer cannot confirm.
+      if (!isCents(surcharge) || !isCents(total) || total < 1 || surcharge >= total) return BLOCKED;
+      if (percent !== null && !(typeof percent === "number" && Number.isFinite(percent) && percent >= 0)) return BLOCKED;
+      return { kind: "confirm", surcharge, percent, total, banner: text(response.message) ?? TOTAL_CHANGED };
     }
     case "in_progress":
       return { kind: "wait", banner: text(response.message) ?? "This payment is already being processed." };

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react";
 import type { PublicCheckout } from "../../shared/public";
-import { computeTotals, formatMoney, parseAmountInput, type Totals } from "../../shared/amount";
+import { computeTotals, formatMoney, parseAmountInput, toGatewayAmount, type Totals } from "../../shared/amount";
 import { themeVars } from "./theme";
 import { useGoogleFont } from "./useGoogleFont";
 import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formState";
-import { submitPayment } from "./api";
-import { payOutcome, type PayOutcome } from "./payOutcome";
+import { fetchSurchargeQuote, submitPayment } from "./api";
+import { payOutcome, TOTAL_CHANGED, type PayOutcome } from "./payOutcome";
+import {
+  NO_SURCHARGE, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, reconcile, shownSurcharge, surchargeFromCard, surchargeHint, surchargeReducer,
+  type SurchargeEvent,
+} from "./surchargeState";
 import { attemptStore, sessionAttemptStorage } from "./attemptStore";
 import { useCardFields } from "./useCardFields";
 import { useCountedAmount } from "./countUp";
@@ -23,6 +27,16 @@ import { Checkbox } from "./Field";
 type Phase = "ready" | "processing" | "success" | "blocked";
 
 const PER = { week: "per week", month: "per month", year: "per year" } as const;
+
+/** What the notice above the pay button says. A `notice` asks for a second look and is not an error. */
+type Banner = { text: string; detail?: string; notice?: true };
+
+const FEE_UNCONFIRMED = "We couldn't confirm the card fee. Please try again.";
+const CHECKOUT_CHANGED = "This checkout has changed. Reload the page to see the current total.";
+/** How long the saved card's quote waits for typing in the address or the amount to settle. */
+const QUOTE_DEBOUNCE = 300;
+/** How long the surcharge must hold still before a screen reader is told about it. */
+const ANNOUNCE_AFTER = 500;
 
 type Props = {
   checkout: PublicCheckout;
@@ -67,7 +81,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   const [values, setValues] = useState(() => initialValues(checkout));
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [phase, setPhase] = useState<Phase>("ready");
-  const [banner, setBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(null);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   // Survives a reload, so paying again after one replays the same attempt on the server.
   const [attempts] = useState(() => attemptStore(checkout.id, preview ? null : sessionAttemptStorage()));
@@ -76,11 +90,69 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   // Set when the first field with an error should take focus once the form is usable again.
   const focusInvalid = useRef(false);
 
+  const totals = totalsFor(charge, values.amountText);
+  /** The amount before any surcharge, which is what a surcharge is quoted on. Null while there is no valid amount. */
+  const base = totals?.total ?? null;
+  const surchargeable = checkout.surcharge !== null;
+  const useSaved = values.useSavedCard && checkout.savedCard !== null;
+  const { address1, city, state, zip } = values.billing;
+
   const card = useCardFields({
     tokenizationKey: checkout.tokenizationKey ?? "",
     branding,
     enabled: !preview && checkout.tokenizationKey !== null,
+    surcharge: surchargeable ? { price: base === null ? "" : toGatewayAmount(base), state, zip: zip.trim() } : undefined,
   });
+
+  const [feeState, setFeeState] = useState(initialSurcharge);
+  const dispatchFee = useCallback((event: SurchargeEvent) => setFeeState((s) => surchargeReducer(s, event)), []);
+  // Read after an await in onSubmit, where the render's own copy may be out of date.
+  const feeNow = useRef(feeState);
+  feeNow.current = feeState;
+  // Without an amount there is nothing for a surcharge to be a share of, so none is shown.
+  const fee = base === null ? NO_SURCHARGE : shownSurcharge(feeState);
+
+  // A typed card: Collect.js looks the number up as it is entered, and again when the amount or address changes.
+  useEffect(() => {
+    if (!surchargeable || preview || useSaved) return;
+    if (card.quoting) dispatchFee({ type: "stale" });
+    else if (card.lookup) dispatchFee({ type: "quoted", card: card.lookup.bin ?? "", quote: surchargeFromCard(card.lookup) });
+    else dispatchFee({ type: "reset" });
+  }, [surchargeable, preview, useSaved, card.lookup, card.quoting, dispatchFee]);
+
+  // The saved card: the server quotes it from the card on file. Asked again when the amount or the address changes.
+  const quoteFor = surchargeable && !preview && useSaved ? JSON.stringify([base, address1.trim(), city.trim(), state, zip.trim()]) : null;
+  useEffect(() => {
+    if (quoteFor === null) return;
+    const [amount, street, town, region, postal] = JSON.parse(quoteFor) as [number | null, string, string, string, string];
+    // The server quotes on a full address. Until there is one, and an amount, there is nothing to ask.
+    if (amount === null || !street || !town || !region || !postal) { dispatchFee({ type: "reset" }); return; }
+    dispatchFee({ type: "stale" });
+    let current = true;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      fetchSurchargeQuote(
+        checkout.id,
+        { billing: { address1: street, city: town, state: region, zip: postal }, ...(charge.type === "custom" ? { customAmount: amount } : {}) },
+        abort.signal,
+      ).then((quote) => { if (current) dispatchFee({ type: "quoted", card: "saved", quote }); });
+    }, QUOTE_DEBOUNCE);
+    return () => { current = false; clearTimeout(timer); abort.abort(); };
+  }, [quoteFor, checkout.id, charge.type, dispatchFee]);
+
+  // One sentence for a screen reader once the surcharge has settled, not one per keystroke.
+  const [spoken, setSpoken] = useState("");
+  const lastSpoken = useRef(fee);
+  useEffect(() => {
+    if (feeState.pending || base === null) return;
+    const timer = setTimeout(() => {
+      const sentence = announcement(lastSpoken.current, fee, base);
+      lastSpoken.current = fee;
+      if (sentence) setSpoken(sentence);
+    }, ANNOUNCE_AFTER);
+    return () => clearTimeout(timer);
+    // `fee` is a new object on every render: its parts are what matter.
+  }, [feeState.pending, fee.amount, fee.note, base]);
 
   const change = useCallback((patch: Partial<FormValues>) => {
     setValues((v) => ({ ...v, ...patch }));
@@ -93,10 +165,10 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   }, []);
 
   const errors = { ...fieldErrors(values, checkout), ...serverErrors };
-  const totals = totalsFor(charge, values.amountText);
-  // Counts to a new total when a custom amount changes. Null while there is no valid amount.
-  const counted = useCountedAmount(totals?.total ?? null);
-  const shownTotal = totals ? counted ?? totals.total : null;
+  // Counts to a new total when a custom amount or the surcharge changes. Null while there is no valid amount.
+  const payTotal = base === null ? null : base + fee.amount;
+  const counted = useCountedAmount(payTotal);
+  const shownTotal = payTotal === null ? null : counted ?? payTotal;
   const form = { values, onChange: change, errors, touched };
   const locked = phase !== "ready";
 
@@ -122,7 +194,8 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (preview || submitting.current || phase !== "ready") return; // guards double clicks
+    // Guards double clicks, and a total that is not final while a surcharge is being looked up.
+    if (preview || submitting.current || phase !== "ready" || !canPay(feeState)) return;
     submitting.current = true;
     const unlock = () => { submitting.current = false; setPhase("ready"); };
 
@@ -137,18 +210,48 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     setPhase("processing");
     let body: object;
     try {
-      const useSaved = values.useSavedCard && checkout.savedCard !== null;
       const tokenized = useSaved ? null : await card.tokenize();
-      body = toPayBody(values, checkout, { attemptId: attempts.get(), paymentToken: tokenized?.token, card: tokenized?.card });
+      // The customer pays the surcharge on screen and no other. For a typed card the figure that came back with
+      // the token is the freshest: if the screen shows a different one, it is shown first and nothing is sent.
+      let surcharge = shownSurcharge(feeNow.current).amount;
+      if (tokenized && (surchargeable || feeNow.current.server)) {
+        const fresh = reconcile(feeNow.current, tokenized);
+        if (fresh.action === "confirm") {
+          setFeeState(fresh.state);
+          const { amount, percent } = shownSurcharge(fresh.state);
+          setBanner({ text: TOTAL_CHANGED, detail: confirmDetail({ surcharge: amount, percent, total: (base ?? 0) + amount }), notice: true });
+          unlock();
+          return;
+        }
+        surcharge = fresh.surcharge;
+      } else if (tokenized) {
+        surcharge = 0;
+      }
+      body = toPayBody(values, checkout, { attemptId: attempts.get(), paymentToken: tokenized?.token, card: tokenized?.card, surcharge });
     } catch (err) {
       // Nothing has been sent to the server yet, so the same attempt can go again.
-      setBanner(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setBanner({ text: err instanceof Error ? err.message : "Something went wrong. Please try again." });
       unlock();
       return;
     }
 
     const outcome: PayOutcome = payOutcome(await submitPayment(checkout.id, body));
+    if (outcome.kind !== "confirm") dispatchFee({ type: "answered" });
     switch (outcome.kind) {
+      case "confirm": {
+        // Nothing was charged. The attempt id is kept: the same attempt goes again once the customer has seen the new total.
+        if (base === null || outcome.total !== base + outcome.surcharge) {
+          // The server is charging for something other than what this page shows, so the page cannot show its total.
+          setBanner({ text: CHECKOUT_CHANGED });
+          setPhase("blocked");
+          return;
+        }
+        const next = surchargeReducer(feeNow.current, { type: "server", surcharge: outcome.surcharge, percent: outcome.percent });
+        setFeeState(next);
+        // The server's figure is on screen either way. After two changes in a row the page stops explaining them.
+        setBanner(gaveUp(next) ? { text: FEE_UNCONFIRMED } : { text: outcome.banner, detail: confirmDetail(outcome), notice: true });
+        break;
+      }
       case "paid": {
         attempts.clear();
         setPhase("success");
@@ -158,11 +261,11 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
       }
       case "blocked":
         // The charge may have gone through. The attempt id is kept, here and across a reload, and the form stays locked.
-        setBanner(outcome.banner);
+        setBanner({ text: outcome.banner });
         setPhase("blocked");
         return;
       case "wait":
-        setBanner(outcome.banner);
+        setBanner({ text: outcome.banner });
         break;
       case "retry": {
         // A used token cannot be reused and a finished attempt cannot be retried, so start a new attempt.
@@ -177,7 +280,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
           const unseen = outcome.fieldErrors.find((x) => !onScreen.has(x.field));
           if (unseen) message ??= unseen.field === "payment" ? "Check your card details and try again." : unseen.message;
         }
-        if (message) setBanner(message);
+        if (message) setBanner({ text: message });
         break;
       }
     }
@@ -220,6 +323,9 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
               checkout={checkout}
               totals={totals}
               shownTotal={shownTotal}
+              // A surcharge the server named is shown even where the page did not expect one.
+              surcharge={surchargeable || fee.amount > 0 ? fee : undefined}
+              surchargeHint={checkout.surcharge ? surchargeHint(fee, feeState.pending, checkout.surcharge.displayPercent) : undefined}
               customAmountSlot={charge.type === "custom" && checkout.tokenizationKey !== null
                 ? <AmountInput charge={charge} formId={formId} disabled={locked} {...form} />
                 : undefined}
@@ -269,7 +375,13 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                   )}
 
                   <Section slot="payment" title="Payment">
-                    <PaymentSection checkout={checkout} card={card} preview={preview} locked={locked} {...form} />
+                    <PaymentSection
+                      checkout={checkout} card={card} preview={preview} locked={locked}
+                      surcharge={checkout.surcharge
+                        ? { displayPercent: checkout.surcharge.displayPercent, shown: fee, checking: feeState.pending }
+                        : undefined}
+                      {...form}
+                    />
                   </Section>
 
                   {content.blocks.length > 0 && (
@@ -286,19 +398,25 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
 
                   <div className="checkout-section checkout-pay" data-slot="pay" inert={preview}>
                     {banner && (
-                      <div className="pay-banner" role="alert" tabIndex={-1} ref={bannerRef}>
+                      <div className="pay-banner" role="alert" tabIndex={-1} ref={bannerRef} data-tone={banner.notice ? "notice" : undefined}>
                         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                           <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
                           <path d="M8 4.75v3.75M8 11v.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                         </svg>
-                        <p>{banner}</p>
+                        <p>
+                          {banner.text}
+                          {banner.detail && <span className="pay-banner-detail">{banner.detail}</span>}
+                        </p>
                       </div>
                     )}
                     <PayButton
                       state={phase === "blocked" ? "ready" : phase}
                       label={payLabel}
                       disabled={phase === "blocked"}
+                      checking={!canPay(feeState)}
                     />
+                    {/* Says the surcharge and the new total once, after they settle. */}
+                    <p className="visually-hidden" aria-live="polite">{spoken}</p>
                   </div>
                 </fieldset>
               </form>

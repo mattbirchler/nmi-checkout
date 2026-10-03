@@ -86,3 +86,27 @@ test("every error points at a field that is on screen", () => {
     }
   }
 });
+
+test("the pay body carries the surcharge the page showed and the card's BIN", () => {
+  const c = checkout({});
+  const values = { ...initialValues(c), name: "Ada Lovelace", email: "ada@example.com" };
+  const body = toPayBody(values, c, { attemptId, paymentToken: "tok", card: { brand: "visa", last4: "1111", bin: "45463411" }, surcharge: 62 }) as any;
+  expect(body.surcharge).toBe(62);
+  expect(body.bin).toBe("45463411");
+  expect(body.card).toEqual({ brand: "visa", last4: "1111" });
+  expect(payBodySchema.parse(body).surcharge).toBe(62);
+
+  // No surcharge is sent as zero, and a BIN the server would refuse is left out.
+  const plain = toPayBody(values, c, { attemptId, paymentToken: "tok", card: { brand: "visa", last4: "1111", bin: "4111" } }) as any;
+  expect(plain.surcharge).toBe(0);
+  expect("bin" in plain).toBe(false);
+  expect(payBodySchema.safeParse(plain).success).toBe(true);
+});
+
+test("a saved card submission carries the surcharge and no BIN", () => {
+  const c = checkout({}, { brand: "visa", last4: "1111", exp: "1029" });
+  const body = toPayBody({ ...initialValues(c), name: "Ada" }, c, { attemptId, surcharge: 62 }) as any;
+  expect(body.useSavedCard).toBe(true);
+  expect(body.surcharge).toBe(62);
+  expect("bin" in body).toBe(false);
+});

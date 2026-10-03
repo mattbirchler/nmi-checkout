@@ -1,4 +1,5 @@
 import type { Receipt } from "../../shared/public";
+import { surchargeLabel } from "./surchargeState";
 
 const LONG_DATE = { month: "long", day: "numeric", year: "numeric" } as const;
 const utcDate = new Intl.DateTimeFormat("en-US", { ...LONG_DATE, timeZone: "UTC" });
@@ -20,15 +21,20 @@ export type SummaryRow = { label: string; amount: number; kind: "sub" | "total" 
 
 /**
  * The rows under the receipt's lines. Tax and shipping each get a row when they are not zero, with the
- * subtotal above them. A single line with neither needs no total: the amount is already the page's headline.
+ * subtotal above them, and a surcharge gets its row just above the total. A single line with none of these
+ * needs no total: the amount is already the page's headline. A receipt from before surcharging has no surcharge fields.
  */
-export function summaryRows(r: Pick<Receipt, "lines" | "subtotal" | "tax" | "shipping" | "amount">): SummaryRow[] {
+export function summaryRows(
+  r: Pick<Receipt, "lines" | "subtotal" | "tax" | "shipping" | "amount"> & Partial<Pick<Receipt, "surcharge" | "surchargePercent">>,
+): SummaryRow[] {
   if (r.lines.length === 0) return [];
   const extras = r.tax > 0 || r.shipping > 0;
+  const surcharge = r.surcharge ?? 0;
   const rows: SummaryRow[] = [];
   if (extras) rows.push({ label: "Subtotal", amount: r.subtotal, kind: "sub" });
   if (r.tax > 0) rows.push({ label: "Tax", amount: r.tax, kind: "sub" });
   if (r.shipping > 0) rows.push({ label: "Shipping", amount: r.shipping, kind: "sub" });
-  if (extras || r.lines.length > 1) rows.push({ label: "Total", amount: r.amount, kind: "total" });
+  if (surcharge > 0) rows.push({ label: surchargeLabel(r.surchargePercent ?? null), amount: surcharge, kind: "sub" });
+  if (extras || surcharge > 0 || r.lines.length > 1) rows.push({ label: "Total", amount: r.amount, kind: "total" });
   return rows;
 }

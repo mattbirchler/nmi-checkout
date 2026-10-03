@@ -3,16 +3,19 @@ type Props = {
   label: string;
   /** Keeps the button in its ready look but unusable (an outcome that must not be retried). */
   disabled?: boolean;
+  /** The surcharge for the card is being looked up: the total is not final, so the button waits with its usual look. */
+  checking?: boolean;
 };
 
 const STATUS = { ready: "", processing: "Processing payment", success: "Payment successful" } as const;
 
-export function PayButton({ state, label, disabled }: Props) {
+export function PayButton({ state, label, disabled, checking }: Props) {
+  const waiting = state === "ready" && checking && !disabled;
   return (
     <>
       <button
-        type="submit" className="pay-button" data-state={state}
-        disabled={disabled || state !== "ready"} aria-busy={state === "processing" || undefined}
+        type="submit" className="pay-button" data-state={state} data-checking={waiting || undefined}
+        disabled={disabled || checking || state !== "ready"} aria-busy={state === "processing" || waiting || undefined}
       >
         {state === "ready" && (
           <>
@@ -42,7 +45,7 @@ export function PayButton({ state, label, disabled }: Props) {
           </>
         )}
       </button>
-      <p className="visually-hidden" role="status">{STATUS[state]}</p>
+      <p className="visually-hidden" role="status">{waiting ? "Checking card fee" : STATUS[state]}</p>
     </>
   );
 }

@@ -321,6 +321,46 @@
 }
 :where(.checkout) .summary-row[data-kind="total"] .summary-row-label { font-weight: var(--weight-semibold); }
 
+/*
+  The credit card surcharge, on checkouts that can carry one. The line shares one grid row with a short note
+  that stands in for it while there is no surcharge. The row is as tall as the taller of the two from the start,
+  so the form below the summary never moves while a card number is being typed. Each fades in the other's place.
+  (Beside the form, in the wide split layout, the line opens and closes instead and the note is left to the one
+  by the card fields: see section 10.)
+*/
+:where(.checkout) .summary-surcharge {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: var(--space-5);
+  color: var(--summary-muted);
+}
+:where(.checkout) .summary-surcharge > * {
+  grid-row: 1;
+  transition: opacity var(--duration) var(--ease-out), translate var(--duration) var(--ease-out), visibility 0s;
+}
+/* Each is given its column: the note covers both, and auto placement would move the others out of its way. */
+:where(.checkout) .summary-surcharge dt { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+:where(.checkout) .summary-surcharge dd.amount { grid-column: 2; white-space: nowrap; }
+:where(.checkout) .summary-surcharge dd.amount:empty::before { content: "\00a0"; }
+:where(.checkout) .summary-surcharge-hint {
+  display: grid;
+  grid-column: 1 / -1;
+  font-size: var(--text-label);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+:where(.checkout) .summary-surcharge-hint > span { grid-area: 1 / 1; }
+:where(.checkout) .summary-surcharge-sizer { visibility: hidden; }
+:where(.checkout) .summary-surcharge:not([data-shown]) > :not(.summary-surcharge-hint),
+:where(.checkout) .summary-surcharge[data-shown] > .summary-surcharge-hint {
+  opacity: 0;
+  translate: 0 -4px;
+  /* Out of reach once it has faded, so a figure that no longer applies cannot be selected or found on the page. */
+  visibility: hidden;
+  transition-delay: 0s, 0s, var(--duration);
+}
+
 /* ---------- 6. Form column, pay button, footer ---------- */
 
 /* A fieldset, so one disabled attribute locks every control while a payment is in flight. */
@@ -393,6 +433,8 @@
 /* Locked after an unknown outcome: still the pay button, clearly not usable. */
 :where(.checkout) .pay-button[data-state="ready"]:disabled { opacity: 0.45; }
 :where(.checkout) .pay-button[data-state="processing"] { cursor: progress; }
+/* Waiting on the surcharge for the card: a moment, so the button keeps its look and only holds back the click. */
+:where(.checkout) .pay-button[data-state="ready"][data-checking]:disabled { opacity: 1; cursor: progress; }
 :where(.checkout) .pay-button svg { flex: none; }
 :where(.checkout) .pay-button-icon { opacity: 0.85; margin-top: -1px; }
 :where(.checkout) .pay-button-label { min-width: 0; overflow-wrap: anywhere; }
@@ -414,6 +456,14 @@
 :where(.checkout) :is(.pay-banner, .card-alert) > svg { flex: none; margin-top: 2px; color: var(--danger); }
 :where(.checkout) .pay-banner { font-weight: var(--weight-medium); outline: 3px solid transparent; outline-offset: 0; }
 :where(.checkout) .pay-banner:focus-visible { outline-color: var(--danger-ring); }
+/* A changed total to look over: not an error, so it carries the brand color and not the danger color. */
+:where(.checkout) .pay-banner[data-tone="notice"] {
+  border-color: color-mix(in srgb, var(--brand) 32%, var(--border));
+  background: color-mix(in srgb, var(--brand) 6%, var(--bg));
+}
+:where(.checkout) .pay-banner[data-tone="notice"] > svg { color: var(--text); }
+:where(.checkout) .pay-banner[data-tone="notice"]:focus-visible { outline-color: var(--focus-ring); }
+:where(.checkout) .pay-banner-detail { display: block; font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
 
 :where(.checkout) .text-button {
   appearance: none;
@@ -822,6 +872,25 @@
 }
 :where(.checkout) .card-field-mark .card-brand { width: 26px; height: 18px; }
 
+/*
+  The note under the card fields on a checkout that can surcharge. Its sentences share one grid cell with a hidden
+  copy of the longest, so the note is always that tall and the pay button stays where it is.
+*/
+:where(.checkout) .surcharge-notice {
+  display: grid;
+  margin-top: calc(var(--space-2) - var(--field-gap));
+  color: var(--muted);
+  font-size: var(--text-label);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+:where(.checkout) .surcharge-notice > * { grid-area: 1 / 1; }
+:where(.checkout) .surcharge-notice-sizer { visibility: hidden; }
+:where(.checkout) .surcharge-notice-text { display: flex; align-items: flex-start; gap: 6px; }
+:where(.checkout) .surcharge-notice-text svg { flex: none; margin-top: 3px; }
+:where(.checkout) .surcharge-notice[data-state="applied"] .surcharge-notice-text { color: var(--text); }
+
 /* While Collect.js loads: a quiet block the size of the field. */
 :where(.checkout) .card-field[data-loading] { background-color: color-mix(in srgb, var(--text) 5%, var(--field-bg)); border-color: transparent; box-shadow: none; }
 :where(.checkout) .card-field[data-loading] :is(.card-field-frame, .card-field-mark) { opacity: 0; }
@@ -924,6 +993,22 @@
     letter-spacing: 0;
   }
 
+  /* Beside the form nothing is pushed down by the summary, so here the surcharge row opens and closes. The gap
+     under it is inside the row (as content, which a closed row clips away), and the negative margin takes back
+     the list's own gap. */
+  .checkout[data-layout="split"] .summary-surcharge {
+    grid-template-rows: 0fr;
+    /* Stretched, so the label and the amount are as tall as the row and are clipped by it. */
+    align-items: stretch;
+    align-self: start;
+    margin-bottom: calc(-1 * var(--space-2));
+    transition: grid-template-rows var(--duration) var(--ease-out);
+  }
+  .checkout[data-layout="split"] .summary-surcharge[data-shown] { grid-template-rows: 1fr; }
+  .checkout[data-layout="split"] .summary-surcharge > .summary-surcharge-hint { display: none; }
+  .checkout[data-layout="split"] .summary-surcharge > * { min-height: 0; overflow: clip; }
+  .checkout[data-layout="split"] .summary-surcharge > *::after { content: ""; display: block; height: var(--space-2); }
+
   /* There is more room for a long order here than on a phone. */
   :where(.checkout) .summary-lines[data-long] { max-height: 348px; }
 
@@ -1010,6 +1095,17 @@
   .checkout[data-layout="compact"] .summary-custom-total { display: none; }
   .checkout[data-layout="compact"] .summary-custom { margin-top: var(--space-3); }
   .checkout[data-layout="compact"] .amount-box { height: 60px; font-size: var(--text-amount-sm); letter-spacing: -0.02em; }
+  /* A checkout that can surcharge shows its sums here too: the surcharge must be seen before it is paid. */
+  .checkout[data-layout="compact"] .summary[data-surcharging] .summary-inline { display: block; }
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="items"] .summary-inline { margin-top: var(--space-3); }
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="items"] .summary-lines { display: none; }
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="fixed"] .summary-oneline { display: none; }
+  .checkout[data-layout="compact"] .summary[data-surcharging] .summary-custom-total { display: grid; }
+  .checkout[data-layout="compact"] .summary[data-surcharging] .summary-row[data-kind="total"] dd {
+    font-size: var(--text-body);
+    line-height: inherit;
+    letter-spacing: 0;
+  }
   .checkout[data-layout="compact"] .checkout-fields { gap: var(--space-5); }
   .checkout[data-layout="compact"] .checkout-footer { margin-top: var(--space-5); }
 }
@@ -1083,6 +1179,9 @@
   :where(.checkout) .card-choices ~ .card-fields:not([hidden]),
   :where(.checkout) :is(.pay-banner, .card-alert) { animation: checkout-fields-in var(--duration) var(--ease-out) both; }
   :where(.checkout) .card-field[data-loading]::after { animation: checkout-card-shimmer 1.4s linear infinite; }
+  :where(.checkout) .card-field-mark[data-known],
+  :where(.checkout) .summary-surcharge-hint > span:not(.summary-surcharge-sizer),
+  :where(.checkout) .surcharge-notice-text { animation: checkout-fade-in var(--duration) var(--ease-out) both; }
   :where(.checkout) .pay-button-spinner { animation: checkout-spin 0.7s linear infinite; }
   :where(.checkout) .pay-button-check path {
     stroke-dasharray: 1;

@@ -27,13 +27,21 @@ export function initialValues(c: PublicCheckout): FormValues {
 
 export function toPayBody(
   v: FormValues, c: PublicCheckout,
-  extra: { attemptId: string; paymentToken?: string; card?: { brand: string; last4: string } },
+  extra: {
+    attemptId: string; paymentToken?: string; card?: { brand: string; last4: string; bin?: string };
+    /** The surcharge on screen when the customer paid, in cents. */
+    surcharge?: number;
+  },
 ): object {
   const useSaved = v.useSavedCard && c.savedCard !== null;
   const amount = c.charge.type === "custom" ? parseAmountInput(v.amountText) : null;
+  // The server quotes a typed card by its BIN. One it would refuse as malformed is left out, which means no surcharge.
+  const bin = extra.card?.bin && /^\d{6,8}$/.test(extra.card.bin) ? extra.card.bin : undefined;
+  const card = extra.card && { brand: extra.card.brand, last4: extra.card.last4 };
   return {
     attemptId: extra.attemptId,
-    ...(useSaved ? { useSavedCard: true } : { paymentToken: extra.paymentToken, card: extra.card }),
+    ...(useSaved ? { useSavedCard: true } : { paymentToken: extra.paymentToken, card, ...(bin ? { bin } : {}) }),
+    surcharge: extra.surcharge ?? 0,
     saveCard: !useSaved && c.offerSave && v.saveCard,
     ...(amount !== null ? { customAmount: amount } : {}),
     name: v.name, email: v.email, phone: v.phone, company: v.company,
