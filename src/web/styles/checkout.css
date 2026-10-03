@@ -796,7 +796,8 @@
 :where(.checkout) .card-field iframe {
   display: block;
   width: 100%;
-  height: 100%;
+  /* Collect.js writes an inline height on the iframe, and on a slow load it can write 0. The wrapper decides the height. */
+  height: 100% !important;
   border: 0;
   /* The iframe's own page is light. Matching it keeps the iframe transparent on the dark theme. */
   color-scheme: light;

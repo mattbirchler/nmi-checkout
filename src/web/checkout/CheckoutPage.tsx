@@ -4,6 +4,8 @@ import { computeTotals, formatMoney, parseAmountInput, type Totals } from "../..
 import { googleFontUrl, themeVars } from "./theme";
 import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formState";
 import { submitPayment } from "./api";
+import { payOutcome, type PayOutcome } from "./payOutcome";
+import { attemptStore, sessionAttemptStorage } from "./attemptStore";
 import { useCardFields } from "./useCardFields";
 import { PaymentSection } from "./PaymentSection";
 import { PayButton } from "./PayButton";
@@ -75,7 +77,10 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   const [phase, setPhase] = useState<Phase>("ready");
   const [banner, setBanner] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
-  const attemptId = useRef(crypto.randomUUID());
+  // Survives a reload, so paying again after one replays the same attempt on the server.
+  const [attempts] = useState(() => attemptStore(checkout.id, preview ? null : sessionAttemptStorage()));
+  // Set and read synchronously, so a second submit is refused before React has rendered the new phase.
+  const submitting = useRef(false);
   // Set when the first field with an error should take focus once the form is usable again.
   const focusInvalid = useRef(false);
 
@@ -122,46 +127,66 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (preview || phase !== "ready") return; // guards double clicks
+    if (preview || submitting.current || phase !== "ready") return; // guards double clicks
+    submitting.current = true;
+    const unlock = () => { submitting.current = false; setPhase("ready"); };
+
     setBanner(null);
     if (Object.keys(fieldErrors(values, checkout)).length) {
       touchAll();
       focusInvalid.current = true;
+      unlock();
       return;
     }
 
     setPhase("processing");
+    let body: object;
     try {
       const useSaved = values.useSavedCard && checkout.savedCard !== null;
       const tokenized = useSaved ? null : await card.tokenize();
-      const result = await submitPayment(checkout.id, toPayBody(values, checkout, {
-        attemptId: attemptId.current, paymentToken: tokenized?.token, card: tokenized?.card,
-      }));
+      body = toPayBody(values, checkout, { attemptId: attempts.get(), paymentToken: tokenized?.token, card: tokenized?.card });
+    } catch (err) {
+      // Nothing has been sent to the server yet, so the same attempt can go again.
+      setBanner(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      unlock();
+      return;
+    }
 
-      if (result.status === "paid") {
+    const outcome: PayOutcome = payOutcome(await submitPayment(checkout.id, body));
+    switch (outcome.kind) {
+      case "paid": {
+        attempts.clear();
         setPhase("success");
-        setTimeout(() => { location.assign(result.receiptUrl); }, 700);
+        const { receiptUrl } = outcome;
+        setTimeout(() => { location.assign(receiptUrl); }, 700);
         return;
       }
-      if (result.status === "invalid") {
-        setServerErrors(Object.fromEntries(result.errors.map((x) => [x.field, x.message])));
-        touchAll();
-        focusInvalid.current = true;
-        // An error with no field on screen (the card itself, say) would otherwise go unseen.
-        const onScreen = new Set(controls().map((c) => c.dataset.field));
-        const unseen = result.errors.find((x) => !onScreen.has(x.field));
-        if (unseen) setBanner(unseen.field === "payment" ? "Check your card details and try again." : unseen.message);
-      } else {
-        setBanner(result.message);
+      case "blocked":
+        // The charge may have gone through. The attempt id is kept, here and across a reload, and the form stays locked.
+        setBanner(outcome.banner);
+        setPhase("blocked");
+        return;
+      case "wait":
+        setBanner(outcome.banner);
+        break;
+      case "retry": {
+        // A used token cannot be reused and a finished attempt cannot be retried, so start a new attempt.
+        attempts.renew();
+        let message = outcome.banner;
+        if (outcome.fieldErrors) {
+          setServerErrors(Object.fromEntries(outcome.fieldErrors.map((x) => [x.field, x.message])));
+          touchAll();
+          focusInvalid.current = true;
+          // An error with no field on screen (the card itself, say) would otherwise go unseen.
+          const onScreen = new Set(controls().map((c) => c.dataset.field));
+          const unseen = outcome.fieldErrors.find((x) => !onScreen.has(x.field));
+          if (unseen) message ??= unseen.field === "payment" ? "Check your card details and try again." : unseen.message;
+        }
+        if (message) setBanner(message);
+        break;
       }
-      // A used token cannot be reused and a finished attempt cannot be retried, so start a new attempt.
-      // The unknown outcome keeps its attempt id so a retry cannot double charge.
-      if (result.status !== "unknown" && result.status !== "in_progress") attemptId.current = crypto.randomUUID();
-      setPhase(result.status === "unknown" ? "blocked" : "ready");
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-      setPhase("ready");
     }
+    unlock();
   }
 
   const payLabel = !totals ? "Pay"
