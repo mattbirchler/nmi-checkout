@@ -1,3 +1,5 @@
+import { parseConfig, type CheckoutConfig } from "./config";
+
 /** Starting points for a checkout. The server seeds them as samples on a first run, and the builder offers them as templates. */
 export type Template = {
   key: "invoice" | "order" | "donation" | "membership";
@@ -76,3 +78,17 @@ export const TEMPLATES: Template[] = [
     },
   },
 ];
+
+export type ParsedTemplate = Omit<Template, "config"> & { config: CheckoutConfig };
+
+/**
+ * The templates as whole checkouts: named by their label, with every default filled in. The first run's
+ * samples, the builder's template picker and the tests all read them from here.
+ */
+export function parsedTemplates(): ParsedTemplate[] {
+  return TEMPLATES.map((t) => {
+    const parsed = parseConfig({ ...(t.config as object), name: t.label });
+    if (!parsed.ok) throw new Error(`Template ${t.key} is invalid: ${JSON.stringify(parsed.errors)}`);
+    return { key: t.key, label: t.label, description: t.description, config: parsed.config };
+  });
+}

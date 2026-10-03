@@ -1,6 +1,7 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { CheckoutConfig, FieldMode } from "../../../shared/config";
 import { customFieldId } from "../customFieldId";
+import { addOption, changeFieldType } from "../customFieldType";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import {
   AddInput, Chips, CloseIcon, IconButton, Segmented, SelectField, TextField, Toggle, useFocusAfterChange, type Option,
@@ -36,7 +37,11 @@ export function describeFields(fields: Fields): string {
   return text[0]!.toUpperCase() + text.slice(1);
 }
 
-function OptionsEditor({ field, index, editor }: { field: CustomField; index: number; editor: CheckoutEditor }) {
+function OptionsEditor({ field, index, editor, seeded }: {
+  field: CustomField; index: number; editor: CheckoutEditor;
+  /** The dropdown was given its one option here, and the merchant has not added their own yet. */
+  seeded: boolean;
+}) {
   const addBox = useRef<HTMLInputElement>(null);
   const path = `fields.custom.${index}.options`;
   const full = field.options.length >= MAX_OPTIONS;
@@ -44,7 +49,10 @@ function OptionsEditor({ field, index, editor }: { field: CustomField; index: nu
 
   function add(text: string): string | undefined {
     if (field.options.some((o) => o.toLowerCase() === text.toLowerCase())) return `"${text}" is already an option`;
-    edit((options) => { options.push(text); });
+    editor.update((draft) => {
+      const target = draft.fields.custom[index]!;
+      target.options = addOption(target.options, text, seeded);
+    });
     return undefined;
   }
 
@@ -58,7 +66,8 @@ function OptionsEditor({ field, index, editor }: { field: CustomField; index: nu
       <AddInput
         label={`New option for ${field.label.trim() || "this dropdown"}`} button="Add option" placeholder="For example, Small" maxLength={80}
         inputRef={addBox} disabled={full} onAdd={add} error={editor.errorFor(path)}
-        hint={full ? `A dropdown can have up to ${MAX_OPTIONS} options. Remove one to add another.` : undefined}
+        hint={full ? `A dropdown can have up to ${MAX_OPTIONS} options. Remove one to add another.`
+          : seeded ? "Add your own options. The first one replaces Option 1." : undefined}
       />
     </div>
   );
@@ -69,7 +78,21 @@ export function FieldsSection({ editor }: { editor: CheckoutEditor }) {
   const { fields } = editor.config!;
   const { root, focus } = useFocusAfterChange<HTMLDivElement>();
   const addBox = useRef<HTMLInputElement>(null);
+  // The dropdowns that were given their first option here, by field id.
+  const [seeded, setSeeded] = useState<ReadonlySet<string>>(new Set());
   const full = fields.custom.length >= MAX_CUSTOM;
+
+  function changeType(index: number, type: CustomField["type"]) {
+    const id = fields.custom[index]!.id;
+    let gaveOption = false;
+    editor.update((draft) => { gaveOption = changeFieldType(draft.fields.custom[index]!, type); });
+    setSeeded((old) => {
+      if (old.has(id) === gaveOption) return old;
+      const next = new Set(old);
+      if (gaveOption) next.add(id); else next.delete(id);
+      return next;
+    });
+  }
   const editField = (index: number, mutate: (field: CustomField) => void) =>
     editor.update((draft) => { mutate(draft.fields.custom[index]!); });
 
@@ -117,11 +140,11 @@ export function FieldsSection({ editor }: { editor: CheckoutEditor }) {
                     />
                     <SelectField
                       label={`Type of ${called}`} hideLabel value={field.type} options={TYPES}
-                      onChange={(v) => editField(i, (f) => { f.type = v; })}
+                      onChange={(v) => changeType(i, v)}
                     />
                     <IconButton quiet label={`Remove field ${called}`} onClick={() => remove(i)}><CloseIcon /></IconButton>
                   </div>
-                  {field.type === "dropdown" ? <OptionsEditor field={field} index={i} editor={editor} /> : null}
+                  {field.type === "dropdown" ? <OptionsEditor field={field} index={i} editor={editor} seeded={seeded.has(field.id)} /> : null}
                   <Toggle
                     label={field.type === "checkbox" ? "Must be checked to pay" : "Required"}
                     value={field.required} onChange={(v) => editField(i, (f) => { f.required = v; })}

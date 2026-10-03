@@ -63,6 +63,8 @@ export function createDb(source: string | Database) {
     card_brand TEXT, card_last4 TEXT, message TEXT, next_billing_date TEXT, customer_vault_id TEXT,
     totals TEXT, snapshot TEXT, failure_kind TEXT,
     created_at TEXT NOT NULL)`);
+  // Facts about the database itself, such as whether the samples have been added.
+  db.run("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   addMissingColumns(db);
 
   const toCheckout = (r: any): CheckoutRow => ({
@@ -79,6 +81,13 @@ export function createDb(source: string | Database) {
   const now = () => new Date().toISOString();
 
   return {
+    getMeta(key: string): string | null {
+      const r = db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null;
+      return r ? r.value : null;
+    },
+    setMeta(key: string, value: string) {
+      db.query("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+    },
     insertCheckout(id: string, config: CheckoutConfig) {
       db.query("INSERT INTO checkouts VALUES (?, ?, ?, ?)").run(id, JSON.stringify(config), now(), now());
     },

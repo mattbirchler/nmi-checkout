@@ -235,7 +235,7 @@ export function ChargeSection({ editor }: { editor: CheckoutEditor }) {
 
   function choose(type: ChargeType) {
     if (type === charge.type) return;
-    drafts.current!.remember(charge);
+    drafts.current!.remember(charge, saved);
     const next = drafts.current!.switchTo(type);
     editor.update((draft) => { draft.charge = next; });
   }

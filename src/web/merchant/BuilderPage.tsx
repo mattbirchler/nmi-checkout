@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { CheckoutConfig } from "../../shared/config";
 import { useGoogleFont } from "../checkout/useGoogleFont";
-import { followLink } from "../navigate";
+import { followLink, navigate } from "../navigate";
 import type { Account } from "./api";
 import { describeCharge } from "./describe";
+import { Dialog } from "./Dialog";
 import { BrandingSection, describeBranding } from "./editor/BrandingSection";
 import { ChargeSection } from "./editor/ChargeSection";
 import { ContentSection, describeContent } from "./editor/ContentSection";
@@ -14,6 +15,7 @@ import { Section } from "./editor/Section";
 import { MerchantShell } from "./MerchantShell";
 import { Preview, type PreviewDevice } from "./Preview";
 import type { SaveStatus } from "./saveQueue";
+import { unsavedOnLeave } from "./saveState";
 import { useCheckoutEditor, type CheckoutEditor } from "./useCheckoutEditor";
 
 const icon = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true } as const;
@@ -229,18 +231,64 @@ function EditorPane({ editor }: { editor: CheckoutEditor }) {
   );
 }
 
+/* ---------- Leaving ---------- */
+
+/** How long a link out of the builder waits for a save that is on its way before asking. */
+const LEAVE_WAIT_MS = 3000;
+
+/**
+ * Links out of the builder go through here. Whatever is waiting is saved first; if it still has not been
+ * saved, the merchant is asked before the page (and the change with it) is left behind.
+ */
+function useLeaveGuard(editor: CheckoutEditor) {
+  // Where the merchant was going, and why the last change is not saved, while they are being asked.
+  const [asking, setAsking] = useState<{ path: string; state: SaveStatus["state"] } | null>(null);
+  const ids = useId();
+
+  async function follow(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const path = event.currentTarget.pathname + event.currentTarget.search;
+    const slow = new Promise<SaveStatus["state"]>((resolve) => setTimeout(() => resolve("saving"), LEAVE_WAIT_MS));
+    const state = await Promise.race([editor.flush(), slow]);
+    if (unsavedOnLeave(state)) setAsking({ path, state });
+    else navigate(path);
+  }
+
+  const dialog = (
+    <Dialog open={asking !== null} onClose={() => setAsking(null)} role="alertdialog" className="modal-small" labelledBy={`${ids}-title`} describedBy={`${ids}-text`}>
+      <h2 className="modal-title" id={`${ids}-title`}>Your last change hasn't saved</h2>
+      <p className="modal-text" id={`${ids}-text`}>
+        {asking?.state === "invalid"
+          ? "A highlighted field needs fixing before it can be saved. Leave anyway?"
+          : "It hasn't reached the server yet. Leave anyway?"}
+      </p>
+      <div className="modal-actions">
+        <button type="button" className="button" data-autofocus onClick={() => setAsking(null)}>Stay</button>
+        <button type="button" className="button button-danger" onClick={() => { if (asking) navigate(asking.path); }}>Leave</button>
+      </div>
+    </Dialog>
+  );
+  return { follow, dialog };
+}
+
 /* ---------- Page ---------- */
 
 const BackToCheckouts = () => <a className="text-link" href="/" onClick={followLink}>Back to checkouts</a>;
 
 /** The builder's own frame: the bar across the top, then whatever fills the rest of the window. */
-function BuilderFrame({ title, bar, gone, children }: { title: string; bar?: ReactNode; gone?: boolean; children: ReactNode }) {
+function BuilderFrame({ title, bar, gone, onHome = followLink, children }: {
+  title: string; bar?: ReactNode; gone?: boolean; children: ReactNode;
+  /** What the link back to the list does when clicked. */
+  onHome?: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
   useGoogleFont("Inter");
   useEffect(() => { document.title = `${title} · NMI Checkout`; }, [title]);
   return (
     <div className="merchant builder" data-gone={gone ? "" : undefined}>
       <header className="builder-bar">
-        <a className="builder-home" href="/" onClick={followLink} aria-label="Back to checkouts">
+        <a className="builder-home" href="/" onClick={onHome} aria-label="Back to checkouts">
           <BackIcon />
           <span className="wordmark-text"><span className="wordmark-nmi">NMI</span> Checkout</span>
         </a>
@@ -255,6 +303,7 @@ export function BuilderPage({ id }: { id: string }) {
   const editor = useCheckoutEditor(id);
   const [device, setDevice] = useState<PreviewDevice>("desktop");
   const { config, validConfig, url } = editor;
+  const leave = useLeaveGuard(editor);
 
   if (editor.notFound) {
     return (
@@ -291,6 +340,7 @@ export function BuilderPage({ id }: { id: string }) {
     <BuilderFrame
       title={validConfig.name}
       gone={gone}
+      onHome={leave.follow}
       bar={(
         <>
           <span className="builder-rule" aria-hidden="true" />
@@ -311,6 +361,7 @@ export function BuilderPage({ id }: { id: string }) {
         <EditorPane editor={editor} />
         <Preview config={validConfig} id={id} device={device} />
       </div>
+      {leave.dialog}
     </BuilderFrame>
   );
 }

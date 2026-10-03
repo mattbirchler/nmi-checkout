@@ -1,14 +1,18 @@
-import { parseConfig } from "../shared/config";
-import { TEMPLATES } from "../shared/templates";
+import { parsedTemplates } from "../shared/templates";
 import { newId, type Db } from "./db";
 
-/** On a first run, adds one sample checkout per template. Returns how many it added. */
-export function seedIfEmpty(db: Db): number {
+const SEEDED = "seeded";
+
+/**
+ * On a database's first run, adds one sample checkout per template. It happens once per database: samples a
+ * merchant has deleted stay deleted, however empty the list is on a later start. Returns how many it added.
+ */
+export function seedOnce(db: Db): number {
+  if (db.getMeta(SEEDED)) return 0;
+  db.setMeta(SEEDED, new Date().toISOString());
+  // A database from before this was recorded, already in use: it has had its first run.
   if (db.listCheckouts().length > 0) return 0;
-  for (const t of TEMPLATES) {
-    const parsed = parseConfig({ ...(t.config as object), name: t.label });
-    if (!parsed.ok) throw new Error(`Template ${t.key} is invalid: ${JSON.stringify(parsed.errors)}`);
-    db.insertCheckout(newId("co"), parsed.config);
-  }
-  return TEMPLATES.length;
+  const templates = parsedTemplates();
+  for (const t of templates) db.insertCheckout(newId("co"), t.config);
+  return templates.length;
 }

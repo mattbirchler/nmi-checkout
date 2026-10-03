@@ -418,3 +418,26 @@ test("fields the merchant switched off are not sent to the gateway", async () =>
   await pay(on, base({ phone: "555 123 4567", company: "Analytical Engines" }));
   expect(s.calls[1]).toMatchObject({ email: "ada@example.com", phone: "555 123 4567", company: "Analytical Engines" });
 });
+
+test("a receipt outlives its checkout: pay, delete the checkout, the receipt is still there", async () => {
+  s = startTestServer();
+  const id = await checkout({
+    charge: { type: "items", items: [{ name: "Mug", unitAmount: 1200, quantity: 2 }], tax: 198, shipping: 500 },
+    content: { headline: "Fernwood Goods", thankYou: "Thanks for your order." },
+    branding: { color: "#1F4D3A" },
+  });
+  const paid = await pay(id, base());
+  expect(paid.data.status).toBe("paid");
+
+  expect((await fetch(`${s.url}/api/checkouts/${id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(`${s.url}/api/checkouts/${id}`)).status).toBe(404);
+
+  const receipt = await receiptOf(paid.data.paymentId);
+  expect(receipt.status).toBe(200);
+  expect(receipt.data).toMatchObject({
+    checkoutId: id, amount: 3098, headline: "Fernwood Goods", thankYou: "Thanks for your order.",
+    subtotal: 2400, tax: 198, shipping: 500, mode: "test",
+  });
+  expect(receipt.data.branding.color).toBe("#1F4D3A");
+  expect(receipt.data.lines).toHaveLength(1);
+});

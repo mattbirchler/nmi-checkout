@@ -32,9 +32,17 @@ export function useCheckoutEditor(id: string) {
   const queue = useRef<ReturnType<typeof createSaveQueue> | null>(null);
   // Set when a save finds the checkout deleted. Read by update(), which then changes nothing.
   const gone = useRef(false);
+  // The save state as of this instant, for a caller that has just awaited flush() and cannot wait for a render.
+  const latest = useRef<{ queue: SaveStatus["state"]; invalid: boolean }>({ queue: "saved", invalid: false });
 
   useEffect(() => {
     let current = true;
+    // Another checkout in the same editor starts clean: nothing of the last one is shown while this one loads.
+    draft.current = null;
+    setLoaded(undefined);
+    setConfig(null);
+    setValidConfig(null);
+    setLocalErrors(null);
     merchantApi.getCheckout(id).then(
       (view) => {
         if (!current) return;
@@ -54,6 +62,10 @@ export function useCheckoutEditor(id: string) {
 
   useEffect(() => {
     let mounted = true;
+    // What the last checkout's saves came to says nothing about this one.
+    gone.current = false;
+    latest.current = { queue: "saved", invalid: false };
+    setQueueStatus(SAVED);
     const save = async (next: CheckoutConfig): Promise<SaveResult> => {
       try {
         const result = await merchantApi.patchCheckout(id, next);
@@ -69,6 +81,7 @@ export function useCheckoutEditor(id: string) {
       retryMs: RETRY_MS,
       onStatus: (s) => {
         if (s.state === "gone") gone.current = true;
+        latest.current.queue = s.state;
         if (mounted) setQueueStatus(s);
       },
     });
@@ -99,6 +112,7 @@ export function useCheckoutEditor(id: string) {
     setConfig(next);
 
     const parsed = parseConfig(next);
+    latest.current.invalid = !parsed.ok;
     if (parsed.ok) {
       setLocalErrors(null);
       setValidConfig(parsed.config);
@@ -109,7 +123,11 @@ export function useCheckoutEditor(id: string) {
     }
   }, []);
 
-  const flush = useCallback(async () => { await queue.current?.flush(); }, []);
+  const flush = useCallback(async (): Promise<SaveStatus["state"]> => {
+    await queue.current?.flush();
+    const { queue: state, invalid } = latest.current;
+    return invalid && state !== "gone" ? "invalid" : state;
+  }, []);
 
   // A deleted checkout outranks a half-typed value: there is nothing left to fix.
   const status: SaveStatus = localErrors && queueStatus.state !== "gone" ? { state: "invalid", errors: localErrors } : queueStatus;
@@ -144,7 +162,7 @@ export function useCheckoutEditor(id: string) {
     status,
     errorFor,
     account,
-    /** Saves anything waiting now, and resolves once it has been sent. */
+    /** Saves anything waiting now, and resolves with the save state once nothing is on its way. */
     flush,
   };
 }

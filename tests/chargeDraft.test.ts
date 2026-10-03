@@ -91,3 +91,41 @@ test("a type edited after the first switch is restored, not rebuilt from the lat
   drafts.remember({ type: "fixed", amount: 9900, description: "Deposit" });
   expect(drafts.switchTo("subscription")).toMatchObject({ amount: 2500 });
 });
+
+test("a charge left in a state that cannot be saved is not what comes back", () => {
+  const drafts = chargeDrafts(fixed);
+  // Half typed: the amount box holds text that is not an amount. The checkout itself still has the saved charge.
+  drafts.remember({ type: "fixed", amount: Number.NaN, description: "Deposit" }, fixed);
+  drafts.switchTo("subscription");
+  const back = drafts.switchTo("fixed");
+  expect(back).toEqual(fixed);
+  expect(valid(back)).toBe(true);
+});
+
+test("an invalid items list falls back to the saved one: quantity 0, and a total of zero", () => {
+  for (const broken of [
+    { ...items, items: [{ name: "Stoneware mug", unitAmount: 2800, quantity: 0 }] },
+    { type: "items", items: [{ name: "Free", unitAmount: 0, quantity: 1 }], tax: 0, shipping: 0 },
+  ] as Charge[]) {
+    const drafts = chargeDrafts(items);
+    drafts.remember(broken, items);
+    drafts.switchTo("fixed");
+    expect(drafts.switchTo("items")).toEqual(items);
+  }
+});
+
+test("an invalid charge of a type the checkout has never saved keeps the last valid one of that type", () => {
+  const drafts = chargeDrafts(fixed);
+  const first = drafts.switchTo("subscription");
+  // The saved charge is still the fixed one, so it cannot stand in for the subscription.
+  drafts.remember({ ...first, amount: Number.NaN } as Charge, fixed);
+  drafts.switchTo("fixed");
+  expect(drafts.switchTo("subscription")).toEqual(first);
+});
+
+test("a valid draft is remembered even when the saved charge differs", () => {
+  const drafts = chargeDrafts(fixed);
+  drafts.remember({ type: "fixed", amount: 9900, description: "Deposit" }, fixed);
+  drafts.switchTo("items");
+  expect(drafts.switchTo("fixed")).toEqual({ type: "fixed", amount: 9900, description: "Deposit" });
+});

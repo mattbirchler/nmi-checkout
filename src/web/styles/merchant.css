@@ -731,6 +731,45 @@
   font-weight: var(--weight-medium);
 }
 
+/* ---------- Dialogs ---------- */
+
+/* The shared modal: a question, or a panel of its own. The page behind is dimmed and cannot be reached. */
+:where(.merchant) .modal {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--m-panel);
+  color: var(--m-text);
+  box-shadow: 0 0 0 1px rgb(16 24 40 / 0.06), 0 24px 64px -12px rgb(16 24 40 / 0.36);
+}
+:where(.merchant) .modal[open] { animation: merchant-dialog-in 200ms var(--ease-out); }
+:where(.merchant) .modal::backdrop {
+  background: rgb(20 23 26 / 0.42);
+  animation: merchant-fade-in 200ms var(--ease-out);
+}
+:where(.merchant) .modal-small { width: min(380px, calc(100vw - 32px)); }
+:where(.merchant) .modal-body { padding: var(--space-5); }
+:where(.merchant) .modal-title {
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+:where(.merchant) .modal-text {
+  margin-top: 6px;
+  color: var(--m-muted);
+  text-wrap: pretty;
+}
+:where(.merchant) .modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
 /* ---------- Toast ---------- */
 
 :where(.merchant) .toast-region {
@@ -2075,8 +2114,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.merchant) :is(.popover, .picker, .toast, .card-loading, .choice-loading, .mode-note, .editor-loading),
-  :where(.merchant) .picker::backdrop { animation: none; }
+  :where(.merchant) :is(.popover, .picker, .modal, .toast, .card-loading, .choice-loading, .mode-note, .editor-loading),
+  :where(.merchant) :is(.picker, .modal)::backdrop { animation: none; }
   :where(.merchant) :is(.card, .choice, .button, .icon-button, .thumb-sheet) { transition: none; }
   :where(.merchant) :is(.segmented-thumb, .panel-reveal, .panel-head svg),
   :where(.merchant) :is(.ed-input, .ed-affix, .ed-type, .ed-toggle-track, .icon-button[data-quiet]),

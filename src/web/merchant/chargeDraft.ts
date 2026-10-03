@@ -1,4 +1,4 @@
-import type { Charge } from "../../shared/config";
+import { parseConfig, type Charge } from "../../shared/config";
 
 type ChargeType = Charge["type"];
 
@@ -8,6 +8,9 @@ const DEFAULT_PRESETS = [1000, 2500, 5000];
 const ITEM_NAME_MAX = 120;
 
 const chargeable = (amount: number) => Number.isInteger(amount) && amount >= 1 && amount <= MAX_AMOUNT;
+
+/** Whether a checkout with this charge could be saved. The configuration's own rules decide, totals included. */
+const saveable = (charge: Charge): boolean => parseConfig({ name: "x", charge }).ok;
 
 /** The single amount a charge comes to, where it has one worth carrying to another type. */
 function amountOf(charge: Charge): number {
@@ -58,10 +61,15 @@ export function chargeDrafts(initial: Charge) {
 
   return {
     current: (): Charge => structuredClone(seen.get(type)!),
-    /** Call with the charge as it now stands, before switching away from it. */
-    remember(charge: Charge): void {
+    /**
+     * Call with the charge as it now stands, before switching away from it. A charge that could not be saved
+     * (an amount half typed, a quantity of 0, a total of nothing) is not kept: the checkout's saved charge
+     * stands in when it is of the same type, and otherwise the last one of that type that was kept stays.
+     */
+    remember(charge: Charge, saved?: Charge): void {
       type = charge.type;
-      seen.set(type, structuredClone(charge));
+      if (saveable(charge)) seen.set(type, structuredClone(charge));
+      else if (saved?.type === type) seen.set(type, structuredClone(saved));
     },
     /** The charge of this type as it was left, or a new one built from the current charge. */
     switchTo(next: ChargeType): Charge {

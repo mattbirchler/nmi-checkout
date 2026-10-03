@@ -3,7 +3,7 @@ import { toPublicCheckout, type Receipt, type SavedCard } from "../shared/public
 import { newId, type Db, type ReceiptSnapshot } from "./db";
 import type { Gateway } from "./gateway";
 import type { Keys } from "./env";
-import { TEMPLATES } from "../shared/templates";
+import { parsedTemplates } from "../shared/templates";
 import { handlePay, receiptSnapshot } from "./pay";
 
 export type Deps = { db: Db; gateway: Gateway; keysFor: (mode: "test" | "live") => Keys | null };
@@ -27,15 +27,6 @@ export function deepMerge(base: unknown, patch: unknown): unknown {
 
 const legacySnapshot = (config: CheckoutConfig | undefined): ReceiptSnapshot | null =>
   config ? receiptSnapshot(config) : null;
-
-/** The templates with every default filled in, as the builder needs them. */
-function parsedTemplates() {
-  return TEMPLATES.map((t) => {
-    const parsed = parseConfig({ ...(t.config as object), name: t.label });
-    if (!parsed.ok) throw new Error(`Template ${t.key} is invalid: ${JSON.stringify(parsed.errors)}`);
-    return { key: t.key, label: t.label, description: t.description, config: parsed.config };
-  });
-}
 
 export function createRoutes(deps: Deps) {
   const { db, gateway, keysFor } = deps;
