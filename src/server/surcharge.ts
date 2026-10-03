@@ -1,10 +1,18 @@
 /*
   The gateway's v4 surcharge API: whether an account has surcharging on, and what surcharge a given card may carry.
   Both calls are read-only. Neither function throws, because a surcharge check must never block a sale: any
-  failure means no surcharge. Nothing here logs, since the v4 key rides in the request headers.
+  failure means no surcharge. The v4 key rides in the request headers, so the one thing logged here (a quote
+  over the ceiling) is built from the amounts and the gateway's request id alone, never from a request or an error.
 */
 const BASE = "https://secure.nmi.com/api/v4";
 const TIMEOUT_MS = 8_000;
+/** The account setting is read while a page loads, so it gets less time than a quote does. */
+const ACCOUNT_TIMEOUT_MS = 2_000;
+
+/** Whatever the gateway answers, a surcharge above this share of the amount is never charged. */
+const CEILING_PERCENT = 4;
+/** The most a surcharge on `amount` cents may be, in cents, rounded down. In whole numbers, so 4% of 2500 is exactly 100. */
+export const surchargeCeiling = (amount: number): number => Math.floor(amount * CEILING_PERCENT / 100);
 
 /** A variable plan has no single rate; the page shows this as the most a card could be surcharged. */
 const VARIABLE_PLAN_PERCENT = "3.00";
@@ -47,7 +55,8 @@ function parseAccount(body: unknown): AccountSurcharge | null {
   return { enabled: s.enabled, percent, displayPercent: percent.toFixed(2) };
 }
 
-function parseQuote(body: unknown): SurchargeQuote {
+/** `base` is the amount the quote was asked for, in cents. */
+function parseQuote(body: unknown, base: number): SurchargeQuote {
   if (!isObject(body) || !isObject(body.surcharge)) return UNAVAILABLE;
   const { allowed, max_amount, max_percent } = body.surcharge;
   const reason = body.applied_cap;
@@ -59,19 +68,27 @@ function parseQuote(body: unknown): SurchargeQuote {
   if (dollars === null || dollars < 0) return UNAVAILABLE;
   const amount = toCentsFloor(dollars);
   if (amount < 1) return refused;
+  if (amount > surchargeCeiling(base)) {
+    console.error(`[surcharge] quote of ${amount} cents on ${base} cents is over the ${CEILING_PERCENT}% ceiling, so no surcharge applies (eligibility request ${requestId ?? "unknown"})`);
+    return UNAVAILABLE;
+  }
   return { allowed: true, amount, percent: finiteOrNull(max_percent), reason, requestId };
 }
 
-export function createSurchargeClient(fetchImpl: typeof fetch = fetch, timeoutMs: number = TIMEOUT_MS) {
+export function createSurchargeClient(
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = TIMEOUT_MS,
+  accountTimeoutMs: number = Math.min(timeoutMs, ACCOUNT_TIMEOUT_MS),
+) {
   /** The parsed body of a 2xx response, or undefined for anything else. */
-  async function request(v4Key: string, path: string, body?: unknown): Promise<unknown> {
+  async function request(v4Key: string, path: string, limitMs: number, body?: unknown): Promise<unknown> {
     if (!v4Key) return undefined;
     try {
       const res = await fetchImpl(`${BASE}${path}`, {
         method: body === undefined ? "GET" : "POST",
         headers: { Authorization: v4Key, "Content-Type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(limitMs),
       });
       if (!res.ok) return undefined;
       return await res.json();
@@ -83,14 +100,14 @@ export function createSurchargeClient(fetchImpl: typeof fetch = fetch, timeoutMs
   return {
     /** The account's surcharge setting, or null when it could not be read. */
     async getAccount(v4Key: string): Promise<AccountSurcharge | null> {
-      return parseAccount(await request(v4Key, "/customer_fees/config"));
+      return parseAccount(await request(v4Key, "/customer_fees/config", accountTimeoutMs));
     },
 
     /** The most this card may be surcharged on this amount at this address. Advisory: it creates nothing at the gateway. */
     async quote(v4Key: string, input: QuoteInput): Promise<SurchargeQuote> {
       if (!/^\d{6,8}$/.test(input.bin) || !Number.isSafeInteger(input.amount) || input.amount < 1) return UNAVAILABLE;
       const { street, city, state, zip } = input.address;
-      return parseQuote(await request(v4Key, "/surcharge/eligibility", {
+      return parseQuote(await request(v4Key, "/surcharge/eligibility", timeoutMs, {
         // Integer cents over 100 is the nearest double to the decimal amount, so 1999 goes out as 19.99.
         amount: input.amount / 100,
         currency: "USD",
@@ -98,7 +115,7 @@ export function createSurchargeClient(fetchImpl: typeof fetch = fetch, timeoutMs
         entry_mode: "keyed",
         recurring: "no",
         transaction_address: { street, city, state, zip },
-      }));
+      }), input.amount);
     },
   };
 }
@@ -108,18 +125,31 @@ const CACHE_MS = 60_000;
 /** A failed lookup is kept for less time, so an outage neither stalls every page load nor outlasts itself by a minute. */
 const FAILURE_CACHE_MS = 10_000;
 
+/** Longer than the client's own limit, so this only ends a lookup the client failed to end itself. */
+const PENDING_LIMIT_MS = ACCOUNT_TIMEOUT_MS + 1_000;
+
 /**
-  Remembers each mode's account setting for a minute, so a page load does not cost a gateway call.
-  Simultaneous callers share one request. The clock is a parameter so tests can move it.
+  Remembers an account's setting for a minute, so a page load does not cost a gateway call. An entry belongs to a
+  mode and the key it was asked with (held in memory only), so a changed key is never answered from the old one.
+  Simultaneous callers share one request, and a request that never settles counts as a failure after
+  `pendingLimitMs`, so it cannot hold up every later caller. The clock and that limit are parameters so tests can set them.
 */
-export function cachedAccountLookup(getAccount: SurchargeClient["getAccount"], now: () => number = Date.now) {
-  const cache = new Map<"test" | "live", { expires: number; value: Promise<AccountSurcharge | null> }>();
+export function cachedAccountLookup(
+  getAccount: SurchargeClient["getAccount"], now: () => number = Date.now, pendingLimitMs: number = PENDING_LIMIT_MS,
+) {
+  const cache = new Map<string, { expires: number; value: Promise<AccountSurcharge | null> }>();
   return (mode: "test" | "live", v4Key: string): Promise<AccountSurcharge | null> => {
-    const hit = cache.get(mode);
+    const id = `${mode}:${v4Key}`;
+    const hit = cache.get(id);
     if (hit && now() < hit.expires) return hit.value;
-    const entry = { expires: Number.POSITIVE_INFINITY, value: getAccount(v4Key).catch(() => null) };
-    cache.set(mode, entry);
-    void entry.value.then((account) => { entry.expires = now() + (account ? CACHE_MS : FAILURE_CACHE_MS); });
-    return entry.value;
+    const value = new Promise<AccountSurcharge | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), pendingLimitMs);
+      // Asked inside a promise so that a lookup which throws outright is a failure too.
+      Promise.resolve().then(() => getAccount(v4Key)).catch(() => null).then((account) => { clearTimeout(timer); resolve(account); });
+    });
+    const entry = { expires: Number.POSITIVE_INFINITY, value };
+    cache.set(id, entry);
+    void value.then((account) => { entry.expires = now() + (account ? CACHE_MS : FAILURE_CACHE_MS); });
+    return value;
   };
 }

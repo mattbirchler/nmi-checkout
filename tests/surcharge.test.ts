@@ -237,3 +237,82 @@ test("the cached lookup retries a failure sooner than a success, and turns a thr
   expect(await lookup("live", "k")).toBeNull();
   expect(asked).toBe(2);
 });
+
+// ---- review fixes: the ceiling, the account timeout and the cache ---------------------------------------------
+
+async function captureErrors<T>(fn: () => Promise<T>): Promise<{ value: T; logs: string[] }> {
+  const logs: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+  try { return { value: await fn(), logs }; } finally { console.error = orig; }
+}
+
+test("quote allows a surcharge of exactly 4% of the amount", async () => {
+  const { fetchImpl } = replying(eligibility(allowed(4, 1), "merchant_cap"));
+  const { value, logs } = await captureErrors(() => createSurchargeClient(fetchImpl).quote(KEY, input));
+  expect(value).toEqual({ allowed: true, amount: 100, percent: 4, reason: "merchant_cap", requestId: "req-1" });
+  expect(logs).toEqual([]);
+});
+
+test("quote refuses a surcharge above 4% of the amount, rounded down, and logs it without the key or the BIN", async () => {
+  // One cent over on $25.00, 400% of it, and one cent over where 4% is not a whole cent (4% of 2599 is 103.96).
+  const over: [number, number][] = [[2500, 1.01], [2500, 100], [2599, 1.04]];
+  for (const [amount, max_amount] of over) {
+    const { fetchImpl } = replying(eligibility(allowed(3, max_amount), "merchant_cap", "req-over"));
+    const { value, logs } = await captureErrors(() => createSurchargeClient(fetchImpl).quote(KEY, { ...input, amount }));
+    expect(value).toEqual(UNAVAILABLE);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain(`on ${amount} cents`);
+    expect(logs[0]).toContain("req-over");
+    for (const secret of [KEY, input.bin]) expect(logs[0]).not.toContain(secret);
+  }
+  const { fetchImpl } = replying(eligibility(allowed(3, 1.03), "merchant_cap"));
+  expect((await createSurchargeClient(fetchImpl).quote(KEY, { ...input, amount: 2599 })).amount).toBe(103);
+});
+
+test("getAccount gives up sooner than a quote does", async () => {
+  const aborted: string[] = [];
+  const hanging = ((url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    init.signal!.addEventListener("abort", () => { aborted.push(String(url)); reject(init.signal!.reason); });
+  })) as unknown as typeof fetch;
+  // The quote would wait a minute. The account lookup has its own, shorter limit.
+  const client = createSurchargeClient(hanging, 60_000, 20);
+  const started = Date.now();
+  expect(await client.getAccount(KEY)).toBeNull();
+  expect(Date.now() - started).toBeLessThan(1_000);
+  expect(aborted).toEqual(["https://secure.nmi.com/api/v4/customer_fees/config"]);
+});
+
+test("the cached lookup does not serve one key's answer to another key in the same mode", async () => {
+  const asked: string[] = [];
+  const lookup = cachedAccountLookup(async (key) => {
+    asked.push(key);
+    return { enabled: key === "new-key", percent: 3, displayPercent: "3.00" };
+  }, () => 0);
+  expect((await lookup("live", "old-key"))!.enabled).toBe(false);
+  expect((await lookup("live", "new-key"))!.enabled).toBe(true);
+  expect((await lookup("live", "new-key"))!.enabled).toBe(true);
+  expect((await lookup("live", "old-key"))!.enabled).toBe(false);
+  expect(asked).toEqual(["old-key", "new-key"]);
+});
+
+test("the cached lookup gives up on a request that never settles, and asks again once that failure expires", async () => {
+  let now = 0;
+  let asked = 0;
+  const account = { enabled: true, percent: 3, displayPercent: "3.00" };
+  const lookup = cachedAccountLookup(
+    () => { asked++; return asked === 1 ? new Promise<null>(() => {}) : Promise.resolve(account); },
+    () => now, 20,
+  );
+  const started = Date.now();
+  expect(await Promise.all([lookup("live", "k"), lookup("live", "k")])).toEqual([null, null]);
+  expect(Date.now() - started).toBeLessThan(1_000);
+  expect(asked).toBe(1);
+  // The hung request counts as a failure: remembered briefly, then tried again.
+  now += 9_000;
+  expect(await lookup("live", "k")).toBeNull();
+  expect(asked).toBe(1);
+  now += 2_000;
+  expect(await lookup("live", "k")).toEqual(account);
+  expect(asked).toBe(2);
+});
