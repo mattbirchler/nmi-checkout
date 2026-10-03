@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import index from "../web/index.html";
 import { createRoutes, serverError } from "./app";
 import { createDb } from "./db";
@@ -6,12 +7,15 @@ import { createGateway } from "./gateway";
 import { keysFor } from "./env";
 import { createSurchargeClient } from "./surcharge";
 import { seedOnce } from "./seed";
+import { lanOrigin } from "./lanOrigin";
 
 mkdirSync("data", { recursive: true });
 const deps = {
   db: createDb("data/checkout.sqlite"), gateway: createGateway(), surcharge: createSurchargeClient(), keysFor,
   // The builder answers only this machine unless this is set. See "Who can reach what" in the README.
   allowRemoteBuilder: process.env.ALLOW_REMOTE_BUILDER === "1",
+  // Read on each request, so a network joined after the server started is found. `server` exists by then.
+  lanOrigin: (): string | null => lanOrigin(networkInterfaces(), server.port ?? 0),
 };
 
 const seeded = seedOnce(deps.db);

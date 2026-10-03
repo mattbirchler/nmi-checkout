@@ -30,6 +30,8 @@ export type Deps = {
   vaultLookup?: VaultLookup;
   /** How long the checkout page waits for its saved card before it loads without one. */
   savedCardLimitMs?: number;
+  /** Where a phone on the same network finds this server, or null. Left out, there is none. See lanOrigin.ts. */
+  lanOrigin?: () => string | null;
   /** The clock, in milliseconds. A test sets it to move time. */
   now?: () => number;
 };
@@ -189,9 +191,12 @@ export function createRoutes(deps: Deps) {
   return {
     "/api/health": { GET: () => Response.json({ ok: true }) },
 
-    // Only whether each mode has its keys, never the keys themselves.
+    // Whether each mode has its keys, never the keys themselves, and the server's address on the network.
     "/api/account": {
-      GET: merchant(() => Response.json({ modes: { test: keysFor("test") !== null, live: keysFor("live") !== null } })),
+      // `lanOrigin` is what "Get link" puts in its QR code, so a phone can open a checkout the builder made on localhost.
+      GET: merchant(() => Response.json({
+        modes: { test: keysFor("test") !== null, live: keysFor("live") !== null }, lanOrigin: deps.lanOrigin?.() ?? null,
+      })),
     },
 
     // For the builder: whether this mode's account can surcharge, and the most it adds. `available` is false

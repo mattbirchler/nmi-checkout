@@ -4,6 +4,8 @@ import { Dialog } from "./Dialog";
 import { qrSvg } from "./qr";
 import type { SaveStatus } from "./saveQueue";
 import { linkProblem } from "./saveState";
+import { shareLinks } from "./shareLinks";
+import { CopyButton } from "./dev/CodeBlock";
 import type { CheckoutEditor } from "./useCheckoutEditor";
 
 const icon = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true } as const;
@@ -20,9 +22,8 @@ const SAVE_WAIT_MS = 3000;
 /** How long the copy button says "Copied". */
 const COPIED_MS = 2000;
 
-const isLocal = (url: string) => {
-  try { return ["localhost", "127.0.0.1"].includes(new URL(url).hostname); } catch { return false; }
-};
+/** An address as it is shown: without its scheme, which reads better. What is copied and opened is the whole link. */
+const bare = (url: string) => url.replace(/^https?:\/\//, "");
 
 /** The QR code for a link. Drawn here, in the browser: the link goes nowhere to be turned into a picture. */
 function QrCode({ url }: { url: string }) {
@@ -58,6 +59,7 @@ export function GetLink({ editor, url, onFix }: Props) {
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
   const [retrying, setRetrying] = useState(false);
   const linkBox = useRef<HTMLSpanElement>(null);
+  const networkBox = useRef<HTMLSpanElement>(null);
   const ids = useId();
 
   const config = editor.validConfig!;
@@ -113,9 +115,11 @@ export function GetLink({ editor, url, onFix }: Props) {
     onFix();
   }
 
-  // The address without its scheme reads better. What is copied and opened is the whole link.
-  const shown = url.replace(/^https?:\/\//, "");
+  const shown = bare(url);
   const cut = shown.indexOf("/");
+  // A builder open on this computer has a link a phone cannot use, so the code holds the server's address on
+  // the network. The link shown and copied stays the page's own: it is the one that works here.
+  const { qrLink, networkLink, caption } = shareLinks(new URL(url).origin, editor.account?.lanOrigin, url.slice(url.lastIndexOf("/") + 1));
 
   return (
     <>
@@ -172,11 +176,25 @@ export function GetLink({ editor, url, onFix }: Props) {
             {copied === "failed" ? <p className="share-note share-note-warn">Couldn't copy automatically. The link is selected, so press Ctrl or Command and C.</p> : null}
 
             <div className="share-more">
-              <QrCode url={url} />
+              <figure className="share-code">
+                <QrCode url={qrLink} />
+                {caption ? <figcaption className="share-caption">{caption}</figcaption> : null}
+              </figure>
               <div className="share-side">
                 <p className="share-side-title">Scan to open on a phone</p>
-                <p className="share-note">Point a phone's camera at the code, or send the link by email or text.</p>
-                {isLocal(url) ? <p className="share-note">Phones need your computer's network address in place of localhost.</p> : null}
+                {networkLink ? (
+                  <>
+                    <p className="share-note">Point the phone's camera at the code. It opens the checkout at this computer's network address:</p>
+                    <p className="share-network">
+                      <span className="share-network-url" ref={networkBox}>{bare(networkLink)}</span>
+                      <CopyButton text={networkLink} label="Copy network link" className="button button-small dev-copy-link" fallback={() => networkBox.current} />
+                    </p>
+                  </>
+                ) : caption ? (
+                  <p className="share-note">The link above only works here. Connect this computer to Wi-Fi to open the checkout on a phone.</p>
+                ) : (
+                  <p className="share-note">Point a phone's camera at the code, or send the link by email or text.</p>
+                )}
                 <div className="share-side-foot">
                   <a className="button" href={url} target="_blank" rel="noopener">Open checkout<OpenIcon /></a>
                   {live

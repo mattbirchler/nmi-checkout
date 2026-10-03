@@ -911,6 +911,33 @@
   border-radius: 12px;
   background: #FFFFFF;
 }
+/* The code with what it opens said under it. */
+:where(.merchant) .share-code { margin: 0; }
+:where(.merchant) .share-caption {
+  margin-top: var(--space-2);
+  color: var(--m-muted);
+  font-size: var(--m-text-sm);
+  line-height: var(--leading-snug);
+  text-align: center;
+  text-wrap: balance;
+}
+/* The link for other devices, quieter than the one above: the code is the usual way to it. */
+:where(.merchant) .share-network {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: 6px;
+}
+:where(.merchant) .share-network-url {
+  max-width: 100%;
+  color: var(--m-text);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 :where(.merchant) .share-qr-failed {
   display: grid;
   place-items: center;

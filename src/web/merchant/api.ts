@@ -5,7 +5,8 @@ import { BUILDER_LOCAL_ONLY } from "../../shared/access";
 
 export type CheckoutView = { id: string; url: string; config: CheckoutConfig };
 export type CheckoutSummary = CheckoutView & { createdAt: string; updatedAt: string };
-export type Account = { modes: { test: boolean; live: boolean } };
+/** `lanOrigin` is where a phone on the same network finds the server, or null when there is no such address. */
+export type Account = { modes: { test: boolean; live: boolean }; lanOrigin?: string | null };
 export type MerchantTemplate = { key: string; label: string; description: string; config: CheckoutConfig };
 /** The API's answer to a request, whatever it was: the status and the body as sent. */
 export type ApiResponse = { status: number; statusText: string; body: unknown };

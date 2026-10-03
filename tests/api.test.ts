@@ -99,7 +99,7 @@ test("account reports which modes have keys and never the keys", async () => {
   const res = await fetch(`${s.url}/api/account`);
   const text = await res.text();
   expect(res.status).toBe(200);
-  expect(JSON.parse(text)).toEqual({ modes: { test: true, live: false } });
+  expect(JSON.parse(text)).toEqual({ modes: { test: true, live: false }, lanOrigin: null });
   for (const key of Object.values(STUB_KEYS)) expect(text).not.toContain(key);
 });
 

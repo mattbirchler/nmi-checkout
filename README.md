@@ -39,7 +39,7 @@ The database is `data/checkout.sqlite`. It is created on start and safe to delet
 
 The builder is only for the machine running the server. The list of checkouts, the builder, the templates, the account's surcharge settings and every request that creates, reads, changes or deletes a checkout answer only to requests from this machine (`localhost`). From any other device they return `403`, and the page says "The builder is only available on the computer running it."
 
-The customer's side is open to the network: the checkout page, its surcharge quote, the payment and the receipt. That is what lets you pay a checkout from a phone.
+The customer's side is open to the network: the checkout page, its surcharge quote, the payment and the receipt. That is what lets you pay a checkout from a phone: the QR code in **Get link** points at this computer's address on the network.
 
 To use the builder from another device, start the server with `ALLOW_REMOTE_BUILDER=1`. **Only do that on a network you trust.** The API has no authentication, so with that setting anyone who can reach the server can read, change and delete every checkout, and switch one to Live. The server logs a warning when it starts this way.
 
@@ -61,7 +61,7 @@ Open `http://localhost:3000`. The first page lists your checkouts, each with a m
 1. Choose **New checkout** and pick a template: invoice payment, product order, donation or membership. The builder opens with the editor on the left and the real checkout page on the right.
 2. Edit it. There are five sections: what you're charging, what you collect, content, branding, and payment options (saving a card, and [surcharging](#surcharging)). The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
 3. Click the name in the top bar to rename the checkout. The two icons in the middle of the bar switch the preview between a desktop window and a phone.
-4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. The QR code holds the address the builder was opened at, which is `localhost`, and a phone can't reach that. To pay from a phone on the same network, type the link into the phone with your computer's network address in place of `localhost` (for example `http://192.168.1.20:3000/c/...`). The checkout page and the receipt are served to any device. The builder is not: see [Who can reach what](#who-can-reach-what).
+4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. To pay from a phone on the same Wi-Fi, scan the code: there is no address to type. With the builder open on `localhost`, the code holds your computer's network address (the dialog shows it, with a button to copy it), while the link at the top stays the `localhost` one that works on this computer. If the computer has no network address, the dialog says "This code opens on this computer only." The checkout page and the receipt are served to any device. The builder is not: see [Who can reach what](#who-can-reach-what).
 5. Pay it with the test card below. The receipt has its own address, and it keeps working if you later delete the checkout.
 
 The **Test / Live** switch in the top bar decides which gateway account the checkout uses. Switching to Live asks first, and a live checkout is marked "Live: real payments" in the top bar and in the Get link dialog. Leave everything in Test unless you mean to charge a real card.
@@ -101,6 +101,7 @@ Other endpoints:
 - `GET /api/checkouts` lists checkouts, and `GET /api/checkouts/:id` returns one.
 - `PATCH /api/checkouts/:id` merges a partial configuration into an existing checkout. Receipts for payments already made do not change.
 - `DELETE /api/checkouts/:id` deletes a checkout. Its link stops working, and receipts for payments already made stay.
+- `GET /api/account` returns `{ "modes": { "test", "live" }, "lanOrigin" }`: whether each mode has its keys, and where a phone on the same network finds the server (`http://<address>:<port>`, or `null`). The builder uses it for the Live switch and the QR code.
 - `GET /api/templates` returns the four templates as complete configurations.
 - `GET /api/checkouts/:id/saved-card` returns `{ "savedCard": { "brand", "last4", "exp" } }` for the checkout's vault ID, or `{ "savedCard": null }`. It is what the builder uses, and it never returns the vault ID.
 - `GET /api/account/surcharge?mode=live` (or `mode=test`) returns `{ "available", "enabled", "displayPercent" }`: whether that account can surcharge, and the most it adds, as `"3.00"`. `available` is false when the mode has no keys or the gateway could not be asked. The builder uses it to decide whether the surcharge switch can be turned on.
