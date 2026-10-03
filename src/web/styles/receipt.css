@@ -1,0 +1,389 @@
+/*
+  Receipt page: one card on the themed surface, shown after a payment.
+
+  Every rule is scoped under the .receipt root. Rules that do not start with .receipt carry a
+  :where(.receipt) prefix, which scopes them without adding specificity. Colors, font and corners
+  come from themeVars() on the root. Breakpoints are container queries on the root; print is the
+  one media query. Keyframes are global, so their names start with receipt-.
+
+  Sections
+    1. Root and derived tones
+    2. Test ribbon (in shared.css)
+    3. Stage and card
+    4. Identity: logo and merchant name
+    5. Hero: check mark, title, amount, thank-you message
+    6. Lists: summary lines and payment details
+    7. Schedule notice
+    8. Footer: print button
+    9. Loading skeleton
+   10. Wide (560px and up)
+   11. Motion
+   12. Print
+*/
+
+/* ---------- 1. Root and derived tones ---------- */
+
+.receipt {
+  container: receipt / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+
+  --hairline: color-mix(in srgb, var(--border) 70%, transparent);
+  --check-halo: color-mix(in srgb, var(--brand) 14%, transparent);
+  --focus-strong: color-mix(in oklab, var(--brand) 65%, var(--text));
+  --card-pad: var(--space-5);
+}
+.receipt[data-theme="dark"] { color-scheme: dark; }
+
+/* Before the receipt arrives there is no branding, so the skeleton takes the neutral page colors. */
+.receipt[data-state="loading"] {
+  --bg: var(--neutral-card);
+  --surface: var(--neutral-bg);
+  --border: var(--neutral-border);
+  --radius: 8px;
+}
+
+.receipt :where(h1, p, dl, dd) { margin: 0; }
+:where(.receipt) .receipt-figure { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+
+/* ---------- 2. Test ribbon: see shared.css ---------- */
+
+/* ---------- 3. Stage and card ---------- */
+
+:where(.receipt) .receipt-stage {
+  flex: 1;
+  display: grid;
+  place-items: start center;
+  padding: var(--space-5) var(--space-4) var(--space-6);
+}
+:where(.receipt) .receipt-card {
+  width: 100%;
+  max-width: var(--card-centered);
+  padding: var(--space-6) var(--card-pad) var(--space-5);
+  border: 1px solid var(--hairline);
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--bg);
+  box-shadow:
+    0 1px 2px rgb(16 24 40 / 0.04),
+    0 12px 32px -8px rgb(16 24 40 / 0.10);
+}
+.receipt[data-theme="dark"] .receipt-card { box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.5); }
+
+/* ---------- 4. Identity: logo and merchant name ---------- */
+
+:where(.receipt) .receipt-identity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-bottom: var(--space-6);
+}
+:where(.receipt) .receipt-logo {
+  flex: none;
+  display: block;
+  max-height: 32px;
+  max-width: 140px;
+  object-fit: contain;
+  border-radius: min(var(--radius), 6px);
+}
+:where(.receipt) .receipt-merchant {
+  min-width: 0;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  /* A long name that wraps stays centered over the hero. */
+  text-align: center;
+}
+
+/* ---------- 5. Hero: check mark, title, amount, thank-you message ---------- */
+
+:where(.receipt) .receipt-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+/* A filled brand disc with the check in the readable-on-brand color, so a pale brand still shows on a light card. */
+:where(.receipt) .receipt-check {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-5);
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+  /* --brand-edge is only set when the brand is close to the card color. */
+  box-shadow:
+    inset 0 0 0 1px var(--brand-edge, transparent),
+    0 0 0 6px var(--check-halo);
+}
+:where(.receipt) .receipt-check svg { display: block; }
+
+:where(.receipt) .receipt-title {
+  color: var(--muted);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+}
+:where(.receipt) .receipt-amount {
+  margin-top: var(--space-1);
+  font-size: 36px;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.025em;
+  /* Static and aligned with nothing, so the font's own figure spacing reads best. */
+  font-variant-numeric: proportional-nums;
+  font-feature-settings: "tnum" 0, "pnum";
+  overflow-wrap: anywhere;
+}
+:where(.receipt) .receipt-thanks {
+  max-width: 36ch;
+  margin-top: var(--space-4);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+
+/* ---------- 6. Lists: summary lines and payment details ---------- */
+
+:where(.receipt) .receipt-list {
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--hairline);
+}
+/* One rule between the two groups, with a little more air above it than between rows. */
+:where(.receipt) .receipt-list + .receipt-list { margin-top: var(--space-3); }
+
+:where(.receipt) .receipt-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding-block: var(--space-3);
+}
+:where(.receipt) .receipt-row + .receipt-row { border-top: 1px solid var(--hairline); }
+/* The card mark is taller than the text, so this row centers instead of sharing a baseline. */
+:where(.receipt) .receipt-row:has(.receipt-card-used) { align-items: center; }
+:where(.receipt) .receipt-row dt {
+  flex: 1 1 auto;
+  min-width: 30%;
+  overflow-wrap: anywhere;
+}
+:where(.receipt) .receipt-row dd {
+  flex: 0 1 auto;
+  max-width: 70%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+/* Amounts never wrap; the label beside them does. */
+:where(.receipt) .receipt-list[data-slot="lines"] dd { flex: none; }
+:where(.receipt) .receipt-row-detail {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-label);
+  line-height: var(--leading-snug);
+}
+:where(.receipt) dt .receipt-row-detail { margin-top: 2px; }
+
+/* What was bought reads as content; the payment details read as labelled facts. */
+:where(.receipt) .receipt-list[data-slot="details"] dt { color: var(--muted); }
+:where(.receipt) .receipt-row[data-kind="total"] { font-weight: var(--weight-semibold); }
+/* Subtotal, tax and shipping read as one quiet group between the lines and the total. */
+:where(.receipt) .receipt-row[data-kind="sub"] { padding-block: var(--space-3) var(--space-1); color: var(--muted); }
+:where(.receipt) .receipt-row[data-kind="sub"] + .receipt-row[data-kind="sub"] { padding-top: var(--space-1); border-top: 0; }
+:where(.receipt) .receipt-row[data-kind="sub"]:has(+ .receipt-row[data-kind="total"]) { padding-bottom: var(--space-3); }
+
+:where(.receipt) .receipt-card-used {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+/* The mark itself is in shared.css. Here it sits beside one line of text. */
+:where(.receipt) .card-brand { width: 26px; height: 18px; }
+:where(.receipt) .receipt-reference { user-select: all; }
+
+/* ---------- 7. Schedule notice ---------- */
+
+:where(.receipt) .receipt-notice {
+  display: flex;
+  gap: var(--space-3);
+  margin-block: var(--space-2) var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+}
+:where(.receipt) .receipt-notice svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--danger);
+}
+
+/* ---------- 8. Footer: print button ---------- */
+
+:where(.receipt) .receipt-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-3);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+:where(.receipt) .receipt-print {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* A 44px target without moving the label off the card's left edge. */
+  min-height: var(--control-height);
+  margin: -6px calc(-1 * var(--space-3));
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+:where(.receipt) .receipt-print svg { flex: none; color: var(--muted); }
+:where(.receipt) .receipt-print:hover { background: var(--surface); }
+:where(.receipt) .receipt-print:active { background: color-mix(in srgb, var(--border) 60%, var(--surface)); }
+:where(.receipt) .receipt-print:focus-visible { outline: 2px solid var(--focus-strong); outline-offset: 0; }
+:where(.receipt) .receipt-powered strong { color: var(--text); font-weight: var(--weight-semibold); letter-spacing: 0.02em; }
+
+/* ---------- 9. Loading skeleton ---------- */
+
+:where(.receipt) .receipt-skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+:where(.receipt) .receipt-bone {
+  display: block;
+  height: 14px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+}
+:where(.receipt) .receipt-bone-mark { width: 56px; height: 56px; margin-bottom: var(--space-3); border-radius: 50%; }
+:where(.receipt) .receipt-bone-amount { width: 46%; height: 36px; border-radius: 8px; }
+:where(.receipt) .receipt-bone-rows {
+  align-self: stretch;
+  margin-top: var(--space-5);
+  border-top: 1px solid var(--hairline);
+}
+:where(.receipt) .receipt-bone-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 47px;
+}
+:where(.receipt) .receipt-bone-rows > div + div { border-top: 1px solid var(--hairline); }
+
+/* ---------- 10. Wide (560px and up) ---------- */
+
+@container receipt (min-width: 560px) {
+  :where(.receipt) .receipt-stage { place-items: center; padding: var(--space-8) var(--space-5); }
+  :where(.receipt) .receipt-card {
+    --card-pad: var(--space-7);
+    padding-block: var(--space-7) var(--space-6);
+  }
+  :where(.receipt) .receipt-amount { font-size: var(--text-amount); }
+}
+
+/* ---------- 11. Motion ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(.receipt) main.receipt-card { animation: receipt-card-in 320ms var(--ease-out) both; }
+
+  /* The disc lands, then the check draws in once. */
+  :where(.receipt) .receipt-check { animation: receipt-check-in 380ms var(--ease-out) 120ms both; }
+  :where(.receipt) .receipt-check path {
+    stroke-dasharray: 1;
+    animation: receipt-check-draw 420ms var(--ease-out) 380ms both;
+  }
+
+  :where(.receipt) .receipt-bone { animation: receipt-pulse 1.2s ease-in-out infinite alternate; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receipt *, .receipt *::before, .receipt *::after { transition: none !important; }
+}
+
+@keyframes receipt-card-in {
+  from { opacity: 0; translate: 0 8px; }
+}
+@keyframes receipt-check-in {
+  from { opacity: 0; scale: 0.6; box-shadow: inset 0 0 0 1px var(--brand-edge, transparent), 0 0 0 0 var(--check-halo); }
+}
+@keyframes receipt-check-draw {
+  from { stroke-dashoffset: 1; }
+}
+@keyframes receipt-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
+}
+
+/* ---------- 12. Print ---------- */
+
+@page { margin: 16mm; }
+
+/* Plain .receipt selectors here, so these win over the themed rules above. */
+@media print {
+  /* Ink on paper whatever the theme. These beat the inline theme variables. */
+  .receipt {
+    --bg: #FFFFFF !important;
+    --surface: #FFFFFF !important;
+    --text: #111418 !important;
+    --muted: #4A525C !important;
+    --border: #B8BFC8 !important;
+    --danger: #111418 !important;
+    min-height: 0;
+    background: none;
+    color-scheme: light;
+  }
+  .receipt .test-ribbon,
+  .receipt .receipt-print { display: none; }
+
+  .receipt .receipt-stage { display: block; padding: 0; }
+  .receipt .receipt-card,
+  .receipt[data-theme="dark"] .receipt-card {
+    max-width: 520px;
+    margin-inline: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    animation: none;
+  }
+  /* An outlined mark instead of a filled one, which printers drop along with other backgrounds. */
+  .receipt .receipt-check {
+    background: none;
+    color: var(--text);
+    box-shadow: inset 0 0 0 1.5px var(--text);
+    animation: none;
+  }
+  .receipt .receipt-check path { animation: none; }
+  .receipt .receipt-notice { background: none; }
+  .receipt .receipt-row { break-inside: avoid; }
+  .receipt .receipt-footer { justify-content: center; }
+}

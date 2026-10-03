@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react";
+import type { PublicCheckout } from "../shared/public";
+import { fetchPublicCheckout } from "./checkout/api";
+import { CheckoutPage } from "./checkout/CheckoutPage";
+import { ReceiptPage } from "./checkout/ReceiptPage";
+import { LoadFailed, Unavailable } from "./checkout/Unavailable";
+import { BuilderPage } from "./merchant/BuilderPage";
+import { HomePage } from "./merchant/HomePage";
+import { MerchantShell } from "./merchant/MerchantShell";
+import { followLink, usePathname } from "./navigate";
+
+type Route =
+  | { name: "checkout"; id: string }
+  | { name: "receipt"; id: string }
+  | { name: "home" }
+  | { name: "builder"; id: string }
+  | { name: "missing" };
+
+function decode(segment: string): string {
+  try { return decodeURIComponent(segment); } catch { return segment; }
+}
+
+function matchRoute(pathname: string): Route {
+  const receipt = pathname.match(/^\/c\/([^/]+)\/success\/?$/);
+  if (receipt) return { name: "receipt", id: decode(receipt[1]!) };
+  const checkout = pathname.match(/^\/c\/([^/]+)\/?$/);
+  if (checkout) return { name: "checkout", id: decode(checkout[1]!) };
+  const builder = pathname.match(/^\/builder\/([^/]+)\/?$/);
+  if (builder) return { name: "builder", id: decode(builder[1]!) };
+  return pathname === "/" ? { name: "home" } : { name: "missing" };
+}
+
+/** Shown while the checkout loads. The layout is not known yet, so this is the shape all three share. */
+function CheckoutSkeleton() {
+  return (
+    <div className="notice-page" aria-busy="true">
+      <p className="visually-hidden" role="status">Loading checkout</p>
+      <div className="skeleton">
+        <span className="skeleton-bar" style={{ width: "40%" }} />
+        <span className="skeleton-bar skeleton-bar-amount" style={{ width: "55%" }} />
+        <span className="skeleton-bar" style={{ width: "70%" }} />
+        <span className="skeleton-block" />
+        <span className="skeleton-block" />
+        <span className="skeleton-block skeleton-block-button" />
+      </div>
+    </div>
+  );
+}
+
+function CheckoutRoute({ id }: { id: string }) {
+  // undefined: loading. null: not found. "failed": the request for it failed, which another try may fix.
+  const [checkout, setCheckout] = useState<PublicCheckout | null | "failed" | undefined>(undefined);
+  const [tries, setTries] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    setCheckout(undefined);
+    fetchPublicCheckout(id).then(
+      (c) => { if (current) setCheckout(c); },
+      () => { if (current) setCheckout("failed"); },
+    );
+    return () => { current = false; };
+  }, [id, tries]);
+
+  if (checkout === undefined) return <CheckoutSkeleton />;
+  if (checkout === "failed") return <LoadFailed onRetry={() => setTries((n) => n + 1)} />;
+  if (checkout === null) return <Unavailable />;
+  return <CheckoutPage checkout={checkout} />;
+}
+
+const BackToCheckouts = () => (
+  <a className="text-link" href="/" onClick={followLink}>Back to checkouts</a>
+);
+
+function MissingPage({ title, text }: { title: string; text: string }) {
+  return (
+    <MerchantShell title={title}>
+      <p className="note">{text}</p>
+      <BackToCheckouts />
+    </MerchantShell>
+  );
+}
+
+export function App() {
+  const route = matchRoute(usePathname());
+  switch (route.name) {
+    case "checkout":
+      return <CheckoutRoute id={route.id} />;
+    case "receipt":
+      return <ReceiptPage checkoutId={route.id} paymentId={new URLSearchParams(location.search).get("payment")} />;
+    case "home":
+      return <HomePage />;
+    case "builder":
+      // Keyed, so opening another checkout starts a fresh editor instead of carrying this one's state over.
+      return <BuilderPage key={route.id} id={route.id} />;
+    case "missing":
+      return <MissingPage title="Page not found" text="There is nothing at this address." />;
+  }
+}

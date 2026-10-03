@@ -1,0 +1,85 @@
+import { createRoutes, serverError, type Deps } from "../src/server/app";
+import { createDb, type Db } from "../src/server/db";
+import { computeTotals } from "../src/shared/amount";
+import type { Gateway, GatewayResult } from "../src/server/gateway";
+import type { AccountSurcharge, QuoteInput, SurchargeClient, SurchargeQuote } from "../src/server/surcharge";
+
+const approved: GatewayResult = {
+  status: "approved", code: "100", text: "SUCCESS",
+  transactionId: "1000", customerVaultId: null, subscriptionId: null,
+};
+
+export function stubGateway(results: Partial<GatewayResult>[] = []) {
+  const calls: Record<string, string>[] = [];
+  const queue = [...results];
+  const gateway = {
+    calls,
+    async transact(_key: string, params: Record<string, string>) {
+      calls.push(params);
+      return { ...approved, ...(queue.shift() ?? {}) };
+    },
+    async getVaultCustomer(_key: string, vaultId: string) {
+      return vaultId === "vault_ok" ? { brand: "visa", last4: "1111", exp: "1029", bin: "411111" } : null;
+    },
+  };
+  return gateway as Gateway & { calls: Record<string, string>[] };
+}
+
+/** Distinctive values, so a test can search a response for a leaked key. */
+export const STUB_KEYS = { securityKey: "stub-security-key-9f3", v4Key: "stub-v4-key-7c1", tokenizationKey: "pk_test" };
+export const STUB_LIVE_KEYS = { securityKey: "stub-live-security-key-2d8", v4Key: "stub-live-v4-key-5e4", tokenizationKey: "pk_live" };
+
+/**
+  An account with surcharging on at 3.00%, where every card may carry 3% of the amount, rounded down.
+  Records the key and input of each call. Pass `getAccount` or `quote` to answer differently.
+*/
+export function stubSurcharge(overrides: Partial<SurchargeClient> = {}) {
+  const accountCalls: string[] = [];
+  const quoteCalls: { v4Key: string; input: QuoteInput }[] = [];
+  const getAccount = overrides.getAccount
+    ?? (async (): Promise<AccountSurcharge | null> => ({ enabled: true, percent: 3, displayPercent: "3.00" }));
+  const quote = overrides.quote ?? (async (_key: string, input: QuoteInput): Promise<SurchargeQuote> =>
+    ({ allowed: true, amount: Math.floor(input.amount * 3 / 100), percent: 3, reason: "merchant_cap", requestId: "req_stub" }));
+  const client: SurchargeClient & { accountCalls: string[]; quoteCalls: typeof quoteCalls } = {
+    accountCalls, quoteCalls,
+    async getAccount(v4Key) { accountCalls.push(v4Key); return getAccount(v4Key); },
+    async quote(v4Key, input) { quoteCalls.push({ v4Key, input }); return quote(v4Key, input); },
+  };
+  return client;
+}
+
+export function startTestServer(overrides: Partial<Deps> = {}) {
+  const db = createDb(":memory:");
+  const gateway = stubGateway();
+  const deps: Deps = {
+    db, gateway, surcharge: stubSurcharge(),
+    keysFor: (mode) => mode === "test" ? STUB_KEYS : null,
+    ...overrides,
+  };
+  const server = Bun.serve({ port: 0, routes: createRoutes(deps), error: serverError });
+  return {
+    url: server.url.toString().replace(/\/$/, ""),
+    db: deps.db,
+    calls: (deps.gateway as any).calls as Record<string, string>[],
+    stop: () => server.stop(true),
+  };
+}
+
+export const json = (method: string, body: unknown): RequestInit => ({
+  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+
+/**
+  A pay body as the page sends it: with `expectedTotal`, the total (before any surcharge) a page that had just
+  loaded the checkout would show. A body that names its own is left as it is, and so is one for an amount the
+  page could not total (the server answers those before it compares).
+*/
+export function asShown(db: Db, id: string, body: object): object {
+  if ("expectedTotal" in body) return body;
+  const row = db.getCheckout(id);
+  let expectedTotal = 0;
+  try {
+    if (row) expectedTotal = computeTotals(row.config.charge, (body as { customAmount?: number }).customAmount).total;
+  } catch { /* Not an amount the page would show a total for. */ }
+  return { ...body, expectedTotal };
+}

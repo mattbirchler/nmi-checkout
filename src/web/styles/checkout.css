@@ -1,0 +1,1271 @@
+/*
+  Checkout page components.
+
+  Every checkout rule is scoped under the .checkout root so the same component can render
+  inside the builder's preview pane without leaking into or out of the host page. Rules that
+  do not start with .checkout carry a :where(.checkout) prefix, which scopes them without
+  adding specificity. The unbranded pages (.notice-page, .notice-card, .skeleton) render
+  outside a .checkout root, so section 11 is deliberately unscoped. Breakpoints are container
+  queries on the .checkout root, so the narrow layout also applies in a narrow pane.
+
+  Sections
+    1. Root and derived theme tones
+    2. Test ribbon (in shared.css)
+    3. Frame: narrow (single column) base
+    4. Identity: logo, headline, description
+    5. Summary: bar, hero, lines, totals
+    6. Form column, pay button, footer
+    7. Form fields: sections, inputs, selects, checkboxes, errors
+    8. Amount input (custom checkouts)
+    9. Payment: card fields, saved card choice, alerts
+   10. Wide layouts (900px and up): split, centered, compact
+   11. Unbranded pages: unavailable, loading skeleton
+   12. Motion
+*/
+
+/* ---------- 1. Root and derived theme tones ---------- */
+
+.checkout {
+  container: checkout / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  interpolate-size: allow-keywords;
+
+  /* Tones derived from the merchant color, so any brand color works. */
+  --brand-hover: color-mix(in oklab, var(--brand) 90%, var(--on-brand));
+  --brand-deep: color-mix(in oklch, var(--brand) 91%, black);
+  --brand-lift: color-mix(in oklch, var(--brand) 93%, white);
+  --on-brand-muted: color-mix(in oklab, var(--on-brand) 74%, var(--brand));
+  --on-brand-border: color-mix(in oklab, var(--on-brand) 16%, transparent);
+  --focus-ring: color-mix(in srgb, var(--brand) 25%, transparent);
+  /* For small controls (checkboxes, radios), where the soft ring is too faint. Leans on the text color so it shows on any brand. */
+  --focus-strong: color-mix(in oklab, var(--brand) 65%, var(--text));
+  --hairline: color-mix(in srgb, var(--border) 70%, transparent);
+
+  /* The summary reads these, so it can sit on the page or on the brand panel. */
+  --summary-text: var(--text);
+  --summary-muted: var(--muted);
+  --summary-border: var(--border);
+
+  /* Form controls. */
+  --field-bg: var(--bg);
+  --field-border-hover: color-mix(in srgb, var(--border) 55%, var(--muted));
+  --check-border: color-mix(in srgb, var(--border) 45%, var(--muted));
+  --danger-ring: color-mix(in srgb, var(--danger) 25%, transparent);
+
+  /* The amount input reads these, for the same reason the summary reads its own. */
+  --amount-bg: var(--field-bg);
+  --amount-border: var(--border);
+  --amount-border-hover: var(--field-border-hover);
+  --amount-accent: var(--brand);
+  --amount-ring: var(--focus-ring);
+  --amount-danger: var(--danger);
+  --amount-danger-ring: var(--danger-ring);
+  --amount-selected-bg: var(--brand);
+  --amount-selected-text: var(--on-brand);
+}
+
+.checkout[data-preview] { min-height: 100%; }
+/* The card layouts sit on the surface color. Set here because a container cannot restyle itself from its own query. */
+.checkout:is([data-layout="centered"], [data-layout="compact"]) { background: var(--surface); }
+.checkout[data-theme="dark"] { color-scheme: dark; --field-bg: var(--surface); }
+
+.checkout :where(h1, h2, p, dl, dd) { margin: 0; }
+:where(.checkout) :where(input, select, button) { font-family: inherit; }
+.checkout .amount { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+/* A large amount that never changes and aligns with nothing reads better with the font's own figure spacing. */
+.checkout :is(.summary-hero-amount, .summary-bar-total) .amount { font-variant-numeric: proportional-nums; font-feature-settings: "tnum" 0, "pnum"; }
+
+/* ---------- 2. Test ribbon: see shared.css ---------- */
+
+/* ---------- 3. Frame: narrow (single column) base ---------- */
+
+:where(.checkout) .checkout-frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+:where(.checkout) .checkout-summary {
+  background: var(--surface);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--summary-text);
+}
+
+:where(.checkout) .checkout-summary-inner,
+:where(.checkout) .checkout-form-inner {
+  width: 100%;
+  max-width: calc(var(--card-centered) + 2 * var(--space-5));
+  margin-inline: auto;
+  padding-inline: var(--space-5);
+}
+:where(.checkout) .checkout-summary-inner { padding-block: var(--space-5) var(--space-4); }
+:where(.checkout) .checkout-form-inner { padding-block: var(--space-5) var(--space-6); }
+
+:where(.checkout) .checkout-form { flex: 1; background: var(--bg); }
+
+/* The split layout keeps its brand panel on narrow screens, as the bar at the top. */
+.checkout[data-layout="split"] .checkout-summary {
+  --summary-text: var(--on-brand);
+  --summary-muted: var(--on-brand-muted);
+  --summary-border: var(--on-brand-border);
+  /* The amount input sits on the brand color here, so it draws in the color that reads on it. */
+  --amount-bg: color-mix(in srgb, var(--on-brand) 10%, transparent);
+  --amount-border: color-mix(in srgb, var(--on-brand) 30%, transparent);
+  --amount-border-hover: color-mix(in srgb, var(--on-brand) 55%, transparent);
+  --amount-accent: var(--on-brand);
+  --amount-ring: color-mix(in srgb, var(--on-brand) 30%, transparent);
+  --amount-danger: var(--on-brand);
+  --amount-danger-ring: color-mix(in srgb, var(--on-brand) 30%, transparent);
+  --amount-selected-bg: var(--on-brand);
+  --amount-selected-text: var(--brand);
+  background: linear-gradient(180deg, var(--brand-lift), var(--brand) 55%, var(--brand-deep));
+  border-bottom: 0;
+}
+
+/* ---------- 4. Identity: logo, headline, description ---------- */
+
+:where(.checkout) .checkout-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+:where(.checkout) .checkout-logo {
+  flex: none;
+  display: block;
+  max-height: 32px;
+  max-width: 140px;
+  object-fit: contain;
+  border-radius: min(var(--radius), 6px);
+}
+:where(.checkout) .checkout-headline {
+  min-width: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+:where(.checkout) .checkout-description {
+  margin-top: var(--space-1);
+  color: var(--summary-muted);
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+  /* Narrow: keep the bar short. The full text shows on wide layouts. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+/* Opening the details also shows the full description. */
+:where(.checkout) .checkout-summary-inner:has(.summary-bar[open]) .checkout-description { display: block; }
+:where(.checkout) .checkout-identity + .summary,
+:where(.checkout) .checkout-description + .summary { margin-top: var(--space-3); }
+
+/* ---------- 5. Summary ---------- */
+
+:where(.checkout) .summary { color: var(--summary-text); }
+
+/* Shown per layout and width; see section 10. */
+:where(.checkout) .summary-oneline,
+:where(.checkout) .summary-hero,
+:where(.checkout) .summary-inline { display: none; }
+
+/* A custom checkout has no bar until an amount is entered, so its description stays visible. */
+:where(.checkout) .summary[data-charge="custom"] .summary-hero { display: block; }
+:where(.checkout) .summary-custom { margin-top: var(--space-3); }
+:where(.checkout) .summary-custom:first-child,
+:where(.checkout) .summary-oneline + .summary-custom { margin-top: 0; }
+:where(.checkout) .summary-custom-total {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--summary-border);
+}
+:where(.checkout) .summary-custom-total .summary-row[data-kind="total"] { margin-top: 0; }
+/* Empty until there is a valid amount. The space keeps the row's height, so nothing moves when the total arrives. */
+:where(.checkout) .summary-custom-total dd:empty::before { content: "\00a0"; }
+
+:where(.checkout) .summary-hero-label {
+  color: var(--summary-muted);
+  overflow-wrap: anywhere;
+}
+:where(.checkout) .summary-hero-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--text-amount);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.025em;
+}
+:where(.checkout) .summary-per {
+  color: var(--summary-muted);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0;
+}
+:where(.checkout) .summary-note {
+  margin-top: var(--space-2);
+  color: var(--summary-muted);
+  font-size: var(--text-label);
+}
+
+/* Narrow: total bar with a Details toggle */
+:where(.checkout) .summary-bar > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--control-height);
+  padding-block: var(--space-1);
+  list-style: none;
+  cursor: pointer;
+  border-radius: min(var(--radius), 8px);
+  -webkit-tap-highlight-color: transparent;
+}
+:where(.checkout) .summary-bar > summary::-webkit-details-marker { display: none; }
+:where(.checkout) .summary-bar > summary:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--summary-text) 35%, transparent);
+  outline-offset: 2px;
+}
+:where(.checkout) .summary-bar-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  font-size: var(--text-amount-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.02em;
+}
+:where(.checkout) .summary-bar-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--summary-muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+}
+:where(.checkout) .summary-bar-toggle svg { transition: rotate var(--duration) var(--ease-out); }
+:where(.checkout) .summary-bar[open] .summary-bar-toggle svg { rotate: 180deg; }
+:where(.checkout) .summary-bar > summary:hover .summary-bar-toggle { color: var(--summary-text); }
+
+:where(.checkout) .summary-bar .summary-breakdown {
+  margin-top: var(--space-2);
+  padding-block: var(--space-4) var(--space-2);
+  border-top: 1px solid var(--summary-border);
+}
+
+/* Lines and totals */
+/* A long order scrolls inside its list, so the total (and on a phone, the form) stays close. The fade at the
+   bottom edge shows there is more, and the padding lets the last line clear it. */
+:where(.checkout) .summary-lines[data-long] {
+  max-height: 252px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--summary-text) 28%, transparent) transparent;
+  margin-right: calc(-1 * var(--space-3));
+  padding-right: var(--space-3);
+  padding-bottom: var(--space-5);
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--space-6)), transparent);
+}
+:where(.checkout) .summary-lines[data-long]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--summary-text) 45%, transparent);
+  outline-offset: 2px;
+}
+:where(.checkout) .summary-lines,
+:where(.checkout) .summary-totals {
+  display: grid;
+  gap: var(--space-3);
+}
+:where(.checkout) .summary-lines + .summary-totals {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--summary-border);
+}
+:where(.checkout) .summary-totals { gap: var(--space-2); }
+
+:where(.checkout) .summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+:where(.checkout) .summary-row dt { min-width: 0; overflow-wrap: anywhere; }
+:where(.checkout) .summary-row dd { flex: none; white-space: nowrap; }
+:where(.checkout) .summary-row-label { font-weight: var(--weight-medium); }
+:where(.checkout) .summary-row-detail {
+  display: block;
+  color: var(--summary-muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-regular);
+}
+:where(.checkout) .summary-row[data-kind="sub"] { color: var(--summary-muted); }
+:where(.checkout) .summary-row[data-kind="sub"] .summary-row-label { font-weight: var(--weight-regular); }
+:where(.checkout) .summary-row[data-kind="total"] {
+  margin-top: var(--space-2);
+  font-weight: var(--weight-semibold);
+}
+:where(.checkout) .summary-row[data-kind="total"] .summary-row-label { font-weight: var(--weight-semibold); }
+
+/*
+  The credit card surcharge, on checkouts that can carry one. The line shares one grid cell with a sentence (the
+  disclosure of what a credit card could be charged, or why this card carries none), which stands in for it while
+  there is no surcharge. The cell is as tall as the taller of the two from the start, so the form below the summary
+  never moves while a card number is being typed. The line sits at the top of the cell, in step with the rows above
+  it. Each fades in the other's place.
+*/
+:where(.checkout) .summary-surcharge {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-5);
+  color: var(--summary-muted);
+  transition: opacity var(--duration) var(--ease-out);
+}
+:where(.checkout) .summary-surcharge > * {
+  grid-row: 1;
+  transition: opacity var(--duration) var(--ease-out), translate var(--duration) var(--ease-out);
+}
+/* Each is given its column: the note covers both, and auto placement would move the others out of its way. */
+:where(.checkout) .summary-surcharge dt { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+:where(.checkout) .summary-surcharge dd.amount { grid-column: 2; white-space: nowrap; }
+:where(.checkout) .summary-surcharge dd.amount:empty::before { content: "\00a0"; }
+:where(.checkout) .summary-surcharge-hint {
+  grid-column: 1 / -1;
+  font-size: var(--text-label);
+  line-height: 17px;
+  /* The first line of the sentence sits on the line the row would. */
+  padding-top: 3px;
+  overflow-wrap: anywhere;
+}
+/* The total keeps the gap it has under any other row, so the sentence's second line does not sit on it. */
+:where(.checkout) .summary-surcharge-hint { display: grid; }
+:where(.checkout) .summary-surcharge-hint > span { grid-area: 1 / 1; }
+:where(.checkout) .summary-surcharge-sizer { visibility: hidden; }
+/* The one out of sight is out of reach too: it cannot be selected, and assistive technology is told with aria-hidden. */
+:where(.checkout) .summary-surcharge:not([data-shown]) > :not(.summary-surcharge-hint),
+:where(.checkout) .summary-surcharge[data-shown] > .summary-surcharge-hint {
+  opacity: 0;
+  translate: 0 -4px;
+  pointer-events: none;
+  user-select: none;
+}
+/* A newer surcharge is being fetched: the one on screen, and the total with it, stay but are plainly not final. */
+:where(.checkout) .summary-row[data-kind="total"] dd,
+:where(.checkout) .summary-bar-total,
+:where(.checkout) .summary-bar-note { transition: opacity var(--duration) var(--ease-out); }
+:where(.checkout) .summary[data-checking] :is(.summary-surcharge, .summary-row[data-kind="total"] dd, .summary-bar-total, .summary-bar-note) {
+  opacity: 0.5;
+}
+
+/* Narrow screens: the same disclosure under the total bar, where it can be seen without opening Details. Once a
+   surcharge applies it says so in its place. A hidden copy of the longer sentence keeps its height. */
+:where(.checkout) .summary-bar-note {
+  display: grid;
+  margin-top: var(--space-1);
+  color: var(--summary-muted);
+  font-size: var(--text-label);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+:where(.checkout) .summary-bar-note > span { grid-area: 1 / 1; }
+:where(.checkout) .summary-bar-note-sizer { visibility: hidden; }
+:where(.checkout) .summary-bar-note[data-shown] { color: var(--summary-text); }
+/* With Details open the lines say it themselves (the disclosure, or the surcharge row), so the note steps aside. */
+:where(.checkout) .summary-bar[open] + .summary-bar-note { display: none; }
+
+/* ---------- 6. Form column, pay button, footer ---------- */
+
+/* A fieldset, so one disabled attribute locks every control while a payment is in flight. */
+:where(.checkout) .checkout-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* Slots for later tasks take no space until they have content. */
+:where(.checkout) .checkout-section:empty { display: none; }
+
+:where(.checkout) .checkout-blocks {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+:where(.checkout) .checkout-closed {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+:where(.checkout) .checkout-pay { display: grid; gap: var(--space-3); }
+/* The pay section sits after the fieldset, not in it, so a button in its banner works while the fields are locked.
+   It keeps the gap the sections inside the fieldset have. */
+:where(.checkout) .checkout-fields + .checkout-pay { margin-top: var(--space-6); }
+
+/*
+  The surcharge said once more, right above the pay button, where the summary is not beside the button: narrow
+  screens and the stacked layouts. On a wide split layout the summary's own row is next to the button, and this
+  is not drawn (section 10). The line is there before there is a surcharge, as tall as its widest sentence, so
+  the card fields and the button stay where they are when it fills in.
+*/
+:where(.checkout) .pay-surcharge {
+  display: grid;
+  min-height: 20px;
+  color: var(--muted);
+  font-size: var(--text-label);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: opacity var(--duration) var(--ease-out);
+}
+:where(.checkout) .pay-surcharge > span { grid-area: 1 / 1; }
+:where(.checkout) .pay-surcharge-sizer { visibility: hidden; }
+/* A newer figure is being fetched: like the summary's, this one is plainly not final. */
+:where(.checkout) .pay-surcharge[data-checking] { opacity: 0.5; }
+
+:where(.checkout) .pay-button {
+  /* themeVars() sets --brand-edge when the brand color is too close to the page color to read as a button. */
+  --pay-edge: var(--brand-edge, color-mix(in oklab, var(--brand) 82%, black));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--brand);
+  color: var(--on-brand);
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  box-shadow:
+    inset 0 0 0 1px var(--pay-edge),
+    0 1px 2px color-mix(in srgb, var(--brand) 30%, transparent);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+:where(.checkout) .pay-button:hover:not(:disabled) { background: var(--brand-hover); }
+:where(.checkout) .pay-button:active:not(:disabled) { background: var(--brand-deep); }
+:where(.checkout) .pay-button:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 1px var(--pay-edge), 0 0 0 2px var(--bg), 0 0 0 4px var(--focus-strong);
+}
+:where(.checkout) .pay-button:disabled { cursor: default; }
+/* Locked after an unknown outcome: still the pay button, clearly not usable. */
+:where(.checkout) .pay-button[data-state="ready"]:disabled { opacity: 0.45; }
+:where(.checkout) .pay-button[data-state="processing"] { cursor: progress; }
+/* The surcharge for the card is being fetched: the button says so in place of the total, and still takes the click. */
+:where(.checkout) .pay-button[data-checking] { cursor: progress; }
+:where(.checkout) .pay-button svg { flex: none; }
+:where(.checkout) .pay-button-icon { opacity: 0.85; margin-top: -1px; }
+:where(.checkout) .pay-button-label { min-width: 0; overflow-wrap: anywhere; }
+
+:where(.checkout) .pay-banner,
+:where(.checkout) .card-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger) 7%, var(--bg));
+  color: var(--text);
+  font-size: var(--text-label);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+:where(.checkout) :is(.pay-banner, .card-alert) > svg { flex: none; margin-top: 2px; color: var(--danger); }
+:where(.checkout) .pay-banner { font-weight: var(--weight-medium); outline: 3px solid transparent; outline-offset: 0; }
+:where(.checkout) .pay-banner:focus-visible { outline-color: var(--danger-ring); }
+/* A changed total to look over: not an error, so it carries the brand color and not the danger color. */
+:where(.checkout) .pay-banner[data-tone="notice"] {
+  border-color: color-mix(in srgb, var(--brand) 32%, var(--border));
+  background: color-mix(in srgb, var(--brand) 6%, var(--bg));
+}
+:where(.checkout) .pay-banner[data-tone="notice"] > svg { color: var(--text); }
+:where(.checkout) .pay-banner[data-tone="notice"]:focus-visible { outline-color: var(--focus-ring); }
+:where(.checkout) .pay-banner-detail { display: block; font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
+/* A button under the banner's sentence, on its own line. */
+:where(.checkout) .pay-banner-action { display: block; }
+
+:where(.checkout) .text-button {
+  appearance: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--text);
+  font-size: inherit;
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+:where(.checkout) .text-button:hover { text-decoration-color: currentColor; }
+:where(.checkout) .text-button:focus-visible { outline: 2px solid var(--focus-strong); outline-offset: 2px; }
+
+:where(.checkout) .checkout-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-6);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+:where(.checkout) .checkout-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+:where(.checkout) .checkout-links a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .checkout-links a:hover { color: var(--text); }
+:where(.checkout) .checkout-links a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+:where(.checkout) .checkout-powered strong { color: var(--text); font-weight: var(--weight-semibold); letter-spacing: 0.02em; }
+
+/* ---------- 7. Form fields ---------- */
+
+/* The form column is its own container, so field rows respond to the column and not the page. */
+:where(.checkout) .checkout-fields { container: checkout-fields / inline-size; }
+
+:where(.checkout) .section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  letter-spacing: -0.01em;
+}
+:where(.checkout) .section-title + * { margin-top: var(--space-4); }
+
+:where(.checkout) .field-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--field-gap);
+}
+/* City, then state and ZIP side by side. One row of three when the column has room. */
+:where(.checkout) .field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--field-gap) var(--space-3);
+}
+:where(.checkout) .field-row > :first-child { grid-column: 1 / -1; }
+@container checkout-fields (min-width: 420px) {
+  :where(.checkout) .field-row { grid-template-columns: minmax(0, 6fr) minmax(0, 7fr) minmax(0, 5fr); }
+  :where(.checkout) .field-row > :first-child { grid-column: auto; }
+}
+
+:where(.checkout) .field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+:where(.checkout) .field-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: 6px;
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: 20px;
+}
+:where(.checkout) .field-optional {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0;
+}
+
+:where(.checkout) .control {
+  display: block;
+  width: 100%;
+  height: var(--control-height);
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--field-bg);
+  color: var(--text);
+  font-size: var(--text-body);
+  line-height: 20px;
+  appearance: none;
+  outline: 3px solid transparent;
+  outline-offset: 0;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    outline-color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .control:hover { border-color: var(--field-border-hover); }
+:where(.checkout) .control:focus { border-color: var(--brand); outline-color: var(--focus-ring); }
+:where(.checkout) .control[aria-invalid="true"] { border-color: var(--danger); }
+:where(.checkout) .control[aria-invalid="true"]:focus { outline-color: var(--danger-ring); }
+/* Locked while a payment is in flight. */
+:where(.checkout) .control:disabled { border-color: var(--border); opacity: 0.6; cursor: default; }
+:where(.checkout) .select .control:disabled { cursor: default; }
+/* Keep the theme when the browser fills a field in. */
+:where(.checkout) .control:is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: var(--text);
+  box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--brand) 7%, var(--field-bg));
+  caret-color: var(--text);
+}
+/* iOS zooms the page when a focused control has text smaller than 16px. */
+@supports (-webkit-touch-callout: none) {
+  :where(.checkout) .control { font-size: 16px; }
+}
+
+:where(.checkout) .select { position: relative; display: block; }
+:where(.checkout) .select .control {
+  padding-right: var(--space-6);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+:where(.checkout) .select .control[data-empty] { color: var(--muted); }
+:where(.checkout) .select option { color: var(--text); }
+:where(.checkout) .select svg {
+  position: absolute;
+  top: 50%;
+  right: var(--space-3);
+  translate: 0 -50%;
+  color: var(--muted);
+  pointer-events: none;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .select:hover svg,
+:where(.checkout) .select:focus-within svg { color: var(--text); }
+
+/* Errors sit close under their field and borrow part of their height from the gap below, so the form moves little. */
+:where(.checkout) .field-error {
+  margin: 6px 0 -6px;
+  color: var(--danger);
+  font-size: var(--text-label);
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* The last error in a section has no field below to borrow from, so the next section keeps its full distance. */
+:where(.checkout) .field-stack > .field:last-child .field-error,
+:where(.checkout) .field-stack > .field-row:last-child .field-error,
+:where(.checkout) .field-stack > .card-fields:last-child > .card-fields-row .field-error { margin-bottom: 0; }
+
+/* Checkboxes */
+:where(.checkout) .check-stack { display: grid; gap: var(--space-1); }
+:where(.checkout) .check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-block: 6px;
+  line-height: 20px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(.checkout) .check-box {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--check-border);
+  border-radius: min(var(--radius), 6px);
+  background-color: var(--field-bg);
+  cursor: pointer;
+  outline: 3px solid transparent;
+  outline-offset: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    outline-color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .check-box::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: var(--on-brand);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.3 4.9 8.7l4.6-5.2' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  opacity: 0;
+  scale: 0.6;
+  transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .check-text { flex: 1; min-width: 0; }
+:where(.checkout) .check-label:hover .check-box { border-color: var(--muted); }
+:where(.checkout) .check-box:checked,
+:where(.checkout) .check-label:hover .check-box:checked { border-color: var(--brand); background-color: var(--brand); }
+:where(.checkout) .check-box:checked::after { opacity: 1; scale: 1; }
+/* A small box needs a stronger ring than the inputs: solid, and set off from the box so it reads on any brand color. */
+:where(.checkout) :is(.check-box, .radio):focus-visible { outline: 2px solid var(--focus-strong); outline-offset: 2px; }
+:where(.checkout) .check-box[aria-invalid="true"]:not(:checked) { border-color: var(--danger); }
+:where(.checkout) .check-box[aria-invalid="true"]:focus-visible { outline-color: var(--danger); }
+:where(.checkout) :is(.check-box, .radio):disabled { opacity: 0.6; cursor: default; }
+:where(.checkout) .check-label:has(:disabled) { cursor: default; }
+:where(.checkout) .check-label:has(:disabled):hover .check-box:not(:checked) { border-color: var(--check-border); }
+/* Lines up with the label text, past the box. */
+:where(.checkout) .check .field-error { margin: -2px 0 var(--space-1) calc(20px + var(--space-3)); }
+
+/* A checkbox that leads a group of fields, like "Same as billing address". */
+:where(.checkout) .check + .field-stack { margin-top: var(--space-3); }
+:where(.checkout) .section-title + .check { margin-top: var(--space-2); }
+
+/* ---------- 8. Amount input (custom checkouts) ---------- */
+
+:where(.checkout) .amount-field .field-label { color: var(--summary-muted); }
+
+:where(.checkout) .amount-box {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 60px;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--amount-border);
+  border-radius: var(--radius);
+  background: var(--amount-bg);
+  color: var(--summary-text);
+  font-size: var(--text-amount-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.02em;
+  cursor: text;
+  outline: 3px solid transparent;
+  outline-offset: 0;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    outline-color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .amount-box:hover { border-color: var(--amount-border-hover); }
+:where(.checkout) .amount-box:focus-within { border-color: var(--amount-accent); outline-color: var(--amount-ring); }
+:where(.checkout) .amount-field[data-invalid] .amount-box { border-color: var(--amount-danger); }
+:where(.checkout) .amount-field[data-invalid] .amount-box:focus-within { outline-color: var(--amount-danger-ring); }
+
+:where(.checkout) .amount-prefix {
+  flex: none;
+  color: var(--summary-muted);
+  font-weight: var(--weight-medium);
+  user-select: none;
+}
+:where(.checkout) .amount-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  outline: 0;
+  appearance: none;
+}
+:where(.checkout) .amount-input::placeholder { color: color-mix(in srgb, var(--summary-muted) 55%, transparent); }
+
+/* Helper and error share one line, so swapping them moves nothing. */
+:where(.checkout) .amount-note,
+:where(.checkout) .amount-note.field-error {
+  margin: 6px 0 0;
+  color: var(--summary-muted);
+  font-size: var(--text-label);
+  line-height: 20px;
+}
+:where(.checkout) .amount-note.field-error { color: var(--amount-danger); font-weight: var(--weight-medium); }
+
+:where(.checkout) .amount-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+:where(.checkout) .amount-preset {
+  min-width: 0;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--amount-border);
+  border-radius: var(--radius-button);
+  background: var(--amount-bg);
+  color: var(--summary-text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  outline: 3px solid transparent;
+  outline-offset: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    outline-color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .amount-preset:hover { border-color: var(--amount-border-hover); }
+:where(.checkout) .amount-preset:focus-visible { border-color: var(--amount-accent); outline-color: var(--amount-ring); }
+:where(.checkout) .amount-preset[aria-pressed="true"] {
+  border-color: var(--amount-selected-bg);
+  background: var(--amount-selected-bg);
+  color: var(--amount-selected-text);
+  font-weight: var(--weight-semibold);
+}
+
+/* Locked with the form while a payment is in flight. */
+:where(.checkout) .amount-box:has(:disabled) { opacity: 0.6; cursor: default; }
+:where(.checkout) .amount-preset:disabled { opacity: 0.6; cursor: default; }
+
+/* ---------- 9. Payment: card fields, saved card choice, alerts ---------- */
+
+/*
+  Collect.js draws each card input in an iframe. The input inside is borderless and transparent;
+  the border, radius, fill and focus ring live on this wrapper, so a card field matches .control.
+*/
+:where(.checkout) .card-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--field-gap); }
+:where(.checkout) .card-fields[hidden] { display: none; }
+:where(.checkout) .card-fields-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+
+:where(.checkout) .card-field {
+  position: relative;
+  /* Fixed, so nothing moves when the iframe arrives. */
+  height: var(--control-height);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--field-bg);
+  outline: 3px solid transparent;
+  outline-offset: 0;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+  overflow: clip;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    outline-color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .card-field:hover { border-color: var(--field-border-hover); }
+/* data-focused is set from the focus events Collect.js relays; :focus-within does not see into the iframe. */
+:where(.checkout) .card-field:is([data-focused], :focus-within) { border-color: var(--brand); outline-color: var(--focus-ring); }
+:where(.checkout) .card-field[data-invalid] { border-color: var(--danger); }
+:where(.checkout) .card-field[data-invalid]:is([data-focused], :focus-within) { outline-color: var(--danger-ring); }
+:where(.checkout) .card-fields[data-locked] .card-field { border-color: var(--border); opacity: 0.6; }
+
+:where(.checkout) .card-field-frame { height: 100%; }
+:where(.checkout) .card-field iframe {
+  display: block;
+  width: 100%;
+  /* Collect.js writes an inline height on the iframe, and on a slow load it can write 0. The wrapper decides the height. */
+  height: 100% !important;
+  border: 0;
+  /* The iframe's own page is light. Matching it keeps the iframe transparent on the dark theme. */
+  color-scheme: light;
+}
+/* Preview mode: what the empty field looks like, with nothing to type into. */
+:where(.checkout) .card-field-placeholder {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--space-3);
+  color: var(--muted);
+  white-space: nowrap;
+  user-select: none;
+}
+:where(.checkout) .card-field-mark {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: flex;
+  translate: 0 -50%;
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .card-field-mark .card-brand { width: 26px; height: 18px; }
+
+/* While Collect.js loads: a quiet block the size of the field. */
+:where(.checkout) .card-field[data-loading] { background-color: color-mix(in srgb, var(--text) 5%, var(--field-bg)); border-color: transparent; box-shadow: none; }
+:where(.checkout) .card-field[data-loading] :is(.card-field-frame, .card-field-mark) { opacity: 0; }
+:where(.checkout) .card-field[data-loading]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 7%, transparent) 50%, transparent 70%) 150% 0 / 250% 100% no-repeat;
+}
+
+/* Saved card or a different one. */
+:where(.checkout) .card-choices {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--field-bg);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+  overflow: clip;
+}
+:where(.checkout) .card-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  line-height: 20px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .card-choice + .card-choice { border-top: 1px solid var(--border); }
+:where(.checkout) .card-choice:has(:checked) { background-color: color-mix(in srgb, var(--brand) 6%, transparent); }
+:where(.checkout) .card-choice:has(:disabled) { cursor: default; }
+:where(.checkout) .card-choice-text { flex: 1; display: grid; min-width: 0; }
+:where(.checkout) .card-choice-title { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+:where(.checkout) .card-choice-detail { color: var(--muted); font-size: var(--text-label); font-variant-numeric: tabular-nums; }
+
+:where(.checkout) .radio {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--check-border);
+  border-radius: 50%;
+  background-color: var(--field-bg);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .radio::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--on-brand);
+  opacity: 0;
+  scale: 0.5;
+  transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .card-choice:hover .radio:not(:checked, :disabled) { border-color: var(--muted); }
+:where(.checkout) .radio:checked { border-color: var(--brand); background-color: var(--brand); }
+:where(.checkout) .radio:checked::after { opacity: 1; scale: 1; }
+
+/* The alert carries a paragraph and a retry button. */
+:where(.checkout) .card-alert p { margin: 0; }
+
+/* ---------- 10. Wide layouts (900px and up) ---------- */
+
+@container checkout (min-width: 900px) {
+  /* Shared: the bar gives way to the full summary. */
+  :where(.checkout) .summary-bar { display: none; }
+  :where(.checkout) .summary-hero,
+  :where(.checkout) .summary-inline { display: block; }
+
+  :where(.checkout) .checkout-headline { font-size: var(--text-title); }
+  :where(.checkout) .checkout-description {
+    display: block;
+    margin-top: var(--space-2);
+    font-size: var(--text-body);
+  }
+  :where(.checkout) .checkout-identity + .summary,
+  :where(.checkout) .checkout-description + .summary { margin-top: var(--space-6); }
+
+  :where(.checkout) .summary-row[data-kind="total"] { margin-top: var(--space-3); }
+  :where(.checkout) .summary-row[data-kind="total"] dd {
+    font-size: var(--text-amount-sm);
+    line-height: var(--leading-tight);
+    letter-spacing: -0.02em;
+  }
+
+  /* Custom checkouts: the amount input is the hero. Its total row stays at text size beneath it. */
+  :where(.checkout) .amount-box { height: 72px; font-size: var(--text-amount); letter-spacing: -0.025em; }
+  :where(.checkout) .summary-custom { margin-top: var(--space-5); }
+  :where(.checkout) .summary-custom-total .summary-row[data-kind="total"] dd {
+    font-size: var(--text-body);
+    line-height: inherit;
+    letter-spacing: 0;
+  }
+
+  :where(.checkout) .summary-bar-note { display: none; }
+
+  /* There is more room for a long order here than on a phone. */
+  :where(.checkout) .summary-lines[data-long] { max-height: 348px; }
+
+  /* --- split --- */
+  .checkout[data-layout="split"] .checkout-frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .checkout[data-layout="split"] .checkout-summary {
+    background:
+      radial-gradient(90% 60% at 12% 0%, var(--brand-lift), transparent 70%),
+      linear-gradient(168deg, var(--brand) 30%, var(--brand-deep));
+    box-shadow: inset -1px 0 0 color-mix(in srgb, var(--on-brand) 8%, transparent);
+  }
+  .checkout[data-layout="split"] .checkout-summary-inner,
+  .checkout[data-layout="split"] .checkout-form-inner {
+    max-width: calc(var(--column-max) + var(--space-8) + var(--space-6));
+    padding-block: var(--space-9) var(--space-8);
+  }
+  .checkout[data-layout="split"] .checkout-summary-inner {
+    margin-inline: auto 0;
+    padding-inline: var(--space-6) var(--space-8);
+  }
+  .checkout[data-layout="split"] .checkout-form-inner {
+    margin-inline: 0 auto;
+    padding-inline: var(--space-8) var(--space-6);
+  }
+  @media (min-height: 720px) {
+    .checkout[data-layout="split"] .checkout-summary-inner { position: sticky; top: 0; }
+  }
+
+  /* The summary, with the surcharge on its own row, stays beside the pay button here. */
+  .checkout[data-layout="split"] .pay-surcharge { display: none; }
+
+  /* --- centered and compact: one card on the surface --- */
+  .checkout:is([data-layout="centered"], [data-layout="compact"]) .checkout-frame {
+    flex: none;
+    width: var(--card-centered);
+    margin: var(--space-8) auto;
+    border: 1px solid var(--hairline);
+    border-radius: calc(var(--radius) + 6px);
+    background: var(--bg);
+    box-shadow:
+      0 1px 2px rgb(16 24 40 / 0.04),
+      0 12px 32px -8px rgb(16 24 40 / 0.10);
+    overflow: clip;
+  }
+  .checkout[data-theme="dark"]:is([data-layout="centered"], [data-layout="compact"]) .checkout-frame {
+    box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.5);
+  }
+  .checkout:is([data-layout="centered"], [data-layout="compact"]) .checkout-summary {
+    background: transparent;
+    border-bottom: 0;
+  }
+  .checkout:is([data-layout="centered"], [data-layout="compact"]) :is(.checkout-summary-inner, .checkout-form-inner) {
+    max-width: none;
+    padding: var(--space-7);
+  }
+  .checkout:is([data-layout="centered"], [data-layout="compact"]) .checkout-summary-inner { padding-bottom: var(--space-6); }
+  .checkout:is([data-layout="centered"], [data-layout="compact"]) .checkout-form-inner {
+    position: relative;
+    padding-top: var(--space-6);
+  }
+  /* Hairline divider between summary and form, inset to the content edge. */
+  .checkout:is([data-layout="centered"], [data-layout="compact"]) .checkout-form-inner::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--space-7) auto;
+    border-top: 1px solid var(--border);
+  }
+
+  /* --- compact: headline and one line, amount in the pay button --- */
+  .checkout[data-layout="compact"] .checkout-frame { width: var(--card-compact); }
+  .checkout[data-layout="compact"] :is(.checkout-summary-inner, .checkout-form-inner) { padding: var(--space-6); }
+  .checkout[data-layout="compact"] .checkout-summary-inner { padding-bottom: var(--space-5); }
+  .checkout[data-layout="compact"] .checkout-form-inner { padding-top: var(--space-5); }
+  .checkout[data-layout="compact"] .checkout-form-inner::before { inset-inline: var(--space-6); }
+  .checkout[data-layout="compact"] :is(.checkout-description, .summary-hero, .summary-inline) { display: none; }
+  .checkout[data-layout="compact"] .summary-oneline {
+    display: block;
+    color: var(--summary-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .checkout[data-layout="compact"] .summary { margin-top: var(--space-1); }
+  .checkout[data-layout="compact"] .summary-custom-total { display: none; }
+  .checkout[data-layout="compact"] .summary-custom { margin-top: var(--space-3); }
+  .checkout[data-layout="compact"] .amount-box { height: 60px; font-size: var(--text-amount-sm); letter-spacing: -0.02em; }
+  /* A checkout that can surcharge shows its sums here too: the surcharge must be seen before it is paid. */
+  .checkout[data-layout="compact"] .summary[data-surcharging] .summary-inline { display: block; }
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="items"] .summary-inline { margin-top: var(--space-3); }
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="items"] .summary-lines { display: none; }
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="fixed"] .summary-oneline { display: none; }
+  /* With the one line gone the sums follow the headline directly, so they take the gap the other layouts give a summary. */
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="fixed"] { margin-top: var(--space-6); }
+  .checkout[data-layout="compact"] .summary[data-surcharging] .summary-custom-total { display: grid; }
+  .checkout[data-layout="compact"] .summary[data-surcharging] .summary-row[data-kind="total"] dd {
+    font-size: var(--text-body);
+    line-height: inherit;
+    letter-spacing: 0;
+  }
+  .checkout[data-layout="compact"] .checkout-fields { gap: var(--space-5); }
+  .checkout[data-layout="compact"] .checkout-fields + .checkout-pay { margin-top: var(--space-5); }
+  .checkout[data-layout="compact"] .checkout-footer { margin-top: var(--space-5); }
+}
+
+/* ---------- 11. Unbranded pages: unavailable, loading skeleton ---------- */
+
+.notice-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: var(--space-5);
+  background: var(--neutral-bg);
+  color: var(--neutral-text);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+.notice-card {
+  width: 100%;
+  max-width: var(--card-compact);
+  padding: var(--space-6);
+  border: 1px solid var(--neutral-border);
+  border-radius: 12px;
+  background: var(--neutral-card);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 12px 32px -8px rgb(16 24 40 / 0.08);
+}
+.notice-card h1 {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  letter-spacing: -0.01em;
+}
+.notice-card p { margin: var(--space-2) 0 0; color: var(--neutral-muted); }
+/* The one thing to do on a page that could not load: try again. Plain, like the page it sits on. */
+.notice-action {
+  appearance: none;
+  margin-top: var(--space-5);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--neutral-border);
+  border-radius: 8px;
+  background: var(--neutral-card);
+  color: var(--neutral-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.notice-action:hover { background: var(--neutral-bg); border-color: color-mix(in srgb, var(--neutral-border) 60%, var(--neutral-muted)); }
+.notice-action:focus-visible { outline: 2px solid var(--neutral-text); outline-offset: 2px; }
+
+.skeleton {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: var(--card-compact);
+}
+.skeleton-bar,
+.skeleton-block {
+  display: block;
+  height: 14px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--neutral-border) 70%, transparent);
+}
+.skeleton-bar-amount { height: 36px; margin-block: var(--space-1) var(--space-2); }
+.skeleton-block { height: var(--control-height); border-radius: 8px; }
+.skeleton-bar + .skeleton-block { margin-top: var(--space-5); }
+.skeleton-block-button { height: 48px; margin-top: var(--space-3); }
+
+/* ---------- 12. Motion ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(.checkout) .checkout-frame { animation: checkout-enter var(--duration) var(--ease-out) both; }
+
+  :where(.checkout) .summary-bar::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition: block-size var(--duration) var(--ease-out), content-visibility var(--duration) allow-discrete;
+  }
+  :where(.checkout) .summary-bar[open]::details-content { block-size: auto; }
+
+  :where(.checkout) .field-error { animation: checkout-field-error-in var(--duration) var(--ease-out) both; }
+  :where(.checkout) .amount-note.field-error { animation-name: checkout-fade-in; }
+  /* Shipping fields revealed by unchecking "Same as billing address". */
+  :where(.checkout) .check + .field-stack { animation: checkout-fields-in var(--duration) var(--ease-out) both; }
+
+  /* Card fields revealed by "Use a different card", and the alerts. */
+  :where(.checkout) .card-choices ~ .card-fields:not([hidden]),
+  :where(.checkout) :is(.pay-banner, .card-alert) { animation: checkout-fields-in var(--duration) var(--ease-out) both; }
+  :where(.checkout) .card-field[data-loading]::after { animation: checkout-card-shimmer 1.4s linear infinite; }
+  :where(.checkout) .card-field-mark[data-known],
+  :where(.checkout) .summary-bar-note > span:not(.summary-bar-note-sizer),
+  :where(.checkout) .pay-surcharge > span:not(.pay-surcharge-sizer),
+  :where(.checkout) .summary-surcharge-hint > span:not(.summary-surcharge-sizer) { animation: checkout-fade-in var(--duration) var(--ease-out) both; }
+  :where(.checkout) .pay-button-spinner { animation: checkout-spin 0.7s linear infinite; }
+  :where(.checkout) .pay-button-check path {
+    stroke-dasharray: 1;
+    animation: checkout-check-draw 300ms var(--ease-out) both;
+  }
+
+  .skeleton-bar,
+  .skeleton-block { animation: checkout-skeleton-pulse 1.2s ease-in-out infinite alternate; }
+}
+
+/* Transitions stop too, so a state change is immediate. The keyframe animations above never start. */
+@media (prefers-reduced-motion: reduce) {
+  .checkout *, .checkout *::before, .checkout *::after { transition: none !important; }
+}
+
+@keyframes checkout-enter {
+  from { opacity: 0; }
+}
+@keyframes checkout-fade-in {
+  from { opacity: 0; }
+}
+/* Grows from nothing to its own height (the root allows keyword sizes to interpolate). */
+@keyframes checkout-field-error-in {
+  from { height: 0; margin-block: 0; opacity: 0; translate: 0 -3px; }
+}
+@keyframes checkout-fields-in {
+  from { opacity: 0; translate: 0 -4px; }
+}
+@keyframes checkout-skeleton-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
+}
+@keyframes checkout-card-shimmer {
+  to { background-position: -50% 0; }
+}
+@keyframes checkout-spin {
+  to { rotate: 360deg; }
+}
+@keyframes checkout-check-draw {
+  from { stroke-dashoffset: 1; }
+}
