@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseConfig } from "../src/shared/config";
-import { LOGO_MAX_BYTES, readLogoFile } from "../src/web/merchant/logo";
+import { averageColor, LOGO_MAX_BYTES, logoVisibilityNote, readLogoFile } from "../src/web/merchant/logo";
 
 const file = (type: string, bytes: Uint8Array | number) => {
   const data = typeof bytes === "number" ? new Uint8Array(bytes) : bytes;
@@ -44,4 +44,39 @@ test("anything that is not one of the image types is refused", async () => {
 test("a file that cannot be read is refused, not thrown", async () => {
   const broken = { type: "image/png", size: 10, arrayBuffer: async (): Promise<ArrayBuffer> => { throw new Error("gone"); } };
   expect(await readLogoFile(broken)).toEqual({ ok: false, message: "That image could not be read. Try another file." });
+});
+
+test("a white logo on a light page gets a hint, and a dark one does not", () => {
+  const light = { theme: "light", layout: "centered", color: "#0B5FFF" } as const;
+  expect(logoVisibilityNote("#FFFFFF", light)).toBe("This logo may be hard to see on a light page");
+  expect(logoVisibilityNote("#F4F4F0", light)).toBe("This logo may be hard to see on a light page");
+  expect(logoVisibilityNote("#1B2A4A", light)).toBeNull();
+});
+
+test("a dark logo on a dark page gets a hint, and a white one does not", () => {
+  const dark = { theme: "dark", layout: "compact", color: "#F2B705" } as const;
+  expect(logoVisibilityNote("#101216", dark)).toBe("This logo may be hard to see on a dark page");
+  expect(logoVisibilityNote("#FFFFFF", dark)).toBeNull();
+});
+
+test("in the split layout the logo sits on the brand color, so that is what it is compared with", () => {
+  const split = { theme: "light", layout: "split", color: "#1F4D3A" } as const;
+  expect(logoVisibilityNote("#FFFFFF", split)).toBeNull();
+  expect(logoVisibilityNote("#1F4D3A", split)).toBe("This logo may be hard to see on your brand color");
+  expect(logoVisibilityNote("#FFFFFF", { ...split, color: "#FFFFFF" })).toBe("This logo may be hard to see on your brand color");
+});
+
+test("a logo whose color could not be read gets no hint", () => {
+  expect(logoVisibilityNote(null, { theme: "light", layout: "centered", color: "#0B5FFF" })).toBeNull();
+});
+
+test("the average color of pixels ignores the transparent ones", () => {
+  // Two opaque white pixels, one transparent black pixel, one half transparent white pixel.
+  const pixels = new Uint8ClampedArray([255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 128]);
+  expect(averageColor(pixels)).toBe("#FFFFFF");
+  expect(averageColor(new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]))).toBe("#808080");
+});
+
+test("an image that is all but transparent has no average color", () => {
+  expect(averageColor(new Uint8ClampedArray([255, 255, 255, 0, 0, 0, 0, 3]))).toBeNull();
 });

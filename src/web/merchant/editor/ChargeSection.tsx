@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "../../../shared/amount";
 import type { Charge } from "../../../shared/config";
 import { chargeDrafts, type ChargeDrafts } from "../chargeDraft";
+import { rowName } from "../rowNames";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import {
   AddInput, Chips, CloseIcon, IconButton, NumberField, PlusIcon, Segmented, TextField,
@@ -65,6 +66,7 @@ function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"
   // While an amount is half typed the sum is not a number, and the last total that added up is shown instead.
   const total = Number.isFinite(sum) ? sum : savedTotal;
   const listError = errorFor("charge.items");
+  const names = charge.items.map((item) => item.name);
 
   function add() {
     edit((c) => { c.items.push({ name: "New item", unitAmount: 0, quantity: 1 }); });
@@ -84,7 +86,9 @@ function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"
           <span>Item</span><span>Price</span><span>Qty</span><span />
         </div>
         {charge.items.map((item, i) => {
-          const called = item.name.trim() || `item ${i + 1}`;
+          // Two items with one name are told apart by position, so no two controls share a name.
+          const row = rowName(names, i);
+          const called = row === item.name.trim() ? row : `item ${row}`;
           return (
             <div className="ed-item" key={rows.keys[i]} data-row={i}>
               <TextField
@@ -100,7 +104,7 @@ function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"
                 error={errorFor(`charge.items.${i}.quantity`)} onChange={(v) => edit((c) => { c.items[i]!.quantity = v; })}
               />
               {charge.items.length > 1
-                ? <IconButton quiet label={`Remove item ${called}`} onClick={() => remove(i)}><CloseIcon /></IconButton>
+                ? <IconButton quiet label={`Remove item ${row}`} onClick={() => remove(i)}><CloseIcon /></IconButton>
                 : <span />}
             </div>
           );

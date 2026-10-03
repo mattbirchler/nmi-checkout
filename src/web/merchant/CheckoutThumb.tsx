@@ -1,21 +1,8 @@
 import type { CSSProperties } from "react";
-import { computeTotals, formatMoney } from "../../shared/amount";
-import type { Charge, CheckoutConfig } from "../../shared/config";
+import type { CheckoutConfig } from "../../shared/config";
 import { themeVars } from "../checkout/theme";
 import { useGoogleFont } from "../checkout/useGoogleFont";
-
-const PER = { week: "wk", month: "mo", year: "yr" } as const;
-
-/** The amount a customer would see first, short enough for a miniature. */
-function headlineAmount(charge: Charge): { amount: string; per?: string } {
-  const short = (cents: number) => formatMoney(cents).replace(/\.00$/, "");
-  switch (charge.type) {
-    case "fixed": return { amount: short(charge.amount) };
-    case "items": return { amount: short(computeTotals(charge).total) };
-    case "custom": return { amount: short(charge.presets[0] ?? charge.minimum) };
-    case "subscription": return { amount: short(charge.amount), per: PER[charge.interval] };
-  }
-}
+import { thumbAmount } from "./describe";
 
 /**
  * A miniature of a checkout drawn from its own configuration: the brand color as the field, the merchant's
@@ -29,9 +16,11 @@ export function CheckoutThumb({ config }: { config: CheckoutConfig }) {
   const vars = themeVars(branding);
   const title = content.headline || config.name;
   const initial = Array.from(title.trim())[0]?.toUpperCase() ?? "";
-  const { amount, per } = headlineAmount(charge);
+  const { amount, per } = thumbAmount(charge);
   const style = {
     "--brand": vars["--brand"], "--on-brand": vars["--on-brand"], "--thumb-font": vars["--font"],
+    // Set only for a brand color close to the page's own, where the miniature's button needs an outline to show.
+    "--brand-edge": vars["--brand-edge"],
   } as CSSProperties;
 
   const price = (

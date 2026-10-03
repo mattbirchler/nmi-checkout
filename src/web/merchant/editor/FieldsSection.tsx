@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { CheckoutConfig, FieldMode } from "../../../shared/config";
 import { customFieldId } from "../customFieldId";
+import { rowName } from "../rowNames";
 import { addOption, changeFieldType } from "../customFieldType";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import {
@@ -109,6 +110,8 @@ export function FieldsSection({ editor }: { editor: CheckoutEditor }) {
     else addBox.current?.focus();
   }
 
+  const labels = fields.custom.map((f) => f.label);
+
   return (
     <div className="ed-stack">
       <div className="ed-modes">
@@ -129,7 +132,9 @@ export function FieldsSection({ editor }: { editor: CheckoutEditor }) {
         {fields.custom.length ? (
           <ul className="ed-customs" aria-label="Custom fields">
             {fields.custom.map((field, i) => {
-              const called = field.label.trim() || `field ${i + 1}`;
+              // Two fields with one label are told apart by position, so no two controls share a name.
+              const row = rowName(labels, i);
+              const called = row === field.label.trim() ? row : `field ${row}`;
               return (
                 // The id never changes once the field exists, so it is the row's key as well.
                 <li className="ed-custom" key={field.id} data-row={i}>
@@ -142,11 +147,12 @@ export function FieldsSection({ editor }: { editor: CheckoutEditor }) {
                       label={`Type of ${called}`} hideLabel value={field.type} options={TYPES}
                       onChange={(v) => changeType(i, v)}
                     />
-                    <IconButton quiet label={`Remove field ${called}`} onClick={() => remove(i)}><CloseIcon /></IconButton>
+                    <IconButton quiet label={`Remove field ${row}`} onClick={() => remove(i)}><CloseIcon /></IconButton>
                   </div>
                   {field.type === "dropdown" ? <OptionsEditor field={field} index={i} editor={editor} seeded={seeded.has(field.id)} /> : null}
                   <Toggle
                     label={field.type === "checkbox" ? "Must be checked to pay" : "Required"}
+                    name={`${field.type === "checkbox" ? "Must be checked to pay" : "Required"}, ${called}`}
                     value={field.required} onChange={(v) => editField(i, (f) => { f.required = v; })}
                   />
                 </li>

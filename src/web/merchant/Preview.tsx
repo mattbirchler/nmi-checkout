@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { CheckoutConfig } from "../../shared/config";
 import { toPublicCheckout } from "../../shared/public";
 import { CheckoutPage } from "../checkout/CheckoutPage";
-
-export type PreviewDevice = "desktop" | "phone";
+import { frameFor, type PreviewDevice } from "./previewFrame";
 
 type Props = {
   /** The last valid configuration. */
@@ -12,37 +11,23 @@ type Props = {
   device: PreviewDevice;
 };
 
-/** The width the checkout is laid out at in the desktop frame, which is then scaled to fit the pane. */
-const DESKTOP_WIDTH = 1280;
-const PHONE_WIDTH = 390;
-/** The phone's body around its screen. */
-const PHONE_BEZEL = 10;
-const PHONE_HEIGHT = 844;
 /** How long the frame takes to change shape. The stylesheet's transition uses the same figure. */
 const RESHAPE_MS = 420;
+/** How much of the page must be out of sight below before the preview says there is more. */
+const MORE_BELOW_PX = 24;
 
 type Box = { width: number; height: number };
-type Frame = { width: number; height: number; scale: number; top: number };
-
-/** Where the frame sits and how big it is, for a pane of this size. */
-function frameFor(device: PreviewDevice, pane: Box): Frame {
-  const margin = pane.width < 760 ? 24 : 40;
-  const marginTop = 32;
-  const availableWidth = Math.max(pane.width - 2 * margin, 200);
-  const availableHeight = Math.max(pane.height - 2 * marginTop, 240);
-
-  if (device === "phone") {
-    const height = Math.min(PHONE_HEIGHT + 2 * PHONE_BEZEL, availableHeight);
-    return { width: PHONE_WIDTH + 2 * PHONE_BEZEL, height, scale: 1, top: marginTop + (availableHeight - height) / 2 };
-  }
-  const scale = Math.min(1, availableWidth / DESKTOP_WIDTH);
-  return { width: DESKTOP_WIDTH, height: availableHeight / scale, scale, top: marginTop };
-}
 
 const LockIcon = () => (
   <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
     <rect x="2.25" y="5.25" width="7.5" height="5" rx="1.25" fill="currentColor" />
     <path d="M4 5.25V4a2 2 0 014 0v1.25" stroke="currentColor" strokeWidth="1.25" />
+  </svg>
+);
+
+const MoreIcon = () => (
+  <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path d="M6 2v7.5M2.75 6.5L6 9.75 9.25 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -79,6 +64,22 @@ export function Preview({ config, id, device }: Props) {
     return () => clearTimeout(timer);
   }, [reshaping, shown]);
 
+  // The page scrolls inside the frame with no scrollbar, so the frame says when there is more below.
+  const screen = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = screen.current;
+    if (!el) return;
+    const check = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > MORE_BELOW_PX);
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    // The page grows and shrinks as the merchant edits it, and the frame as the window does.
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => { el.removeEventListener("scroll", check); observer.disconnect(); };
+  }, [box !== null]);
+
   const frame = box ? frameFor(device, box) : null;
   const style = frame && {
     width: frame.width,
@@ -100,9 +101,20 @@ export function Preview({ config, id, device }: Props) {
               <span className="preview-address-text">{location.host}/c/{id}</span>
             </span>
           </div>
-          <div className="preview-screen">
+          <div className="preview-screen" ref={screen}>
             <CheckoutPage checkout={checkout} preview />
           </div>
+          {/* For the pointer only: the keyboard reaches the rest of the page by moving through it. */}
+          <button
+            type="button" className="preview-more" aria-hidden="true" tabIndex={-1} title="More below" data-shown={more ? "" : undefined}
+            onClick={() => {
+              const el = screen.current;
+              const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+              el?.scrollBy({ top: el.clientHeight * 0.8, behavior: calm ? "auto" : "smooth" });
+            }}
+          >
+            <MoreIcon />
+          </button>
           <div className="preview-home" aria-hidden="true" />
         </div>
       ) : null}

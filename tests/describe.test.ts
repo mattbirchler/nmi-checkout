@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import type { Charge } from "../src/shared/config";
-import { describeCharge, describeEdited } from "../src/web/merchant/describe";
+import { describeCharge, describeEdited, thumbAmount } from "../src/web/merchant/describe";
 
 test("a fixed charge", () => {
   expect(describeCharge({ type: "fixed", amount: 48500, description: "" })).toBe("$485.00 one time");
@@ -76,4 +76,22 @@ test("a week or more shows the date, with the year only when it differs", () => 
 
 test("an unreadable time says nothing", () => {
   expect(describeEdited("not a date", now)).toBe("");
+});
+
+test("a miniature shows a short amount, without cents when there are none", () => {
+  expect(thumbAmount({ type: "fixed", amount: 48500, description: "" })).toEqual({ amount: "$485" });
+  expect(thumbAmount({ type: "fixed", amount: 4850, description: "" })).toEqual({ amount: "$48.50" });
+  expect(thumbAmount({ type: "subscription", amount: 2900, interval: "month", payments: 0, description: "" })).toEqual({ amount: "$29", per: "mo" });
+});
+
+test("a large amount is shortened so it fits the miniature", () => {
+  expect(thumbAmount({ type: "subscription", amount: 1248000, interval: "month", payments: 0, description: "" })).toEqual({ amount: "$12.5K", per: "mo" });
+  expect(thumbAmount({ type: "fixed", amount: 99_999_999, description: "" })).toEqual({ amount: "$1M" });
+  expect(thumbAmount({ type: "fixed", amount: 999_900, description: "" })).toEqual({ amount: "$9,999" });
+  expect(thumbAmount({ type: "fixed", amount: 123_456, description: "" })).toEqual({ amount: "$1,235" });
+});
+
+test("a custom amount shows its first preset, or the minimum", () => {
+  expect(thumbAmount({ type: "custom", minimum: 500, presets: [2500, 5000], description: "" })).toEqual({ amount: "$25" });
+  expect(thumbAmount({ type: "custom", minimum: 500, presets: [], description: "" })).toEqual({ amount: "$5" });
 });

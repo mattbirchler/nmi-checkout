@@ -129,7 +129,7 @@ function CardMenu({ checkout, onOpenChange, onCopied, onDelete }: MenuProps) {
         <div className="popover menu" role="menu" aria-label={`Actions for ${name}`} ref={popover} onKeyDown={onKeyDown}>
           <a
             role="menuitem" tabIndex={-1} data-focus-first className="menu-item"
-            href={checkout.url} target="_blank" rel="noopener" onClick={() => close(false)}
+            href={checkout.url} target="_blank" rel="noopener" onClick={() => close(true)}
           >
             <OpenIcon />Open checkout
           </a>

@@ -203,8 +203,10 @@ export function Segmented<T extends string>({ label, value, options, onChange, e
 }
 
 /** An on-off switch with its label beside it. */
-export function Toggle({ label, value, onChange, error, hint, disabled }: {
+export function Toggle({ label, name, value, onChange, error, hint, disabled }: {
   label: string; value: boolean; onChange: (value: boolean) => void; error?: string; disabled?: boolean;
+  /** The switch's name for screen readers, where the label alone does not say which row it belongs to. */
+  name?: string;
   /** A line of help under the switch, replaced by the error when there is one. */
   hint?: string;
 }) {
@@ -214,7 +216,7 @@ export function Toggle({ label, value, onChange, error, hint, disabled }: {
     <div className="ed-toggle-field">
       <label className="ed-toggle">
         <input
-          type="checkbox" role="switch" className="visually-hidden" checked={value} disabled={disabled}
+          type="checkbox" role="switch" className="visually-hidden" checked={value} disabled={disabled} aria-label={name}
           aria-invalid={error ? true : undefined} aria-describedby={note ? id : undefined}
           onChange={(e) => onChange(e.target.checked)}
         />

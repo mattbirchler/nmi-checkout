@@ -40,3 +40,24 @@ export function describeEdited(iso: string, now: Date = new Date()): string {
   });
   return `Edited ${date}`;
 }
+
+const PER = { week: "wk", month: "mo", year: "yr" } as const;
+const compactUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
+const wholeUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+/** An amount in as few characters as will do: "$485", "$48.50", "$1,235", "$12.5K". */
+function shortMoney(cents: number): string {
+  if (cents >= 1_000_000) return compactUsd.format(cents / 100);
+  if (cents >= 100_000 || cents % 100 === 0) return wholeUsd.format(cents / 100);
+  return formatMoney(cents);
+}
+
+/** The amount a customer would see first, short enough for a checkout's miniature. */
+export function thumbAmount(charge: Charge): { amount: string; per?: string } {
+  switch (charge.type) {
+    case "fixed": return { amount: shortMoney(charge.amount) };
+    case "items": return { amount: shortMoney(computeTotals(charge).total) };
+    case "custom": return { amount: shortMoney(charge.presets[0] ?? charge.minimum) };
+    case "subscription": return { amount: shortMoney(charge.amount), per: PER[charge.interval] };
+  }
+}

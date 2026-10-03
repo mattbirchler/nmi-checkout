@@ -3,7 +3,7 @@ import { FONTS, type CheckoutConfig } from "../../../shared/config";
 import { pageColor, readableOn, themeVars } from "../../checkout/theme";
 import { useGoogleFont } from "../../checkout/useGoogleFont";
 import { contrastNote, couldBecomeHex, readHex } from "../color";
-import { LOGO_ACCEPT, readLogoFile } from "../logo";
+import { LOGO_ACCEPT, logoVisibilityNote, readLogoFile, sampleLogoColor } from "../logo";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import { Field, Segmented, type Option } from "./controls";
 
@@ -33,6 +33,16 @@ function LogoField({ editor }: { editor: CheckoutEditor }) {
   const choose = useRef<HTMLButtonElement>(null);
   const ids = useId();
   const error = refusal ?? editor.errorFor("branding.logo");
+
+  // The logo's own color, read by drawing it small. It says whether the logo will show against what is behind it.
+  const [average, setAverage] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    setAverage(null);
+    if (logo) void sampleLogoColor(logo).then((color) => { if (current) setAverage(color); });
+    return () => { current = false; };
+  }, [logo]);
+  const faint = logo ? logoVisibilityNote(average, shown) : null;
 
   // A file dropped beside the drop zone would otherwise replace the builder with the file itself.
   useEffect(() => {
@@ -109,7 +119,8 @@ function LogoField({ editor }: { editor: CheckoutEditor }) {
           }}
         />
       </div>
-      {error ? <p className="ed-error" role="alert" id={`${ids}-error`}>{error}</p> : null}
+      {error ? <p className="ed-error" role="alert" id={`${ids}-error`}>{error}</p>
+        : faint ? <p className="ed-hint" role="status">{faint}. A version with more contrast will stand out.</p> : null}
     </div>
   );
 }
@@ -158,9 +169,9 @@ function ColorField({ editor }: { editor: CheckoutEditor }) {
   function leave() {
     const color = readHex(text);
     if (color) choose(color);
-    // Left empty: back to the color the checkout has.
-    else if (!text.trim()) choose(shown.color);
-    else save(text.trim());
+    // Left empty, or holding something that is not a color: back to the color the checkout has. Leaving it
+    // would keep the whole checkout from saving, with the reason out of sight once this section is closed.
+    else choose(shown.color);
   }
 
   return (
@@ -213,7 +224,7 @@ function Tiles<T extends string>({ label, value, tiles, onChange, style }: {
   return (
     <div className="ed-group">
       <span className="ed-label" id={`${name}-label`}>{label}</span>
-      <div className="ed-tiles" role="radiogroup" aria-labelledby={`${name}-label`} style={style}>
+      <div className="ed-tiles" data-count={tiles.length} role="radiogroup" aria-labelledby={`${name}-label`} style={style}>
         {tiles.map((t) => (
           <label key={t.value} className="ed-tile" data-selected={t.value === value ? "" : undefined} style={t.fontFamily ? { fontFamily: t.fontFamily } : undefined}>
             <input type="radio" className="visually-hidden" name={name} checked={t.value === value} onChange={() => onChange(t.value)} />

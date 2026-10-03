@@ -1,6 +1,8 @@
 import { useId, type ReactNode } from "react";
 
 type Props = {
+  /** Names the section in the page, so it can be found and scrolled to. */
+  id: string;
   title: string;
   /** One line under the title that says what the section is set to. */
   summary?: string;
@@ -13,10 +15,10 @@ type Props = {
  * One group of settings in the editor. The header is always on screen and the body shows when the section
  * is open. The editor keeps exactly one open, so the body stays mounted and keeps what was typed into it.
  */
-export function Section({ title, summary, open, onToggle, children }: Props) {
+export function Section({ id, title, summary, open, onToggle, children }: Props) {
   const ids = useId();
   return (
-    <section className="panel" data-open={open ? "" : undefined}>
+    <section className="panel" data-section={id} data-open={open ? "" : undefined}>
       <h2 className="panel-heading">
         <button type="button" className="panel-head" id={`${ids}-head`} aria-expanded={open} aria-controls={`${ids}-body`} onClick={onToggle}>
           <span className="panel-text">

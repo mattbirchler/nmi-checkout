@@ -13,6 +13,8 @@ type Props = {
   className?: string;
   /** While true the dialog cannot be dismissed: something it started is still running. */
   busy?: boolean;
+  /** Change it when what the dialog shows is replaced while it is open, and the focus moves to the new content. */
+  contentKey?: string;
   children: ReactNode;
 };
 
@@ -24,7 +26,7 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([typ
  * on a click outside and keeps the page behind from scrolling. Mark the control that should take the focus
  * with `data-autofocus`; without one the first control gets it.
  */
-export function Dialog({ open, onClose, labelledBy, describedBy, role, className, busy, children }: Props) {
+export function Dialog({ open, onClose, labelledBy, describedBy, role, className, busy, contentKey, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   // A press that began inside and ended outside (selecting text, say) is not a click on the backdrop.
   const pressedOutside = useRef(false);
@@ -39,6 +41,12 @@ export function Dialog({ open, onClose, labelledBy, describedBy, role, className
       el.close();
     }
   }, [open]);
+
+  // The control that had the focus is gone with the old content, so the focus would fall out of the dialog.
+  useEffect(() => {
+    const el = dialog.current;
+    if (el?.open && !el.contains(document.activeElement)) el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+  }, [contentKey]);
 
   useEffect(() => {
     if (!open) return;
