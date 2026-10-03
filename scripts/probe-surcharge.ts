@@ -10,7 +10,10 @@ const address = { street: "1 Market St", city: "San Francisco", state: "CA", zip
 const AMOUNT = 2500;
 const BINS = [
   { bin: "45463411", label: "Visa credit test BIN" },
+  // Collect.js reports six digits for a typed card, so the same two cards are also asked by their six digit prefix.
+  { bin: "454634", label: "Visa credit test BIN, first six digits" },
   { bin: "45397850", label: "Visa debit test BIN" },
+  { bin: "453978", label: "Visa debit test BIN, first six digits" },
   { bin: "411111", label: "Visa test card BIN" },
 ];
 

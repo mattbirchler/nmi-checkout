@@ -764,3 +764,52 @@ test("a quote without a rate gets one worked out from the amounts, to two decima
   const paid = await pay(id, withCard({ attemptId, surcharge: 62 }));
   expect((await receiptOf(paid.data.paymentId)).data).toMatchObject({ amount: 2562, surcharge: 62, surchargePercent: 2.48 });
 });
+
+// ---- surcharge hardening -------------------------------------------------------------------------------------
+
+test("a quote over the 4% ceiling is no surcharge, whatever client is plugged in", async () => {
+  // This client does not apply the ceiling itself: 5,000,000 cents on a 2,500 cent base.
+  liveServer({ quote: quoteOf({ amount: 5_000_000, percent: 3 }) });
+  const id = await checkout(surchargeOn());
+  const over = await pay(id, withCard({ surcharge: 5_000_000 }));
+  expect(over.status).toBe(409);
+  expect(over.data).toEqual({ status: "surcharge_changed", surcharge: 0, percent: null, total: 2500, message: CHANGED });
+  expect(s.calls).toHaveLength(0);
+  // 4% of 2,500 is exactly 100: that is still allowed, and 101 is not.
+  s.stop();
+  liveServer({ quote: quoteOf({ amount: 100, percent: 4 }) });
+  expect((await pay(await checkout(surchargeOn()), withCard({ surcharge: 100 }))).data.status).toBe("paid");
+  s.stop();
+  liveServer({ quote: quoteOf({ amount: 101, percent: 4.04 }) });
+  expect((await pay(await checkout(surchargeOn()), withCard({ surcharge: 101 }))).data).toMatchObject({ status: "surcharge_changed", surcharge: 0 });
+});
+
+test("a quote that never arrives is no surcharge, and the payment is not held open", async () => {
+  const never: SurchargeClient["quote"] = () => new Promise(() => {});
+  const surcharge = stubSurcharge({ quote: never });
+  s = startTestServer({ keysFor: bothModes, surcharge, surchargeLimitMs: 30 });
+  const id = await checkout(surchargeOn());
+  const shown = await pay(id, withCard({ surcharge: 75 }));
+  expect(shown.status).toBe(409);
+  expect(shown.data).toEqual({ status: "surcharge_changed", surcharge: 0, percent: null, total: 2500, message: CHANGED });
+  expect(s.calls).toHaveLength(0);
+  const plain = await pay(id, withCard({ surcharge: 0 }));
+  expect(plain.data.status).toBe("paid");
+  expect(s.calls[0]).toMatchObject({ amount: "25.00" });
+  expect("surcharge" in s.calls[0]!).toBe(false);
+});
+
+test("a surcharge that would take the charge over the largest amount is no surcharge", async () => {
+  // The stub quotes 3%, rounded down. 97,087,378 + 2,912,621 is exactly 99,999,999; one cent more goes over.
+  liveServer();
+  const custom = surchargeOn({ charge: { type: "custom", minimum: 100 } });
+  const atLimit = await pay(await checkout(custom), withCard({ customAmount: 97_087_378, surcharge: 2_912_621 }));
+  expect(atLimit.data.status).toBe("paid");
+  expect(s.calls[0]).toMatchObject({ amount: "999999.99", surcharge: "29126.21" });
+  const id = await checkout(custom);
+  const over = await pay(id, withCard({ customAmount: 97_087_379, surcharge: 2_912_621 }));
+  expect(over.data).toMatchObject({ status: "surcharge_changed", surcharge: 0, total: 97_087_379 });
+  expect(s.calls).toHaveLength(1);
+  expect((await pay(id, withCard({ customAmount: 97_087_379, surcharge: 0 }))).data.status).toBe("paid");
+  expect(s.calls[1]).toMatchObject({ amount: "970873.79" });
+});

@@ -469,6 +469,80 @@ test("surcharge quote route validates the address, the JSON and the checkout", a
   expect(surcharge.quoteCalls).toEqual([]);
 });
 
+test("surcharge quote route quotes a typed card on the BIN it is sent, and never echoes it", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(surchargeOn);
+  const { res, text } = await surchargeQuote(data.id, { billing: BILLING, card: "new", bin: "454634" });
+  expect(res.status).toBe(200);
+  expect(JSON.parse(text)).toEqual({ surcharge: 75, percent: 3, reason: "merchant_cap" });
+  expect(surcharge.quoteCalls.map((c) => c.input.bin)).toEqual(["454634"]);
+  for (const secret of ["454634", "req_stub", ...ALL_KEYS]) expect(text).not.toContain(secret);
+  // Eight digits too. A typed card with no BIN has nothing to be quoted on.
+  expect(JSON.parse((await surchargeQuote(data.id, { billing: BILLING, card: "new", bin: "45463411" })).text).surcharge).toBe(75);
+  expect(JSON.parse((await surchargeQuote(data.id, { billing: BILLING, card: "new" })).text)).toEqual(NO_QUOTE);
+  expect(surcharge.quoteCalls.map((c) => c.input.bin)).toEqual(["454634", "45463411"]);
+});
+
+test("surcharge quote route: the saved card is quoted on its vault BIN whatever BIN the body carries", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(savedSurchargeOn);
+  // Saved is the default, so a caller from before `card` existed is answered as it was.
+  await surchargeQuote(data.id, { billing: BILLING, bin: "45463411" });
+  await surchargeQuote(data.id, { billing: BILLING, card: "saved", bin: "45463411" });
+  // "Use a different card" on the same checkout: the typed card's BIN, not the vault's.
+  await surchargeQuote(data.id, { billing: BILLING, card: "new", bin: "45463411" });
+  expect(surcharge.quoteCalls.map((c) => c.input.bin)).toEqual(["411111", "411111", "45463411"]);
+});
+
+test("surcharge quote route refuses a malformed BIN or card, and has the pay route's address limits", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(surchargeOn);
+  for (const body of [
+    { billing: BILLING, card: "new", bin: "12345" }, { billing: BILLING, card: "new", bin: "123456789" },
+    { billing: BILLING, card: "new", bin: "45463a" }, { billing: BILLING, card: "new", bin: 454634 },
+    { billing: BILLING, card: "other", bin: "454634" },
+    { billing: { ...BILLING, city: "x".repeat(61) } }, { billing: { ...BILLING, state: "x".repeat(41) } },
+    { billing: { ...BILLING, zip: "9".repeat(21) } }, { billing: { ...BILLING, address1: "x".repeat(101) } },
+  ]) {
+    expect((await surchargeQuote(data.id, body)).res.status).toBe(422);
+  }
+  const widest = { address1: "x".repeat(100), city: "x".repeat(60), state: "x".repeat(40), zip: "9".repeat(20) };
+  expect((await surchargeQuote(data.id, { billing: widest, card: "new", bin: "454634" })).res.status).toBe(200);
+  expect(surcharge.quoteCalls).toHaveLength(1);
+});
+
+test("surcharge quote route: an invalid custom amount is 422 even where surcharging does not apply", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const custom = { name: "Donation", charge: { type: "custom", minimum: 500 }, fields: { billingAddress: "required" } };
+  for (const config of [custom, { ...custom, mode: "live", surcharge: { enabled: true } }]) {
+    const { data } = await create(config);
+    for (const amount of [undefined, 499, 12.5, 100_000_000]) {
+      const { res, text } = await surchargeQuote(data.id, { billing: BILLING, card: "new", bin: "454634", customAmount: amount });
+      expect(res.status).toBe(422);
+      expect(JSON.parse(text).errors[0].field).toBe("customAmount");
+    }
+  }
+  // A valid amount on the test checkout is still no quote.
+  const { data } = await create(custom);
+  expect(JSON.parse((await surchargeQuote(data.id, { billing: BILLING, customAmount: 500 })).text)).toEqual(NO_QUOTE);
+  expect(surcharge.quoteCalls).toEqual([]);
+});
+
+test("surcharge quote route: a quote that never arrives, or one over the ceiling, is no surcharge", async () => {
+  s = startTestServer({ keysFor: bothModes, surcharge: stubSurcharge({ quote: () => new Promise(() => {}) }), surchargeLimitMs: 30 });
+  let made = await create(surchargeOn);
+  expect(JSON.parse((await surchargeQuote(made.data.id, { billing: BILLING, card: "new", bin: "454634" })).text)).toEqual(NO_QUOTE);
+  s.stop();
+  const tooMuch = async () => ({ allowed: true, amount: 5_000_000, percent: 3, reason: "merchant_cap", requestId: "req" });
+  s = startTestServer({ keysFor: bothModes, surcharge: stubSurcharge({ quote: tooMuch }) });
+  made = await create(surchargeOn);
+  expect(JSON.parse((await surchargeQuote(made.data.id, { billing: BILLING, card: "new", bin: "454634" })).text)).toEqual(NO_QUOTE);
+});
+
 test("the phase 3 saved card route and the public view still hide the BIN on a surcharging checkout", async () => {
   s = startTestServer({ keysFor: bothModes });
   const { data } = await create(savedSurchargeOn);

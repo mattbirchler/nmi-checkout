@@ -10,7 +10,9 @@ export type Totals = {
 
 export class AmountError extends Error {}
 
-const MAX = 99_999_999;
+/** The most a single charge may be, in cents. */
+export const MAX_AMOUNT = 99_999_999;
+const MAX = MAX_AMOUNT;
 
 export function computeTotals(charge: Charge, customAmount?: number): Totals {
   const flat = (label: string, amount: number): Totals => ({

@@ -9,7 +9,11 @@ import { parsedTemplates } from "../shared/templates";
 import { handlePay, receiptSnapshot, serverSurcharge } from "./pay";
 import { cachedAccountLookup, type AccountSurcharge, type SurchargeClient } from "./surcharge";
 
-export type Deps = { db: Db; gateway: Gateway; surcharge: SurchargeClient; keysFor: (mode: "test" | "live") => Keys | null };
+export type Deps = {
+  db: Db; gateway: Gateway; surcharge: SurchargeClient; keysFor: (mode: "test" | "live") => Keys | null;
+  /** How long a surcharge quote may take before it counts as no surcharge. Left out, the pay code's own limit applies. */
+  surchargeLimitMs?: number;
+};
 
 type Req = Request & { params: Record<string, string> };
 const notFound = () => Response.json({ error: "Not found" }, { status: 404 });
@@ -31,14 +35,22 @@ export function deepMerge(base: unknown, patch: unknown): unknown {
 const legacySnapshot = (config: CheckoutConfig | undefined): ReceiptSnapshot | null =>
   config ? receiptSnapshot(config) : null;
 
-const required = (message: string) => z.string({ invalid_type_error: message, required_error: message }).trim().min(1, message).max(100);
-/** What a surcharge quote for the saved card depends on: where the customer is, and the amount when they choose it. */
+const required = (message: string, max: number) =>
+  z.string({ invalid_type_error: message, required_error: message }).trim().min(1, message).max(max);
+/**
+  What a surcharge quote depends on: where the customer is, the amount when they choose it, and the card. The
+  address limits are the pay schema's. `card` says which card is being paid with: the saved one (the default, as
+  before a typed card could be quoted) is quoted on the BIN in the vault and `bin` is ignored; a new one is quoted
+  on `bin`, the first 6 to 8 digits of the number as Collect.js reports them.
+*/
 const surchargeQuoteSchema = z.object({
   billing: z.object({
-    address1: required("Enter a street address"), city: required("Enter a city"),
-    state: required("Choose a state"), zip: required("Enter a ZIP code"),
+    address1: required("Enter a street address", 100), city: required("Enter a city", 60),
+    state: required("Choose a state", 40), zip: required("Enter a ZIP code", 20),
   }),
   customAmount: z.number().optional(),
+  card: z.enum(["saved", "new"]).default("saved"),
+  bin: z.string().regex(/^\d{6,8}$/).optional(),
 });
 const NO_QUOTE = { surcharge: 0, percent: null, reason: "unavailable" };
 
@@ -205,9 +217,7 @@ export function createRoutes(deps: Deps) {
           return Response.json({ errors }, { status: 422 });
         }
         const config = row.config;
-        const keys = keysFor(config.mode);
-        if (!keys || !(await surchargeApplies(config))) return Response.json(NO_QUOTE);
-
+        // The amount is checked first, so a bad one is refused the same way whether or not surcharging applies.
         let base: number;
         try {
           base = computeTotals(config.charge, parsed.data.customAmount).total;
@@ -215,15 +225,22 @@ export function createRoutes(deps: Deps) {
           if (!(e instanceof AmountError)) throw e;
           return Response.json({ errors: [{ field: "customAmount", message: e.message }] }, { status: 422 });
         }
+        const keys = keysFor(config.mode);
+        if (!keys || !(await surchargeApplies(config))) return Response.json(NO_QUOTE);
 
-        let bin: string | null = null;
-        try {
-          bin = (await vaultCardFor(config))?.bin ?? null;
-        } catch (e) {
-          // The error's name only, as on the saved card route: its message could carry the security key.
-          console.error(`[surcharge-quote] ${row.id} saved card lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);
+        // A typed card is quoted on the BIN the page sends. The saved card is quoted on the vault's, whatever was sent.
+        let bin: string | null = parsed.data.card === "new" ? parsed.data.bin ?? null : null;
+        if (parsed.data.card === "saved") {
+          try {
+            bin = (await vaultCardFor(config))?.bin ?? null;
+          } catch (e) {
+            // The error's name only, as on the saved card route: its message could carry the security key.
+            console.error(`[surcharge-quote] ${row.id} saved card lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);
+          }
         }
-        const quote = await serverSurcharge(deps.surcharge, keys.v4Key, { amount: base, bin, billing: parsed.data.billing });
+        const quote = await serverSurcharge(
+          deps.surcharge, keys.v4Key, { amount: base, bin, billing: parsed.data.billing }, deps.surchargeLimitMs,
+        );
         return Response.json({ surcharge: quote.amount, percent: quote.percent, reason: quote.reason });
       },
     },

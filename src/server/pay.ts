@@ -1,12 +1,12 @@
 import type { CheckoutConfig } from "../shared/config";
-import { AmountError, computeTotals, toGatewayAmount, type Totals } from "../shared/amount";
+import { AmountError, MAX_AMOUNT, computeTotals, toGatewayAmount, type Totals } from "../shared/amount";
 import { frequencyParams, gatewayDate, nextBillingDate } from "../shared/schedule";
 import { payBodySchema, validateSubmission, type PayBody } from "../shared/submission";
 import type { PayResponse } from "../shared/public";
 import { customerMessage, GatewayUnreachable } from "./gateway";
 import { newId, type PaymentRow, type ReceiptSnapshot } from "./db";
 import type { Deps } from "./app";
-import type { SurchargeClient } from "./surcharge";
+import { surchargeCeiling, type SurchargeClient } from "./surcharge";
 
 const UNKNOWN = "We couldn't confirm whether your payment went through. Please contact the merchant before trying again.";
 const IN_PROGRESS = "This payment is already being processed.";
@@ -19,29 +19,43 @@ type Result = { status: number; body: PayResponse };
 export type ServerSurcharge = { amount: number; percent: number | null; reason: string; requestId: string | null };
 const NO_SURCHARGE: ServerSurcharge = { amount: 0, percent: null, reason: "unavailable", requestId: null };
 
+/** How long a quote may take before the sale goes ahead without a surcharge. Longer than the client's own limit. */
+export const SURCHARGE_LIMIT_MS = 9_000;
+
 /**
   The server's own figure for a card, and the only one that is ever charged or shown as a quote. Without a BIN or
   a full address there is nothing to ask, and a check that fails in any way is no surcharge: it never stops a sale.
-  The 4% ceiling is applied by the client's `quote`.
+  Three limits hold here whatever client is plugged in: a quote that has not come within `limitMs` is no surcharge,
+  so is one over the 4% ceiling, and so is one that would take the charge past the largest amount.
 */
 export async function serverSurcharge(
   client: SurchargeClient, v4Key: string,
   input: { amount: number; bin: string | null | undefined; billing: { address1: string; city: string; state: string; zip: string } },
+  limitMs: number = SURCHARGE_LIMIT_MS,
 ): Promise<ServerSurcharge> {
   const { amount: base, bin, billing } = input;
   if (!bin || !billing.address1 || !billing.city || !billing.state || !billing.zip) return NO_SURCHARGE;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const q = await client.quote(v4Key, {
-      amount: base, bin, address: { street: billing.address1, city: billing.city, state: billing.state, zip: billing.zip },
-    });
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), limitMs); });
+    const q = await Promise.race([
+      client.quote(v4Key, {
+        amount: base, bin, address: { street: billing.address1, city: billing.city, state: billing.state, zip: billing.zip },
+      }),
+      late,
+    ]);
+    if (q === null) return NO_SURCHARGE;
     if (!q.allowed) return { amount: 0, percent: null, reason: q.reason, requestId: q.requestId };
     if (!Number.isSafeInteger(q.amount) || q.amount < 1) return NO_SURCHARGE;
+    if (q.amount > surchargeCeiling(base) || base + q.amount > MAX_AMOUNT) return NO_SURCHARGE;
     // The page always needs a rate to show beside the amount, so a quote without one gets it from the amounts.
     const percent = q.percent ?? Math.round(q.amount / base * 10_000) / 100;
     return { amount: q.amount, percent, reason: q.reason, requestId: q.requestId };
   } catch {
     // Nothing from the error is logged: the request carried the v4 key.
     return NO_SURCHARGE;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -192,7 +206,7 @@ export async function handlePay(
   const surcharge = await surchargeApplies(config)
     ? await serverSurcharge(deps.surcharge, keys.v4Key, {
         amount: totals.total, bin: useSaved ? vault!.bin : body.bin, billing: body.billing,
-      })
+      }, deps.surchargeLimitMs)
     : NO_SURCHARGE;
   // The customer is only ever charged the total they were shown. On a difference nothing is charged or stored,
   // so the page can show the new total and send this same attempt again once the customer confirms it.

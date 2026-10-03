@@ -55,6 +55,16 @@ The probe asks each account for its configuration (`GET /customer_fees/config`),
 - **Test account, eligibility.** HTTP 403 for all three BINs, so every quote comes back as `unavailable` (no surcharge). The test account's configuration says enabled, but it cannot run an eligibility check on this host. Surcharging never applies to test checkouts in this project, so nothing depends on it.
 - **Rounding.** 2.49% of $25.00 is 62.25 cents; the gateway already returns 0.62. The client still rounds `max_amount` down to the cent and never up.
 
+- **Six and eight digit BINs agree.** Probed again on 2026-10-03 with the first six digits of the same two cards. Live, credit `454634`: `allowed: true`, 2.49 percent, 62 cents, `merchant_cap`, the same as `45463411`. Live, debit `453978`: `allowed: false`, `non_credit_card`, the same as `45397850`. This matters because Collect.js reports six digits for a typed card (below).
+
+### Collect.js gives no surcharge block on this account
+Observed in Chromium on 2026-10-03 on a live checkout with surcharging on. No keys recorded here.
+
+- **What `lookUpCallback` returns.** `{ number, bin, exp, type, category, hash }`, for example `bin: "454634"` (six digits), `type: "visa"`, `category: "credit"`. There is no `surcharge` key, although `GET /customer_fees/config` reports surcharging enabled for the account and Collect.js does send the amount, currency, state and ZIP with its lookup. The tokenization callback on the test account has the same card fields and no `surcharge` key either.
+- **The page falls back to the server.** When a lookup has a BIN and no `surcharge` block, the page asks `POST /api/checkouts/:id/surcharge-quote` with `card: "new"` and that BIN, and the server asks the eligibility endpoint. A `surcharge` block from Collect.js is still used first whenever one is present.
+- **When the lookup fires.** Once the number is complete, again when the field is left, and after `updateSurchargeInputs()`. Not while the number is partly typed and not when it is cleared. A lookup that runs before Collect.js has stored the number returns every field null, and one fired just after a number is replaced can describe the previous card; the lookup fired on leaving the field is right. The page shows the latest answer and checks the BIN again at payment.
+- **Limit: the BIN comes from the browser.** A new card with no BIN, or a wrong BIN sent by a modified browser (a debit BIN in place of a credit one), carries no surcharge. This can only undercharge, never overcharge: the customer is only ever charged the total the page showed, and the server's quote is capped at 4 percent of the amount.
+
 ### The surcharged sale (not run against the gateway)
 No surcharged sale has been submitted: surcharging only applies on live checkouts, and no sale is ever made on the live account. What the server sends is taken from `surcharging-with-collectjs.md`, step 4: "Your server sends `amount` (base plus surcharge) and `surcharge` (the surcharge portion) through to the NMI Payment API on the transaction request."
 
