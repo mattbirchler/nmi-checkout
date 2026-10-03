@@ -68,7 +68,8 @@ function Breakdown({ charge, totals }: { charge: Charge; totals: Totals }) {
   return (
     <div className="summary-breakdown">
       {/* A long list scrolls, so it takes keyboard focus for the arrow keys. */}
-      <dl className="summary-lines" data-long={long || undefined} tabIndex={long ? 0 : undefined}>
+      <dl className="summary-lines" data-long={long || undefined} tabIndex={long ? 0 : undefined}
+        role={long ? "group" : undefined} aria-label={long ? "Order items" : undefined}>
         {totals.lines.map((l, i) => <Row key={i} label={l.label} detail={l.detail} amount={l.amount} />)}
       </dl>
       <dl className="summary-totals">

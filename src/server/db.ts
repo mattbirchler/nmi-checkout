@@ -35,8 +35,25 @@ const COLUMNS: Record<keyof PaymentPatch, string> = {
   nextBillingDate: "next_billing_date", customerVaultId: "customer_vault_id", failureKind: "failure_kind",
 };
 
-export function createDb(path: string) {
-  const db = new Database(path, { create: true });
+/** Nullable columns added after the first release. A database file created earlier is brought up to date at startup. */
+const ADDED_COLUMNS: Record<string, Record<string, string>> = {
+  checkouts: {},
+  payments: {
+    customer_vault_id: "TEXT", totals: "TEXT", snapshot: "TEXT", failure_kind: "TEXT",
+  },
+};
+
+function addMissingColumns(db: Database) {
+  for (const [table, columns] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set((db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+    for (const [name, type] of Object.entries(columns))
+      if (!have.has(name)) db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
+}
+
+/** Opens the database at `path` (or adopts an open one), creating or updating its tables. */
+export function createDb(source: string | Database) {
+  const db = typeof source === "string" ? new Database(source, { create: true }) : source;
   db.run(`CREATE TABLE IF NOT EXISTS checkouts (
     id TEXT PRIMARY KEY, config TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
   db.run(`CREATE TABLE IF NOT EXISTS payments (
@@ -46,6 +63,7 @@ export function createDb(path: string) {
     card_brand TEXT, card_last4 TEXT, message TEXT, next_billing_date TEXT, customer_vault_id TEXT,
     totals TEXT, snapshot TEXT, failure_kind TEXT,
     created_at TEXT NOT NULL)`);
+  addMissingColumns(db);
 
   const toCheckout = (r: any): CheckoutRow => ({
     id: r.id, config: JSON.parse(r.config), createdAt: r.created_at, updatedAt: r.updated_at,

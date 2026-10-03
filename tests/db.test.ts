@@ -1,4 +1,5 @@
 import { test, expect } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createDb, newId } from "../src/server/db";
 import { parseConfig } from "../src/shared/config";
 
@@ -67,4 +68,25 @@ test("a payment keeps the totals and receipt snapshot it was inserted with", () 
   expect(p.failureKind).toBeNull();
   db.updatePayment("pay_1", { status: "failed", failureKind: "error" });
   expect(db.getPayment("pay_1")!.failureKind).toBe("error");
+});
+
+test("a database file from before payments gained columns is adopted", () => {
+  const old = new Database(":memory:");
+  old.run(`CREATE TABLE checkouts (
+    id TEXT PRIMARY KEY, config TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+  old.run(`CREATE TABLE payments (
+    id TEXT PRIMARY KEY, checkout_id TEXT NOT NULL, attempt_id TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending', amount INTEGER NOT NULL,
+    transaction_id TEXT, subscription_id TEXT, subscription_error TEXT,
+    card_brand TEXT, card_last4 TEXT, message TEXT, next_billing_date TEXT,
+    created_at TEXT NOT NULL)`);
+  const db = createDb(old);
+  db.insertCheckout("co_1", config());
+  const totals = { lines: [], subtotal: 2500, tax: 0, shipping: 0, total: 2500 };
+  expect(db.insertPayment({
+    id: "pay_1", checkoutId: "co_1", attemptId: "a-1", amount: 2500, cardBrand: "visa", cardLast4: "1111",
+    totals, snapshot: null,
+  })).toBe(true);
+  db.updatePayment("pay_1", { status: "failed", failureKind: "declined", customerVaultId: "cv_1" });
+  expect(db.getPayment("pay_1")).toMatchObject({ totals, failureKind: "declined", customerVaultId: "cv_1" });
 });

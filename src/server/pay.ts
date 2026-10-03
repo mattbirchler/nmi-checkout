@@ -94,10 +94,10 @@ export function saleParams(
 
 export function subscriptionParams(
   charge: Extract<CheckoutConfig["charge"], { type: "subscription" }>,
-  body: PayBody, transactionId: string, paymentId: string, now: Date,
+  config: CheckoutConfig, body: PayBody, transactionId: string, paymentId: string, now: Date,
 ): Record<string, string> {
   const [first, last] = splitName(body.name);
-  return {
+  const p: Record<string, string> = {
     recurring: "add_subscription",
     source_transaction_id: transactionId,
     plan_payments: String(charge.payments === 0 ? 0 : charge.payments - 1),
@@ -105,8 +105,10 @@ export function subscriptionParams(
     ...frequencyParams(charge.interval, now),
     start_date: gatewayDate(nextBillingDate(charge.interval, now)),
     orderid: paymentId,
-    first_name: first, last_name: last, email: body.email,
+    first_name: first, last_name: last,
   };
+  if (config.fields.email !== "off") p.email = body.email;
+  return p;
 }
 
 export async function handlePay(
@@ -154,6 +156,7 @@ export async function handlePay(
   if (!inserted) return replay(checkoutId, db.getPaymentByAttempt(body.attemptId)!);
 
   const newVaultId = !useSaved && config.customer.offerSave && body.saveCard ? newId("cv") : null;
+  let approvedTransactionId: string | null = null;
   try {
     const sale = await gateway.transact(keys.securityKey, saleParams(config, body, totals, paymentId, ip, useSaved, newVaultId));
 
@@ -164,6 +167,7 @@ export async function handlePay(
       return replay(checkoutId, db.getPayment(paymentId)!);
     }
     // Logged before anything else can fail, so an approved sale can always be traced to its payment.
+    approvedTransactionId = sale.transactionId;
     console.log(`[pay] ${paymentId} approved transaction ${sale.transactionId ?? "(no id)"}`);
 
     const patch: Parameters<typeof db.updatePayment>[1] = { status: "paid", transactionId: sale.transactionId };
@@ -176,7 +180,7 @@ export async function handlePay(
       patch.nextBillingDate = nextBillingDate(config.charge.interval, now).toISOString().slice(0, 10);
       try {
         const sub = await gateway.transact(keys.securityKey,
-          subscriptionParams(config.charge, body, sale.transactionId ?? "", paymentId, now));
+          subscriptionParams(config.charge, config, body, sale.transactionId ?? "", paymentId, now));
         if (sub.status === "approved") patch.subscriptionId = sub.subscriptionId;
         else patch.subscriptionError = sub.text || "Subscription setup failed";
       } catch (e) {
@@ -194,7 +198,11 @@ export async function handlePay(
     const vault = newVaultId ? ` (vault id ${newVaultId} was sent with this attempt)` : "";
     console.error(`[pay] ${paymentId} ${what}: ${reason}${vault}`);
     try {
-      db.updatePayment(paymentId, { status: "unknown", message: UNKNOWN });
+      // An approved sale's transaction id stays on the row, so the charge can be found at the gateway.
+      db.updatePayment(paymentId, {
+        status: "unknown", message: UNKNOWN,
+        ...(approvedTransactionId ? { transactionId: approvedTransactionId } : {}),
+      });
     } catch (inner) {
       console.error(`[pay] ${paymentId} could not be marked unknown: ${inner instanceof Error ? inner.message : String(inner)}`);
     }

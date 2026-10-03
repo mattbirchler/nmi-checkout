@@ -56,7 +56,7 @@ export const TEMPLATES: Template[] = [
         headline: "Riverbend Arts Collective", description: "Your gift funds free workshops for local students.",
         blocks: [{ id: "tax", text: "Riverbend Arts Collective is a registered nonprofit. Donations are tax deductible." }],
         consents: [{ id: "news", label: "Send me occasional updates", required: false }],
-        thankYou: "Thank you for your generosity. A receipt is on its way to your inbox.",
+        thankYou: "Thank you for your generosity. Your gift makes our free workshops possible.",
       },
       branding: { color: "#B4432E", font: "DM Sans", layout: "centered", corners: "pill" },
     },

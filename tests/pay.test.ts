@@ -1,5 +1,5 @@
 import { test, expect, afterEach, beforeEach } from "bun:test";
-import { startTestServer, stubGateway, json } from "./helpers";
+import { startTestServer, stubGateway, json, STUB_KEYS } from "./helpers";
 import { GatewayUnreachable } from "../src/server/gateway";
 
 let s: ReturnType<typeof startTestServer>;
@@ -208,6 +208,18 @@ test("subscription charges today, then creates the subscription from that sale",
   expect(receipt.subscription.nextBillingDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 
+test("the subscription call leaves out email when that field is off", async () => {
+  const gateway = stubGateway([{ transactionId: "556" }, { subscriptionId: "sub_1" }]);
+  s = startTestServer({ gateway });
+  const id = await checkout({ fields: { email: "off" }, charge: { type: "subscription", amount: 1900, interval: "month" } });
+  const r = await pay(id, base());
+  expect(r.data.status).toBe("paid");
+  expect(gateway.calls).toHaveLength(2);
+  expect(gateway.calls[0]).not.toHaveProperty("email");
+  expect(gateway.calls[1]).toMatchObject({ recurring: "add_subscription" });
+  expect(gateway.calls[1]).not.toHaveProperty("email");
+});
+
 test("a single-payment subscription makes no subscription call", async () => {
   s = startTestServer();
   const id = await checkout({ charge: { type: "subscription", amount: 1900, interval: "year", payments: 1 } });
@@ -239,13 +251,21 @@ test("receipt has display data and no internal ids", async () => {
   s = startTestServer();
   const id = await checkout({ charge: { type: "fixed", amount: 2500, description: "Invoice 7" }, content: { headline: "Acme", thankYou: "Cheers" } });
   const r = await pay(id, base());
-  const receipt = await (await fetch(`${s.url}/api/payments/${r.data.paymentId}/receipt`)).json() as any;
+  const res = await fetch(`${s.url}/api/payments/${r.data.paymentId}/receipt`);
+  const text = await res.text();
+  const receipt = JSON.parse(text) as any;
   expect(receipt).toMatchObject({
     amount: 2500, cardBrand: "visa", cardLast4: "1111", transactionId: "1000",
     headline: "Acme", thankYou: "Cheers", mode: "test", subscription: null,
     lines: [{ label: "Invoice 7", amount: 2500 }],
   });
-  expect(receipt.attemptId).toBeUndefined();
+  expect(Object.keys(receipt).sort()).toEqual([
+    "amount", "branding", "cardBrand", "cardLast4", "checkoutId", "headline", "lines", "mode", "paidAt",
+    "paymentId", "shipping", "subscription", "subtotal", "tax", "thankYou", "transactionId",
+  ]);
+  const attemptId = s.db.getPayment(r.data.paymentId)!.attemptId;
+  for (const secret of [attemptId, STUB_KEYS.securityKey, STUB_KEYS.v4Key, STUB_KEYS.tokenizationKey, "vault", "cv_"])
+    expect(text).not.toContain(secret);
 });
 
 test("a receipt does not change when the checkout is edited after payment", async () => {
@@ -357,7 +377,9 @@ test("a failure after an approved sale is unknown and the transaction id is alre
   expect(value.value.data.status).toBe("unknown");
   expect(value.logs[0]).toContain("disk full");
   expect(logs.some((l) => l.includes("approved") && l.includes("777"))).toBe(true);
-  expect(s.db.getPaymentByAttempt(body.attemptId)!.status).toBe("unknown");
+  const row = s.db.getPaymentByAttempt(body.attemptId)!;
+  expect(row.status).toBe("unknown");
+  expect(row.transactionId).toBe("777");
 });
 
 test("replaying a failed attempt returns the status it first had", async () => {
