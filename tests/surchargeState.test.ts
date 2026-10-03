@@ -1,7 +1,8 @@
 import { test, expect } from "bun:test";
 import {
-  NO_SURCHARGE, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, quoteFromServer, quoteSource, reconcile, settleRequote,
-  shownSurcharge, surchargeFromCard, surchargeHint, surchargeLabel, surchargeReducer, cardNote, includesSurcharge,
+  CHECKING, NO_SURCHARGE, SURCHARGE_UNCONFIRMED, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, noteForReason, queuedClick, seenAtClick,
+  quoteFromServer, quoteSource, shownSurcharge, submitDecision, summaryNote, surchargeFromCard, surchargeHint, surchargeLabel, surchargeReducer,
+  includesSurcharge,
   type CardSurcharge, type Quote, type SurchargeEvent, type SurchargeState,
 } from "../src/web/checkout/surchargeState";
 
@@ -10,6 +11,18 @@ const credit = (max_amount: number | null, max_percent: number | null = 2.49, ap
 const debit = { surcharge: { allowed: false, max_percent: null, max_amount: null, applied_cap: "non_credit_card" } };
 const none: Quote = { amount: 0, percent: null, note: "none" };
 const q62: Quote = { amount: 62, percent: 2.49, note: "none" };
+
+/** The decision before any quote has been fetched, without the state it carries. */
+const reconcile = (state: SurchargeState, tokenized: Parameters<typeof submitDecision>[1]) => {
+  const d = submitDecision(state, tokenized);
+  return d.action === "send" ? { action: d.action, surcharge: d.surcharge } : d;
+};
+/** The decision once the quote for the tokenized card has been fetched. */
+const settleRequote = (state: SurchargeState, bin: string, quote: Quote | null) => {
+  const d = submitDecision(state, { bin }, quote);
+  if (d.action === "requote") throw new Error("asked to fetch twice");
+  return d;
+};
 
 const run = (events: SurchargeEvent[], from: SurchargeState = initialSurcharge) => events.reduce(surchargeReducer, from);
 
@@ -79,14 +92,23 @@ test("a credit card adds the surcharge, a debit card takes it away, and a credit
   expect(shownSurcharge(s)).toEqual(q62);
 });
 
-test("while a new quote is awaited the old figure is neither shown nor payable", () => {
+test("while a new quote for the same card is awaited the old figure stays on screen and cannot be paid", () => {
   let s = run([{ type: "quoted", from: "block", card: "45463411", quote: q62 }, { type: "stale" }]);
-  expect(shownSurcharge(s)).toEqual(NO_SURCHARGE);
+  expect(shownSurcharge(s)).toEqual(q62);
   expect(canPay(s)).toBe(false);
+  // Naming the same card is the same thing.
+  expect(shownSurcharge(run([{ type: "stale", card: "45463411" }], s))).toEqual(q62);
   // The amount went from $25.00 to $50.00, and the new quote arrives.
   s = run([{ type: "quoted", from: "block", card: "45463411", quote: { amount: 124, percent: 2.49, note: "none" } }], s);
   expect(shownSurcharge(s).amount).toBe(124);
   expect(canPay(s)).toBe(true);
+});
+
+test("a quote awaited for another card clears the figure of the card before", () => {
+  const s = run([{ type: "quoted", from: "bin", card: "454634", quote: q62 }, { type: "stale", card: "555555" }]);
+  expect(shownSurcharge(s)).toEqual(NO_SURCHARGE);
+  expect(canPay(s)).toBe(false);
+  expect(s.card).toBe("555555");
 });
 
 test("a quote that never arrives ends as no surcharge, and the form can be paid", () => {
@@ -141,7 +163,18 @@ test("the server's figure is dropped when the card or what it was quoted on chan
   expect(otherCard.changes).toBe(0);
   const newAmount = run([{ type: "stale" }, { type: "quoted", from: "block", card: "45463411", quote: q62 }], s);
   expect(shownSurcharge(newAmount)).toEqual(q62);
-  expect(run([{ type: "reset" }], s)).toEqual(initialSurcharge);
+});
+
+test("the server's figure outlives a card that stops being reported, and goes when the amount or address changes", () => {
+  const s = run([{ type: "quoted", from: "bin", card: "454634", quote: none }, { type: "server", surcharge: 62, percent: 2.49, card: "454634" }]);
+  // Collect.js reported nothing for a moment: the figure the customer was just asked to confirm stays.
+  const after = run([{ type: "reset" }], s);
+  expect(shownSurcharge(after)).toEqual(q62);
+  expect(after.changes).toBe(1);
+  expect(after.serverCard).toBe("454634");
+  expect(shownSurcharge(run([{ type: "stale" }, { type: "reset" }], s))).toEqual(NO_SURCHARGE);
+  // Without a server figure a reset still clears everything.
+  expect(run([{ type: "quoted", from: "bin", card: "454634", quote: q62 }, { type: "reset" }])).toEqual(initialSurcharge);
 });
 
 test("two answers in a row that the surcharge changed is where the page stops asking", () => {
@@ -168,6 +201,53 @@ test("the row names the quoted rate to two places", () => {
   expect(surchargeLabel(null)).toBe("Credit card surcharge");
 });
 
+test("a rate is cut to two places, never rounded up past what was quoted", () => {
+  expect(surchargeLabel(2.495)).toBe("Credit card surcharge (2.49%)");
+  expect(surchargeLabel(2.999)).toBe("Credit card surcharge (2.99%)");
+  expect(surchargeLabel(2.4999999)).toBe("Credit card surcharge (2.49%)");
+  // Binary floats: 1.15 and 2.3 are stored a hair under, and still read as themselves.
+  expect(surchargeLabel(1.15)).toBe("Credit card surcharge (1.15%)");
+  expect(surchargeLabel(2.3)).toBe("Credit card surcharge (2.30%)");
+  expect(surchargeLabel(0.07)).toBe("Credit card surcharge (0.07%)");
+  expect(includesSurcharge({ amount: 62, percent: 2.495, note: "none" })).toBe("Includes a 2.49% credit card surcharge of $0.62.");
+  expect(confirmDetail({ surcharge: 62, percent: 2.495, total: 2562 })).toContain("(2.49%)");
+});
+
+test("a server's reason for no surcharge becomes what the customer is told", () => {
+  expect(noteForReason("non_credit_card")).toBe("not_credit");
+  expect(noteForReason("state_prohibition")).toBe("address");
+  expect(noteForReason("unsupported_jurisdiction")).toBe("address");
+  // Any other refusal is still a refusal for this card.
+  for (const reason of ["card_brand_prohibition", "merchant_prohibition", "no_policy_matches", "something_new"]) expect(noteForReason(reason)).toBe("refused");
+  // Not an answer about the card at all, or a rule that permits a surcharge: nothing is claimed.
+  for (const reason of ["unavailable", "merchant_cap", "legal_cap", "card_brand_cap", "cost_of_acceptance", "", null, undefined, 7]) expect(noteForReason(reason)).toBe("none");
+  expect(quoteFromServer(0, null, "address")).toEqual({ amount: 0, percent: null, note: "address" });
+  expect(quoteFromServer(62, 2.49, "address")).toEqual(q62);
+});
+
+test("the summary says one thing about surcharging at a time", () => {
+  const hint = "A surcharge of up to 3.00% applies to credit cards. Debit cards are not surcharged.";
+  expect(summaryNote("3.00", none)).toBe(hint);
+  expect(summaryNote("3.00", { amount: 0, percent: null, note: "not_credit" })).toBe("No surcharge on this card");
+  expect(summaryNote("3.00", { amount: 0, percent: null, note: "refused" })).toBe("No surcharge on this card");
+  expect(summaryNote("3.00", { amount: 0, percent: null, note: "address" })).toBe("No surcharge applies at this address.");
+  // With a surcharge on screen its row says it. The words behind it are the disclosure, kept for its size.
+  expect(summaryNote("3.00", q62)).toBe(hint);
+});
+
+test("no sentence the customer reads says fee", () => {
+  expect(CHECKING).toBe("Checking for a card surcharge");
+  expect(SURCHARGE_UNCONFIRMED).toBe("We couldn't confirm the credit card surcharge. Check the total and try again.");
+  const said = [CHECKING, SURCHARGE_UNCONFIRMED, surchargeHint("3.00"), includesSurcharge(q62), surchargeLabel(2.49),
+    confirmDetail({ surcharge: 62, percent: 2.49, total: 2562 }), confirmDetail({ surcharge: 0, percent: null, total: 2500 }),
+    announcement(none, q62, 2500), announcement(q62, none, 2500), announcement(none, { amount: 0, percent: null, note: "address" }, 2500),
+    ...(["none", "not_credit", "address", "refused"] as const).map((note) => summaryNote("3.00", { amount: 0, percent: null, note }))];
+  for (const text of said) {
+    expect(text).not.toMatch(/\bfee\b/i);
+    expect(text).not.toContain("\u2014");
+  }
+});
+
 test("a change is announced in one sentence, and no change is not announced", () => {
   expect(announcement(none, q62, 2500)).toBe("Credit card surcharge of $0.62 added. New total $25.62.");
   expect(announcement(q62, none, 2500)).toBe("Credit card surcharge removed. Total $25.00.");
@@ -176,6 +256,9 @@ test("a change is announced in one sentence, and no change is not announced", ()
   expect(announcement(q62, { amount: 0, percent: null, note: "not_credit" }, 2500)).toBe("Credit card surcharge removed. Total $25.00.");
   expect(announcement(q62, q62, 2500)).toBeNull();
   expect(announcement(none, none, 2500)).toBeNull();
+  expect(announcement(none, { amount: 0, percent: null, note: "address" }, 2500)).toBe("No surcharge applies at this address. Total $25.00.");
+  expect(announcement(none, { amount: 0, percent: null, note: "refused" }, 2500)).toBe("No surcharge on this card. Total $25.00.");
+  expect(announcement({ amount: 0, percent: null, note: "address" }, { amount: 0, percent: null, note: "address" }, 2500)).toBeNull();
 });
 
 test("the confirm notice says what changed in plain words", () => {
@@ -185,17 +268,15 @@ test("the confirm notice says what changed in plain words", () => {
     .toBe("A credit card surcharge of $0.62 applies to this card. Your new total is $25.62.");
   expect(confirmDetail({ surcharge: 0, percent: null, total: 2500 }))
     .toBe("No surcharge applies to this card. Your total is $25.00.");
+  // The page could not get a quote for the card: it says the total and claims nothing about the card.
+  expect(confirmDetail({ surcharge: 0, percent: null, total: 2500, unknown: true })).toBe("Your total is $25.00.");
+  expect(confirmDetail({ surcharge: 62, percent: 2.49, total: 2562, unknown: true })).toContain("$0.62 (2.49%)");
 });
 
-test("with no surcharge on screen the summary says what a card could carry, and the card's own note says only what concerns the card", () => {
+test("the disclosure and the sentence for a surcharge under the total bar", () => {
   expect(surchargeHint("3.00")).toBe("A surcharge of up to 3.00% applies to credit cards. Debit cards are not surcharged.");
-  expect(cardNote(none, false)).toEqual({ state: "idle", text: "" });
-  expect(cardNote({ amount: 0, percent: null, note: "not_credit" }, false)).toEqual({ state: "none", text: "No surcharge on this card" });
-  // A surcharge is shown in the summary and nowhere else.
-  expect(cardNote(q62, false)).toEqual({ state: "idle", text: "" });
   expect(includesSurcharge(q62)).toBe("Includes a 2.49% credit card surcharge of $0.62.");
   expect(includesSurcharge({ amount: 62, percent: null, note: "none" })).toBe("Includes a credit card surcharge of $0.62.");
-  expect(cardNote(q62, true)).toEqual({ state: "checking", text: "Checking card fee" });
 });
 
 // ---- where the figure for a typed card comes from ----
@@ -261,25 +342,75 @@ test("a block at tokenization is still the first choice, and a block that was th
   if (gone.action === "confirm") expect(shownSurcharge(gone.state)).toEqual(NO_SURCHARGE);
 });
 
-test("the server's figure from a changed surcharge is sent whatever card tokenization names", () => {
-  const s = run([{ type: "server", surcharge: 50, percent: 2 }], serverQuoted("454634"));
-  expect(reconcile(s, { bin: "453978" })).toEqual({ action: "send", surcharge: 50 });
+test("the server's figure is sent for the card it was given for, and another card is quoted afresh", () => {
+  const s = run([{ type: "server", surcharge: 50, percent: 2, card: "454634" }], serverQuoted("454634"));
+  expect(reconcile(s, { bin: "454634" })).toEqual({ action: "send", surcharge: 50 });
+  expect(reconcile(s, { bin: "45463411" })).toEqual({ action: "send", surcharge: 50 });
+  // Tokenization named no card, or the server figure came for a card the page could not name: it stands.
+  expect(reconcile(s, {})).toEqual({ action: "send", surcharge: 50 });
+  expect(reconcile(run([{ type: "server", surcharge: 50, percent: 2 }]), { bin: "453978" })).toEqual({ action: "send", surcharge: 50 });
+  // Another card was tokenized after the change: its own quote, then a confirm, not the two-changes stop.
+  expect(reconcile(s, { bin: "453978" })).toEqual({ action: "requote", bin: "453978" });
+  const twice = run([{ type: "server", surcharge: 50, percent: 2, card: "454634" }], s);
+  const next = submitDecision(twice, { bin: "453978" }, { amount: 0, percent: null, note: "not_credit" });
+  expect(next.action).toBe("confirm");
+  if (next.action !== "confirm") throw new Error("unreachable");
+  expect(next.state).toMatchObject({ card: "453978", server: null, serverCard: "", changes: 0 });
+  expect(gaveUp(next.state)).toBe(false);
+});
+
+test("a quote that could not be fetched at payment is never guessed", () => {
+  // A surcharge is on screen for another card: nothing is sent, and nothing on screen changes.
+  expect(submitDecision(serverQuoted("454634"), { bin: "555555" }, null)).toEqual({ action: "block" });
+  // Nothing on screen: the payment goes with none, and the server has the last word.
+  expect(submitDecision(initialSurcharge, { bin: "454634" }, null)).toMatchObject({ action: "send", surcharge: 0 });
+  expect(submitDecision(serverQuoted("453978", { amount: 0, percent: null, note: "not_credit" }), { bin: "454634" }, null)).toMatchObject({ action: "send", surcharge: 0 });
+});
+
+test("a fetched quote is ignored when the tokenized card is the card on screen", () => {
+  expect(submitDecision(serverQuoted("454634"), { bin: "454634" }, { amount: 99, percent: 3, note: "none" })).toMatchObject({ action: "send", surcharge: 62 });
+});
+
+test("a figure that changed while the card was tokenized is shown before it is sent", () => {
+  const quoted = serverQuoted("454634");
+  const send = submitDecision(quoted, { bin: "454634" });
+  // The customer clicked on $25.62 and that is what goes.
+  expect(seenAtClick(send, 62)).toEqual(send);
+  // The customer clicked on $25.00: the quote landed during tokenization. It is on screen now, and waits for a second click.
+  expect(seenAtClick(send, 0)).toEqual({ action: "confirm", state: quoted });
+  const none = submitDecision(serverQuoted("453978", { amount: 0, percent: null, note: "not_credit" }), { bin: "453978" });
+  expect(seenAtClick(none, 62)).toMatchObject({ action: "confirm" });
+  expect(seenAtClick({ action: "block" }, 62)).toEqual({ action: "block" });
+  const confirm = { action: "confirm", state: quoted } as const;
+  expect(seenAtClick(confirm, 62)).toBe(confirm);
+});
+
+test("a click made while the surcharge was being checked pays only the total that was on screen", () => {
+  expect(queuedClick(62, q62)).toBe("submit");
+  expect(queuedClick(0, none)).toBe("submit");
+  expect(queuedClick(0, { amount: 0, percent: null, note: "not_credit" })).toBe("submit");
+  // The figure that landed is not the one the customer clicked on: it is shown first.
+  expect(queuedClick(0, q62)).toBe("confirm");
+  expect(queuedClick(62, none)).toBe("confirm");
 });
 
 test("the fetched quote for the tokenized card is sent when it is the figure on screen, and shown first when it is not", () => {
   const shownDebit = serverQuoted("453978", { amount: 0, percent: null, note: "not_credit" });
   const changed = settleRequote(shownDebit, "454634", q62);
   expect(changed.action).toBe("confirm");
+  if (changed.action !== "confirm") throw new Error("unreachable");
   expect(shownSurcharge(changed.state)).toEqual(q62);
   expect(changed.state.card).toBe("454634");
   // Confirmed: the next tokenization names the same card, and the figure goes.
   expect(reconcile(changed.state, { bin: "454634" })).toEqual({ action: "send", surcharge: 62 });
 
-  const same = settleRequote(serverQuoted("454634"), "45463499", q62);
+  const same = settleRequote(serverQuoted("454634"), "555555", q62);
   expect(same).toMatchObject({ action: "send", surcharge: 62 });
-  expect(same.state.card).toBe("45463499");
+  if (same.action !== "send") throw new Error("unreachable");
+  expect(same.state.card).toBe("555555");
 
   const dropped = settleRequote(serverQuoted("454634"), "453978", { amount: 0, percent: null, note: "not_credit" });
   expect(dropped.action).toBe("confirm");
+  if (dropped.action !== "confirm") throw new Error("unreachable");
   expect(shownSurcharge(dropped.state).amount).toBe(0);
 });

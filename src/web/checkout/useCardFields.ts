@@ -19,6 +19,10 @@ const TOO_SLOW = "We couldn't confirm your card details. Check your connection a
 const REQUOTE_DEBOUNCE = 300;
 /** How long a new quote may take. After this the card is treated as carrying no surcharge. */
 const REQUOTE_TIMEOUT = 4_000;
+/** How long a complete card number may go without Collect.js naming its card before it is asked again. */
+const LOOKUP_NUDGE_AFTER = 1_500;
+/** How many times it is asked. */
+const LOOKUP_NUDGES = 2;
 
 type FieldName = "ccnumber" | "ccexp" | "cvv";
 /** What Collect.js is told so it can quote a surcharge: the amount before any surcharge as "25.00", and where the customer is. */
@@ -93,6 +97,53 @@ export function useCardFields(opts: {
   /** Running while a new quote is awaited. */
   const requote = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endRequote = () => { if (requote.current) clearTimeout(requote.current); requote.current = null; };
+  /** Running while a complete number waits for Collect.js to name its card, and how often it has been asked again. */
+  const nudge = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nudges = useRef(0);
+  // True while a complete number has no card named for it yet and one is still expected.
+  const [naming, setNaming] = useState(false);
+  const endNudge = () => { if (nudge.current) clearTimeout(nudge.current); nudge.current = null; setNaming(false); };
+  /**
+    Collect.js saves the number and looks it up as two requests, and a lookup that overtakes its save comes back
+    with nothing. Some lookups are answered late and name the card, but now and then every one comes back empty,
+    and then nothing more happens until another card field is left. `updateSurchargeInputs` looks the card up
+    again in place, but only when the inputs differ from the ones Collect.js holds, so the amount is sent written
+    another way ("25.000" for "25.00": the same amount) and, the second time, the usual way again. At most
+    LOOKUP_NUDGES times; one more wait and the card is given up on until the number changes. Only where a
+    surcharge can apply: elsewhere the lookup is just the brand mark.
+  */
+  const awaitLookup = () => {
+    if (nudge.current || cardSeen.current || nudges.current > LOOKUP_NUDGES || !wanted.current?.price) return;
+    setNaming(true);
+    nudge.current = setTimeout(() => {
+      nudge.current = null;
+      const inputs = wanted.current;
+      if (cardSeen.current) return;
+      if (!inputs?.price || nudges.current >= LOOKUP_NUDGES) {
+        nudges.current = LOOKUP_NUDGES + 1;
+        setNaming(false);
+        return;
+      }
+      nudges.current += 1;
+      try {
+        const amount = nudges.current % 2 ? `${inputs.price}0` : inputs.price;
+        window.CollectJS.updateSurchargeInputs({ amount, currency: "USD", state: inputs.state, zip: inputs.zip });
+      } catch {
+        setNaming(false);
+        return;
+      }
+      awaitLookup();
+    }, LOOKUP_NUDGE_AFTER);
+  };
+  /** The number field is empty: there is no card, so no brand and nothing to quote. */
+  const forgetCard = () => {
+    cardSeen.current = false;
+    nudges.current = 0;
+    endNudge();
+    endRequote();
+    setLookup(null);
+    setQuoting(false);
+  };
 
   useEffect(() => {
     if (!opts.enabled || configured.current) return;
@@ -140,6 +191,11 @@ export function useCardFields(opts: {
             if (!live()) return;
             setValid((v) => ({ ...v, [field]: ok }));
             setMessages((m) => ({ ...m, [field]: ok ? "" : message }));
+            if (field === "ccnumber") {
+              // A complete number should be followed by a lookup that names the card.
+              if (ok) awaitLookup();
+              else if (/empty/i.test(message)) forgetCard();
+            }
             // Collect.js validates every field when tokenization starts and sends no token if one fails.
             // Its only other signal is the timeout, so answer now instead of leaving the customer waiting.
             if (!ok) settle(pending, (p) => p.reject(new Error(CHECK_CARD)));
@@ -152,14 +208,18 @@ export function useCardFields(opts: {
             if (!p || Date.now() - p.startedAt < TOKEN_TIMEOUT - 1_000) return;
             settle(pending, (waiting) => waiting.reject(new Error(CHECK_CARD)));
           },
-          // Fires once the number is complete, again when the field is left, and after updateSurchargeInputs().
-          // It carries the card's brand, and on an account enrolled for surcharging its surcharge. A lookup that
-          // ran before Collect.js had the number comes back with every field null: that is no card.
+          // Fires once the number is complete, again when the field is left, after tokenization and after
+          // updateSurchargeInputs(). It carries the card's brand, and on an account enrolled for surcharging its
+          // surcharge. A lookup that overtook the save of the number comes back with every field null, and answers
+          // can arrive out of order, so a null one says nothing new: the card in hand stays until the field is empty.
           lookUpCallback: (found: any) => {
             if (!live()) return;
             const known = typeof found === "object" && found !== null && (text(found.bin) ?? text(found.type)) !== undefined;
-            cardSeen.current = known;
-            setLookup(known ? { surcharge: found.surcharge, type: text(found.type), bin: text(found.bin), category: text(found.category) } : null);
+            if (!known) return;
+            cardSeen.current = true;
+            nudges.current = 0;
+            endNudge();
+            setLookup({ surcharge: found.surcharge, type: text(found.type), bin: text(found.bin), category: text(found.category) });
             endRequote();
             // A change still waiting out its debounce keeps the quote marked as out of date.
             if (!wanted.current || sent.current === inputsKey(wanted.current)) setQuoting(false);
@@ -221,18 +281,16 @@ export function useCardFields(opts: {
     }, REQUOTE_DEBOUNCE);
     return () => clearTimeout(timer);
   }, [wantedKey, status]);
-  useEffect(() => endRequote, []);
+  useEffect(() => () => { endRequote(); endNudge(); }, []);
 
   // Collect.js looks a number up when it is complete and says nothing when it is cleared. It does relay the
-  // field's blur with whether it is empty, and an empty field has no card: no brand, and nothing to quote.
+  // field's blur with whether it is empty (and then reports "Field is empty" to validationCallback). Those two
+  // are the only signals that the card is gone: no brand, and nothing to quote.
   useEffect(() => {
     const onBlur = (e: Event) => {
       const empty = (e as CustomEvent<{ empty?: boolean } | null>).detail?.empty === true;
       if (!empty || (e.target as Element | null)?.id !== "CollectJSInlineccnumber") return;
-      cardSeen.current = false;
-      endRequote();
-      setLookup(null);
-      setQuoting(false);
+      forgetCard();
     };
     document.addEventListener("blur", onBlur, true);
     return () => document.removeEventListener("blur", onBlur, true);
@@ -260,5 +318,5 @@ export function useCardFields(opts: {
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  return { status, valid, messages, tokenize, retry, lookup, quoting };
+  return { status, valid, messages, tokenize, retry, lookup, quoting, naming };
 }

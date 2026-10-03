@@ -19,7 +19,11 @@ type Result = { status: number; body: PayResponse };
 export type ServerSurcharge = { amount: number; percent: number | null; reason: string; requestId: string | null };
 const NO_SURCHARGE: ServerSurcharge = { amount: 0, percent: null, reason: "unavailable", requestId: null };
 
-/** How long a quote may take before the sale goes ahead without a surcharge. Longer than the client's own limit. */
+/**
+  How long a quote may take before the sale goes ahead without a surcharge. The gateway client's own request limit
+  is shorter, so this is the backstop. The checkout page stops waiting for its quote sooner still (4 seconds, in
+  the page's api.ts) and lets the customer pay; this check then runs again at payment.
+*/
 export const SURCHARGE_LIMIT_MS = 9_000;
 
 /**

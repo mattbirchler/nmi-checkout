@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react";
 import type { PublicCheckout } from "../../shared/public";
 import { computeTotals, formatMoney, parseAmountInput, toGatewayAmount, type Totals } from "../../shared/amount";
 import { themeVars } from "./theme";
 import { useGoogleFont } from "./useGoogleFont";
 import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formState";
-import { fetchSurchargeQuote, submitPayment } from "./api";
+import { submitPayment } from "./api";
 import { payOutcome, TOTAL_CHANGED, type PayOutcome } from "./payOutcome";
-import {
-  NO_SURCHARGE, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, quoteSource, reconcile, settleRequote, shownSurcharge, surchargeReducer,
-  type SurchargeEvent,
-} from "./surchargeState";
+import { SURCHARGE_UNCONFIRMED, confirmDetail, gaveUp, queuedClick, seenAtClick, shownSurcharge } from "./surchargeState";
+import { useSurcharge } from "./useSurcharge";
 import { attemptStore, sessionAttemptStorage } from "./attemptStore";
 import { useCardFields } from "./useCardFields";
 import { useCountedAmount } from "./countUp";
@@ -31,12 +29,7 @@ const PER = { week: "per week", month: "per month", year: "per year" } as const;
 /** What the notice above the pay button says. A `notice` asks for a second look and is not an error. */
 type Banner = { text: string; detail?: string; notice?: true };
 
-const FEE_UNCONFIRMED = "We couldn't confirm the card fee. Please try again.";
 const CHECKOUT_CHANGED = "This checkout has changed. Reload the page to see the current total.";
-/** How long the saved card's quote waits for typing in the address or the amount to settle. */
-const QUOTE_DEBOUNCE = 300;
-/** How long the surcharge must hold still before a screen reader is told about it. */
-const ANNOUNCE_AFTER = 500;
 
 type Props = {
   checkout: PublicCheckout;
@@ -95,7 +88,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   const base = totals?.total ?? null;
   const surchargeable = checkout.surcharge !== null;
   const useSaved = values.useSavedCard && checkout.savedCard !== null;
-  const { address1, city, state, zip } = values.billing;
+  const { state, zip } = values.billing;
 
   const card = useCardFields({
     tokenizationKey: checkout.tokenizationKey ?? "",
@@ -104,65 +97,16 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     surcharge: surchargeable ? { price: base === null ? "" : toGatewayAmount(base), state, zip: zip.trim() } : undefined,
   });
 
-  const [feeState, setFeeState] = useState(initialSurcharge);
-  const dispatchFee = useCallback((event: SurchargeEvent) => setFeeState((s) => surchargeReducer(s, event)), []);
-  // Read after an await in onSubmit, where the render's own copy may be out of date.
-  const feeNow = useRef(feeState);
-  feeNow.current = feeState;
-  // Without an amount there is nothing for a surcharge to be a share of, so none is shown.
-  const fee = base === null ? NO_SURCHARGE : shownSurcharge(feeState);
-
-  // A typed card: Collect.js looks the number up once it is complete, and again when the amount or address changes.
-  // Its `surcharge` block is the figure when there is one. Without one the card's BIN says where the figure comes from.
-  const source = useMemo(() => quoteSource(card.lookup), [card.lookup]);
-  useEffect(() => {
-    if (!surchargeable || preview || useSaved || source.from === "server") return;
-    if (source.from === "nothing") dispatchFee({ type: "reset" });
-    else if (source.from === "block" && card.quoting) dispatchFee({ type: "stale" });
-    else dispatchFee({ type: "quoted", from: source.from === "block" ? "block" : "bin", card: source.card, quote: source.quote });
-  }, [surchargeable, preview, useSaved, source, card.quoting, dispatchFee]);
-
-  // The server's quote: for the saved card (from the card on file), and for a typed card that Collect.js gave no
-  // surcharge block for (from its BIN). Asked again when the card, the amount or the address changes.
-  const asking = !surchargeable || preview ? null : useSaved ? "saved" : source.from === "server" ? source.bin : null;
-  const quoteFor = asking === null ? null : JSON.stringify([asking, base, address1.trim(), city.trim(), state, zip.trim()]);
-  useEffect(() => {
-    if (quoteFor === null) return;
-    const [who, amount, street, town, region, postal] = JSON.parse(quoteFor) as [string, number | null, string, string, string, string];
-    // The server quotes on a full address. Until there is one, and an amount, there is nothing to ask.
-    if (amount === null || !street || !town || !region || !postal) { dispatchFee({ type: "reset" }); return; }
-    dispatchFee({ type: "stale" });
-    let current = true;
-    const abort = new AbortController();
-    const timer = setTimeout(() => {
-      fetchSurchargeQuote(
-        checkout.id,
-        {
-          ...(who === "saved" ? { card: "saved" } : { card: "new", bin: who }),
-          billing: { address1: street, city: town, state: region, zip: postal }, ...(charge.type === "custom" ? { customAmount: amount } : {}),
-        },
-        abort.signal,
-      ).then((quote) => { if (current) dispatchFee({ type: "quoted", from: "bin", card: who, quote }); });
-    }, QUOTE_DEBOUNCE);
-    return () => { current = false; clearTimeout(timer); abort.abort(); };
-  }, [quoteFor, checkout.id, charge.type, dispatchFee]);
-
-  // One sentence for a screen reader once the surcharge has settled, not one per keystroke.
-  const [spoken, setSpoken] = useState("");
-  const lastSpoken = useRef(fee);
-  useEffect(() => {
-    if (feeState.pending || base === null) return;
-    const timer = setTimeout(() => {
-      const sentence = announcement(lastSpoken.current, fee, base);
-      lastSpoken.current = fee;
-      if (sentence) setSpoken(sentence);
-    }, ANNOUNCE_AFTER);
-    return () => clearTimeout(timer);
-    // `fee` is a new object on every render: its parts are what matter.
-  }, [feeState.pending, fee.amount, fee.note, base]);
+  const surcharge = useSurcharge({ checkout, preview, base, billing: values.billing, useSaved, lookup: card.lookup, quoting: card.quoting, naming: card.naming });
+  const fee = surcharge.shown;
+  const formRef = useRef<HTMLFormElement>(null);
+  // A click on the pay button while the surcharge was being checked: the surcharge that was on screen then, in cents.
+  const queued = useRef<number | null>(null);
 
   const change = useCallback((patch: Partial<FormValues>) => {
     setValues((v) => ({ ...v, ...patch }));
+    // The customer went back to the form, so a click that was waiting on the surcharge no longer stands.
+    queued.current = null;
     // A server error stands until the customer edits that field (or, for an address, that address).
     const changed = Object.keys(patch).map((k) => (k === "amountText" ? "customAmount" : k));
     setServerErrors((prev) => {
@@ -199,10 +143,30 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     if (banner) bannerRef.current?.focus();
   }, [banner]);
 
+  // The surcharge has landed. A click that was waiting on it pays, when the total is the one that was clicked on.
+  useEffect(() => {
+    const shownAtClick = queued.current;
+    if (surcharge.pending || shownAtClick === null) return;
+    queued.current = null;
+    if (phase !== "ready" || base === null) return;
+    if (queuedClick(shownAtClick, fee) === "submit") formRef.current?.requestSubmit();
+    else setBanner({ text: TOTAL_CHANGED, detail: confirmDetail({ surcharge: fee.amount, percent: fee.percent, total: base + fee.amount, unknown: fee.note === "none" }), notice: true });
+    // Runs when the check ends. What it reads is current in that render.
+  }, [surcharge.pending]);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    // Guards double clicks, and a total that is not final while a surcharge is being looked up.
-    if (preview || submitting.current || phase !== "ready" || !canPay(feeState)) return;
+    // Guards double clicks.
+    if (preview || submitting.current || phase !== "ready") return;
+    if (surcharge.pending) {
+      // The total is not final. The click is kept and the form goes when the surcharge lands, unless a field needs fixing first.
+      setBanner(null);
+      if (Object.keys(fieldErrors(values, checkout)).length) {
+        touchAll();
+        focusInvalid.current = true;
+      } else queued.current = fee.amount;
+      return;
+    }
     submitting.current = true;
     const unlock = () => { submitting.current = false; setPhase("ready"); };
 
@@ -216,38 +180,39 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
 
     setPhase("processing");
     let body: object;
+    // The card the payment is for, as the server's answer about its surcharge will be remembered: its BIN, or the saved card.
+    let paidWith: string | undefined = useSaved ? "saved" : undefined;
     try {
       const tokenized = useSaved ? null : await card.tokenize();
-      // The customer pays the surcharge on screen and no other. For a typed card the figure that came back with
-      // the token is the freshest: if the screen shows a different one, it is shown first and nothing is sent.
-      let surcharge = shownSurcharge(feeNow.current).amount;
-      if (tokenized && (surchargeable || feeNow.current.server)) {
-        let fresh: ReturnType<typeof reconcile> | ReturnType<typeof settleRequote> =
-          reconcile(feeNow.current, { surcharge: tokenized.surcharge, bin: tokenized.card.bin });
-        if (fresh.action === "requote") {
-          // The card that was tokenized is not the card the figure on screen is for. Its own figure is fetched
-          // now; the form passed validation, so the address and the amount are complete.
-          const quote = await fetchSurchargeQuote(checkout.id, {
-            card: "new", bin: fresh.bin,
-            billing: { address1: address1.trim(), city: city.trim(), state, zip: zip.trim() },
-            ...(charge.type === "custom" && base !== null ? { customAmount: base } : {}),
-          });
-          const settled = settleRequote(feeNow.current, fresh.bin, quote);
-          if (settled.action === "send") setFeeState(settled.state);
-          fresh = settled;
-        }
-        if (fresh.action === "confirm") {
-          setFeeState(fresh.state);
-          const { amount, percent } = shownSurcharge(fresh.state);
-          setBanner({ text: TOTAL_CHANGED, detail: confirmDetail({ surcharge: amount, percent, total: (base ?? 0) + amount }), notice: true });
+      // The customer pays the surcharge on screen and no other. For a typed card the figure for the card that
+      // was tokenized is the one that counts: if the screen shows a different one, it is shown first and nothing is sent.
+      let amount = fee.amount;
+      if (surcharge.pendingNow()) {
+        // A new figure started being fetched while the card was tokenized. The click waits for it like any other.
+        queued.current = fee.amount;
+        unlock();
+        return;
+      }
+      if (tokenized && (surcharge.surchargeable || surcharge.serverNamed)) {
+        paidWith = tokenized.card.bin || undefined;
+        const decision = seenAtClick(await surcharge.atPayment({ surcharge: tokenized.surcharge, bin: tokenized.card.bin }), fee.amount);
+        if (decision.action === "block") {
+          setBanner({ text: SURCHARGE_UNCONFIRMED });
           unlock();
           return;
         }
-        surcharge = fresh.surcharge;
+        if (decision.action === "confirm") {
+          const next = shownSurcharge(decision.state);
+          setBanner({ text: TOTAL_CHANGED, detail: confirmDetail({ surcharge: next.amount, percent: next.percent, total: (base ?? 0) + next.amount, unknown: next.note === "none" }), notice: true });
+          unlock();
+          return;
+        }
+        amount = decision.surcharge;
       } else if (tokenized) {
-        surcharge = 0;
+        paidWith = tokenized.card.bin || undefined;
+        amount = 0;
       }
-      body = toPayBody(values, checkout, { attemptId: attempts.get(), paymentToken: tokenized?.token, card: tokenized?.card, surcharge });
+      body = toPayBody(values, checkout, { attemptId: attempts.get(), paymentToken: tokenized?.token, card: tokenized?.card, surcharge: amount });
     } catch (err) {
       // Nothing has been sent to the server yet, so the same attempt can go again.
       setBanner({ text: err instanceof Error ? err.message : "Something went wrong. Please try again." });
@@ -256,7 +221,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     }
 
     const outcome: PayOutcome = payOutcome(await submitPayment(checkout.id, body));
-    if (outcome.kind !== "confirm") dispatchFee({ type: "answered" });
+    if (outcome.kind !== "confirm") surcharge.dispatch({ type: "answered" });
     switch (outcome.kind) {
       case "confirm": {
         // Nothing was charged. The attempt id is kept: the same attempt goes again once the customer has seen the new total.
@@ -266,10 +231,9 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
           setPhase("blocked");
           return;
         }
-        const next = surchargeReducer(feeNow.current, { type: "server", surcharge: outcome.surcharge, percent: outcome.percent });
-        setFeeState(next);
+        const next = surcharge.serverChanged(outcome, paidWith);
         // The server's figure is on screen either way. After two changes in a row the page stops explaining them.
-        setBanner(gaveUp(next) ? { text: FEE_UNCONFIRMED } : { text: outcome.banner, detail: confirmDetail(outcome), notice: true });
+        setBanner(gaveUp(next) ? { text: SURCHARGE_UNCONFIRMED } : { text: outcome.banner, detail: confirmDetail(outcome), notice: true });
         break;
       }
       case "paid": {
@@ -345,6 +309,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
               shownTotal={shownTotal}
               // A surcharge the server named is shown even where the page did not expect one.
               surcharge={surchargeable || fee.amount > 0 ? fee : undefined}
+              checking={surcharge.pending}
               customAmountSlot={charge.type === "custom" && checkout.tokenizationKey !== null
                 ? <AmountInput charge={charge} formId={formId} disabled={locked} {...form} />
                 : undefined}
@@ -357,7 +322,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
             {checkout.tokenizationKey === null ? (
               <p className="checkout-closed">This checkout isn't able to take payments right now.</p>
             ) : (
-              <form id={formId} onSubmit={onSubmit} noValidate>
+              <form id={formId} ref={formRef} onSubmit={onSubmit} noValidate>
                 {/* One switch locks every control while a payment is in flight or its outcome is unknown. */}
                 <fieldset className="checkout-fields" disabled={locked}>
                   {hasContactFields(fields) && (
@@ -394,11 +359,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                   )}
 
                   <Section slot="payment" title="Payment">
-                    <PaymentSection
-                      checkout={checkout} card={card} preview={preview} locked={locked}
-                      surcharge={surchargeable ? { shown: fee, checking: feeState.pending } : undefined}
-                      {...form}
-                    />
+                    <PaymentSection checkout={checkout} card={card} preview={preview} locked={locked} {...form} />
                   </Section>
 
                   {content.blocks.length > 0 && (
@@ -430,10 +391,10 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                       state={phase === "blocked" ? "ready" : phase}
                       label={payLabel}
                       disabled={phase === "blocked"}
-                      checking={!canPay(feeState)}
+                      checking={surcharge.pending}
                     />
                     {/* Says the surcharge and the new total once, after they settle. */}
-                    <p className="visually-hidden" aria-live="polite">{spoken}</p>
+                    <p className="visually-hidden" aria-live="polite">{surcharge.spoken}</p>
                   </div>
                 </fieldset>
               </form>

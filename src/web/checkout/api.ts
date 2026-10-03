@@ -1,6 +1,6 @@
 import type { PublicCheckout, Receipt } from "../../shared/public";
 import { UNKNOWN_MESSAGE } from "./payOutcome";
-import { NO_SURCHARGE, quoteFromServer, type Quote } from "./surchargeState";
+import { noteForReason, quoteFromServer, type Quote } from "./surchargeState";
 
 export async function fetchPublicCheckout(id: string): Promise<PublicCheckout | null> {
   const res = await fetch(`/api/checkouts/${encodeURIComponent(id)}/public`);
@@ -27,11 +27,15 @@ export async function submitPayment(id: string, body: unknown): Promise<unknown>
   }
 }
 
+/** How long the page waits for a quote. Shorter than the server's own limit, so the page gives up first. */
+export const QUOTE_LIMIT_MS = 4_000;
+
 /**
- * The surcharge a card would carry, by the same check the pay route runs. Any failure is no surcharge:
- * the server checks again at payment, and a surcharge check never holds up a sale.
+ * The surcharge a card would carry, by the same check the pay route runs. Null when it could not be had: the
+ * request failed, the answer was not a quote, or it did not come within `limitMs` (the request is then aborted).
+ * The server checks again at payment, so a quote that is not had never holds up a sale.
  */
-export async function fetchSurchargeQuote(
+export async function requestSurchargeQuote(
   id: string,
   body: {
     /** The saved card is quoted on the card on file. A typed card is quoted on its BIN, as Collect.js reports it. */
@@ -39,17 +43,25 @@ export async function fetchSurchargeQuote(
     billing: { address1: string; city: string; state: string; zip: string }; customAmount?: number;
   },
   signal?: AbortSignal,
-): Promise<Quote> {
+  limitMs: number = QUOTE_LIMIT_MS,
+): Promise<Quote | null> {
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  const timer = setTimeout(stop, limitMs);
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop);
   try {
     const res = await fetch(`/api/checkouts/${encodeURIComponent(id)}/surcharge-quote`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: abort.signal,
     });
-    if (!res.ok) return NO_SURCHARGE;
+    if (!res.ok) return null;
     const { surcharge, percent, reason } = await res.json();
-    if (typeof surcharge !== "number" || !Number.isSafeInteger(surcharge) || surcharge < 0) return NO_SURCHARGE;
-    return quoteFromServer(surcharge, typeof percent === "number" && Number.isFinite(percent) ? percent : null,
-      reason === "non_credit_card" ? "not_credit" : "none");
+    if (typeof surcharge !== "number" || !Number.isSafeInteger(surcharge) || surcharge < 0) return null;
+    return quoteFromServer(surcharge, typeof percent === "number" && Number.isFinite(percent) ? percent : null, noteForReason(reason));
   } catch {
-    return NO_SURCHARGE;
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
 }

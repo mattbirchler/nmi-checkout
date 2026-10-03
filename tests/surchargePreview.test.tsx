@@ -16,20 +16,23 @@ const live = { mode: "live", fields: { billingAddress: "required" }, surcharge: 
 test("the preview of a checkout that can surcharge shows the disclosure and no surcharge", () => {
   const html = renderToStaticMarkup(<CheckoutPage checkout={checkout(live, { displayPercent: "3.00" })} preview />);
   expect(html).toContain(DISCLOSURE);
-  // The note by the card fields has nothing to say before there is a card: the disclosure is the summary's.
-  expect(html).toContain('class="surcharge-notice"');
-  expect(html).toContain('data-state="idle"');
-  expect(/class="surcharge-notice"[^>]*>(.*?)<\/p>/.exec(html)?.[1]).not.toContain("surcharge of up to");
+  // Said once per summary it is drawn in, and never by the card fields: the summary is the one place for it.
+  expect(html).not.toContain("surcharge-notice");
+  // Three places draw it, one per form of the summary (the Details list, the full summary, under the total bar),
+  // and only one of them is on screen at a time. Each has an unseen copy that holds its height.
+  const sizers = /<span class="summary-(surcharge|bar-note)-sizer" aria-hidden="true">[^<]*<\/span>/g;
+  expect(html.match(sizers)?.length).toBe(3);
+  expect(html.replace(sizers, "").split(DISCLOSURE).length - 1).toBe(3);
   // The row's place is there and empty: no amount, and not marked as shown.
   expect(html).toContain('data-slot="surcharge"');
   expect(html).not.toContain('data-slot="surcharge" data-shown');
   expect(html).not.toMatch(/Credit card surcharge \(/);
   expect(html).toContain("Pay $25.00");
-  // The card number is described by the note. Collect.js draws nothing in a preview.
-  const noteId = /class="surcharge-notice" id="([^"]+)"/.exec(html)?.[1];
-  expect(noteId).toBeTruthy();
-  expect(html).toContain(`aria-describedby="${noteId}"`);
+  // Collect.js draws nothing in a preview.
   expect(html).not.toContain('id="card-number"');
+  // The term stays paired with the sentence for assistive technology while the row is empty.
+  expect(html).toMatch(/<dt><span class="summary-surcharge-label" aria-hidden="true">Credit card surcharge<\/span><span class="visually-hidden">Credit card surcharge<\/span><\/dt>/);
+  expect(html).not.toMatch(/\bfee\b/i);
 });
 
 test("a checkout that cannot surcharge says nothing about surcharges", () => {

@@ -4,8 +4,6 @@ import type { FormValues } from "./formState";
 import type { useCardFields } from "./useCardFields";
 import { Checkbox, Field, shownError } from "./Field";
 import { CardBrand, cardBrandName } from "./CardBrand";
-import { SurchargeNotice } from "./SurchargeNotice";
-import type { Quote } from "./surchargeState";
 
 type CardField = "ccnumber" | "ccexp" | "cvv";
 
@@ -16,8 +14,6 @@ type Props = {
   preview: boolean;
   /** A payment is in flight or finished: the card fields cannot be reached. */
   locked: boolean;
-  /** Set only where a surcharge can apply: what the card in hand carries. */
-  surcharge?: { shown: Quote; checking: boolean };
   values: FormValues;
   onChange: (patch: Partial<FormValues>) => void;
   errors: Record<string, string>;
@@ -33,11 +29,7 @@ const CARD_FIELDS: Record<CardField, { id: string; label: string; placeholder: s
 /** "1029" becomes "10/29". */
 const formatExp = (exp: string) => (/^\d{4}$/.test(exp) ? `${exp.slice(0, 2)}/${exp.slice(2)}` : exp);
 
-function CardFieldBox({ field, card, preview, noteId }: {
-  field: CardField; card: Props["card"]; preview: boolean;
-  /** A note that goes with this field, read after its label. */
-  noteId?: string;
-}) {
+function CardFieldBox({ field, card, preview }: { field: CardField; card: Props["card"]; preview: boolean }) {
   const { id, label, placeholder, empty, invalid } = CARD_FIELDS[field];
   const errorId = `${id}-error`;
   const loading = !preview && card.status === "loading";
@@ -73,7 +65,7 @@ function CardFieldBox({ field, card, preview, noteId }: {
       <div
         ref={box} className="card-field" data-invalid={error ? "" : undefined} data-loading={loading || undefined}
         data-focused={focused || undefined}
-        role="group" aria-labelledby={`${id}-label`} aria-describedby={[error && errorId, noteId].filter(Boolean).join(" ") || undefined}
+        role="group" aria-labelledby={`${id}-label`} aria-describedby={error ? errorId : undefined}
       >
         {/* Collect.js draws its iframe into this element. React never renders children here. */}
         {preview ? <span className="card-field-placeholder">{placeholder}</span> : <div id={id} className="card-field-frame" />}
@@ -87,9 +79,8 @@ function CardFieldBox({ field, card, preview, noteId }: {
   );
 }
 
-export function PaymentSection({ checkout, card, preview, locked, surcharge, values, onChange, errors, touched }: Props) {
+export function PaymentSection({ checkout, card, preview, locked, values, onChange, errors, touched }: Props) {
   const choiceName = useId();
-  const noteId = useId();
   const saved = checkout.savedCard;
   const enteringCard = !(saved && values.useSavedCard);
   const failed = !preview && card.status === "failed";
@@ -143,14 +134,12 @@ export function PaymentSection({ checkout, card, preview, locked, surcharge, val
 
       {/* Stays mounted once Collect.js has drawn into it: hidden, never removed. */}
       <div className="card-fields" hidden={!enteringCard || failed} inert={locked} data-locked={locked || undefined}>
-        <CardFieldBox field="ccnumber" card={card} preview={preview} noteId={surcharge ? noteId : undefined} />
+        <CardFieldBox field="ccnumber" card={card} preview={preview} />
         <div className="card-fields-row">
           <CardFieldBox field="ccexp" card={card} preview={preview} />
           <CardFieldBox field="cvv" card={card} preview={preview} />
         </div>
       </div>
-
-      {surcharge && <SurchargeNotice id={noteId} {...surcharge} />}
 
       {checkout.offerSave && enteringCard && (
         <Checkbox
