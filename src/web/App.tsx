@@ -4,7 +4,7 @@ import { fetchPublicCheckout } from "./checkout/api";
 import { CheckoutPage } from "./checkout/CheckoutPage";
 import { ReceiptPage } from "./checkout/ReceiptPage";
 import { Unavailable } from "./checkout/Unavailable";
-import { merchantApi, type CheckoutView } from "./merchant/api";
+import { BuilderPage } from "./merchant/BuilderPage";
 import { HomePage } from "./merchant/HomePage";
 import { MerchantShell } from "./merchant/MerchantShell";
 import { followLink, usePathname } from "./navigate";
@@ -69,30 +69,6 @@ const BackToCheckouts = () => (
   <a className="text-link" href="/" onClick={followLink}>Back to checkouts</a>
 );
 
-/** Stands in for the builder until it exists: enough to show which checkout was opened and a way back. */
-function BuilderPlaceholder({ id }: { id: string }) {
-  // undefined: loading. null: not found.
-  const [checkout, setCheckout] = useState<CheckoutView | null | undefined>(undefined);
-
-  useEffect(() => {
-    let current = true;
-    setCheckout(undefined);
-    merchantApi.getCheckout(id)
-      .catch(() => null)
-      .then((c) => { if (current) setCheckout(c); });
-    return () => { current = false; };
-  }, [id]);
-
-  if (checkout === undefined) return <MerchantShell title="Checkout"><p className="note" role="status">Loading</p></MerchantShell>;
-  if (checkout === null) return <MissingPage title="Checkout not found" text="This checkout does not exist, or it was deleted." />;
-  return (
-    <MerchantShell title={checkout.config.name}>
-      <p className="note">The builder for this checkout is coming next.</p>
-      <BackToCheckouts />
-    </MerchantShell>
-  );
-}
-
 function MissingPage({ title, text }: { title: string; text: string }) {
   return (
     <MerchantShell title={title}>
@@ -112,7 +88,8 @@ export function App() {
     case "home":
       return <HomePage />;
     case "builder":
-      return <BuilderPlaceholder id={route.id} />;
+      // Keyed, so opening another checkout starts a fresh editor instead of carrying this one's state over.
+      return <BuilderPage key={route.id} id={route.id} />;
     case "missing":
       return <MissingPage title="Page not found" text="There is nothing at this address." />;
   }

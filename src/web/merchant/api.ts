@@ -37,7 +37,11 @@ export const merchantApi = {
 
   /** A patch is merged into the saved configuration. Invalid input comes back as field errors, not a rejection. */
   async patchCheckout(id: string, config: unknown): Promise<PatchResult> {
-    const res = await fetch(path(id), json("PATCH", config));
+    const init = json("PATCH", config);
+    // The builder saves as the page is being left, and only a keepalive request outlives its page. The browser
+    // caps those at 64KB, so a config carrying a large inline logo goes without.
+    if ((init.body as string).length < 20_000) init.keepalive = true;
+    const res = await fetch(path(id), init);
     if (res.status === 422) return { ok: false, errors: (await res.json()).errors };
     return { ok: true, config: (await (await expectOk(res)).json()).config };
   },

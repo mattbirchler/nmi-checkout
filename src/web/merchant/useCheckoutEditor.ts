@@ -1,0 +1,128 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { parseConfig, type CheckoutConfig, type FieldError } from "../../shared/config";
+import { merchantApi, type Account } from "./api";
+import { createSaveQueue, type SaveResult, type SaveStatus } from "./saveQueue";
+
+const SAVE_DELAY_MS = 400;
+const RETRY_MS = 4_000;
+const SAVED: SaveStatus = { state: "saved", errors: [] };
+
+type Loaded = { url: string };
+
+/**
+ * The checkout being edited. What is on screen is the source of truth: every change is applied here first
+ * and then saved in the background, and a save's answer never replaces what the merchant has typed.
+ */
+export function useCheckoutEditor(id: string) {
+  // undefined: loading. null: there is no such checkout. "failed": it could not be loaded.
+  const [loaded, setLoaded] = useState<Loaded | null | "failed" | undefined>(undefined);
+  const [config, setConfig] = useState<CheckoutConfig | null>(null);
+  // The last config that passed validation: what is saved (or about to be) and what the preview shows.
+  const [validConfig, setValidConfig] = useState<CheckoutConfig | null>(null);
+  const [queueStatus, setQueueStatus] = useState<SaveStatus>(SAVED);
+  // Set while the draft fails validation here. It is not sent, so the queue's own status says nothing about it.
+  const [localErrors, setLocalErrors] = useState<FieldError[] | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
+
+  // Read by update(), so two updates in one tick build on each other without waiting for a render.
+  const draft = useRef<CheckoutConfig | null>(null);
+  const queue = useRef<ReturnType<typeof createSaveQueue> | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    merchantApi.getCheckout(id).then(
+      (view) => {
+        if (!current) return;
+        if (view) {
+          draft.current = view.config;
+          setConfig(view.config);
+          setValidConfig(view.config);
+        }
+        setLoaded(view ? { url: view.url } : null);
+      },
+      () => { if (current) setLoaded("failed"); },
+    );
+    // Without an answer the builder treats live as unavailable, which is the safe side.
+    merchantApi.getAccount().then((a) => { if (current) setAccount(a); }, () => {});
+    return () => { current = false; };
+  }, [id]);
+
+  useEffect(() => {
+    let mounted = true;
+    const save = async (next: CheckoutConfig): Promise<SaveResult> => {
+      try {
+        const result = await merchantApi.patchCheckout(id, next);
+        return result.ok ? { ok: true } : { ok: false, errors: result.errors };
+      } catch {
+        return { ok: false, network: true };
+      }
+    };
+    const q = createSaveQueue(save, {
+      delayMs: SAVE_DELAY_MS,
+      retryMs: RETRY_MS,
+      onStatus: (s) => { if (mounted) setQueueStatus(s); },
+    });
+    queue.current = q;
+
+    const flush = () => { void q.flush(); };
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("online", flush);
+
+    return () => {
+      mounted = false;
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", flush);
+      queue.current = null;
+      // Leaving the builder: whatever is waiting is sent now, and the queue is let go once it has gone out.
+      void q.flush().finally(() => q.dispose());
+    };
+  }, [id]);
+
+  const update = useCallback((mutator: (draft: CheckoutConfig) => void) => {
+    if (!draft.current) return;
+    const next = structuredClone(draft.current);
+    mutator(next);
+    draft.current = next;
+    setConfig(next);
+
+    const parsed = parseConfig(next);
+    if (parsed.ok) {
+      setLocalErrors(null);
+      setValidConfig(parsed.config);
+      queue.current?.push(parsed.config);
+    } else {
+      // A half-typed value. The last valid config stays saved and stays in the preview.
+      setLocalErrors(parsed.errors);
+    }
+  }, []);
+
+  const flush = useCallback(async () => { await queue.current?.flush(); }, []);
+
+  const status: SaveStatus = localErrors ? { state: "invalid", errors: localErrors } : queueStatus;
+
+  const errorFor = (path: string): string | undefined =>
+    status.state === "invalid" ? status.errors.find((e) => e.field === path)?.message : undefined;
+
+  return {
+    loading: loaded === undefined,
+    notFound: loaded === null,
+    loadFailed: loaded === "failed",
+    /** What the editor shows, including values that are not valid yet. Null until loaded. */
+    config,
+    /** The last valid config, for the preview. */
+    validConfig,
+    /** The customer's link to this checkout. */
+    url: loaded && loaded !== "failed" ? loaded.url : null,
+    update,
+    status,
+    errorFor,
+    account,
+    /** Saves anything waiting now, and resolves once it has been sent. */
+    flush,
+  };
+}
+
+export type CheckoutEditor = ReturnType<typeof useCheckoutEditor>;

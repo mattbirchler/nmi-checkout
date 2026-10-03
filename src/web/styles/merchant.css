@@ -42,8 +42,14 @@
   line-height: var(--leading-body);
 }
 
-:where(.merchant) button { font: inherit; }
-:where(.merchant) :is(h1, h2, p) { margin: 0; }
+/*
+  The builder's preview holds a whole checkout page, so these two element rules stop at its edge. Every other
+  rule here needs one of this file's class names, and the checkout shares only .visually-hidden, which is the
+  same rule on both sides. Keep it so: a class the checkout also uses (.field, .control, .select, .check,
+  .summary, .amount, .section-title) would restyle the preview.
+*/
+:where(.merchant) button:not(:where(.checkout *)) { font: inherit; }
+:where(.merchant) :is(h1, h2, p):not(:where(.checkout *)) { margin: 0; }
 
 :where(.merchant) .visually-hidden {
   position: absolute;
@@ -747,6 +753,553 @@
   animation: merchant-toast-in 180ms var(--ease-out);
 }
 
+/* ---------- Builder: frame and top bar ---------- */
+
+:where(.merchant.builder) {
+  --m-well: #ECEEF1;
+  --m-control: 32px;
+
+  display: grid;
+  grid-template-rows: 56px minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+
+:where(.merchant) .builder-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0 var(--space-4) 0 10px;
+  background: var(--m-panel);
+  box-shadow: 0 1px 0 var(--m-border);
+}
+
+:where(.merchant) .builder-home {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--m-control);
+  padding: 0 10px 0 6px;
+  border-radius: var(--m-radius-item);
+  color: var(--m-text);
+  font-size: 15px;
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .builder-home svg { color: var(--m-muted); }
+:where(.merchant) .builder-home:hover { background: var(--m-hover); }
+:where(.merchant) .builder-home:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+
+:where(.merchant) .builder-rule {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  background: var(--m-border);
+}
+
+/* The name and its hidden twin share one grid cell, so the field is exactly as wide as the text in it. */
+:where(.merchant) .name-field {
+  position: relative;
+  flex: 0 1 auto;
+  display: inline-grid;
+  min-width: 72px;
+  max-width: 320px;
+  margin-inline: -4px;
+}
+:where(.merchant) .name-field::after,
+:where(.merchant) .name-field input {
+  grid-area: 1 / 1;
+  min-width: 0;
+  height: var(--m-control);
+  padding: 0 9px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.005em;
+  line-height: 30px;
+}
+:where(.merchant) .name-field::after {
+  content: attr(data-value);
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+:where(.merchant) .name-field input {
+  /* No width of its own: the twin sets the cell's width and the input fills it. */
+  width: 0;
+  min-width: 100%;
+  border-radius: var(--m-radius-control);
+  background: transparent;
+  color: var(--m-text);
+  text-overflow: ellipsis;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .name-field input:hover { border-color: var(--m-border-strong); }
+:where(.merchant) .name-field input:focus {
+  border-color: var(--m-accent);
+  box-shadow: 0 0 0 3px rgb(11 95 255 / 0.16);
+}
+:where(.merchant) .name-field input[aria-invalid="true"] { border-color: var(--m-danger); }
+:where(.merchant) .name-field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgb(196 40 28 / 0.16); }
+
+/* Nothing sits to its right in the same group, so its text can change length without moving anything. */
+:where(.merchant) .save-state {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--m-faint);
+  font-size: var(--m-text-ui);
+  white-space: nowrap;
+}
+:where(.merchant) .save-state-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+:where(.merchant) .save-state-mark::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+:where(.merchant) .save-state:is([data-state="unsaved"], [data-state="invalid"], [data-state="offline"]) .save-state-mark::before { content: ""; }
+:where(.merchant) .save-state[data-state="unsaved"] .save-state-mark::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+:where(.merchant) .save-state[data-state="saving"] .save-state-mark::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--m-border-strong);
+  border-top-color: var(--m-muted);
+  background: transparent;
+  animation: merchant-spin 700ms linear infinite;
+}
+:where(.merchant) .save-state[data-state="invalid"] { color: var(--m-danger); }
+:where(.merchant) .save-state[data-state="offline"] { color: #8A5300; }
+:where(.merchant) .save-state[data-state="offline"] .save-state-mark::before { background: #E2A100; }
+
+:where(.merchant) .builder-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+:where(.merchant) .builder-link {
+  height: var(--m-control);
+  padding: 0 11px 0 14px;
+  font-size: var(--m-text-ui);
+  text-decoration: none;
+}
+
+/* ---------- Builder: segmented switch, mode ---------- */
+
+:where(.merchant) .segmented {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: var(--m-control);
+  padding: 2px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-well);
+}
+:where(.merchant) .segmented-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--count));
+  border-radius: var(--m-radius-item);
+  background: var(--m-panel);
+  box-shadow: 0 0 0 1px rgb(16 24 40 / 0.05), 0 1px 2px rgb(16 24 40 / 0.14);
+  transform: translateX(calc(100% * var(--index)));
+  transition: transform var(--duration) var(--ease-out);
+}
+:where(.merchant) .segmented-option {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0 13px;
+  border-radius: var(--m-radius-item);
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .segmented-option:has(svg) { padding: 0 10px; }
+:where(.merchant) .segmented-option:hover,
+:where(.merchant) .segmented-option[data-selected] { color: var(--m-text); }
+:where(.merchant) .segmented-option:has(:focus-visible) { box-shadow: var(--m-focus-ring); }
+
+:where(.merchant) .mode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* To the left of the switch, so the controls after it stay where they are when it appears. */
+:where(.merchant) .mode-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  background: #E6F5EC;
+  color: #0C6235;
+  font-size: var(--m-text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  animation: merchant-fade-in 200ms var(--ease-out);
+}
+:where(.merchant) .mode-note::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #18A058;
+}
+
+:where(.merchant) .mode-popover {
+  width: 292px;
+  padding: var(--space-3) 14px 14px;
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  line-height: var(--leading-snug);
+  text-wrap: pretty;
+}
+:where(.merchant) .mode-popover-title {
+  margin-bottom: 2px;
+  color: var(--m-text);
+  font-weight: var(--weight-semibold);
+}
+:where(.merchant) .mode-popover code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--m-hover);
+  color: var(--m-text);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11.5px;
+}
+
+/* ---------- Builder: editor pane ---------- */
+
+:where(.merchant) .builder-body {
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+  min-height: 0;
+}
+
+:where(.merchant) .editor {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--m-panel);
+  box-shadow: 1px 0 0 var(--m-border);
+}
+
+:where(.merchant) .editor-tabs {
+  flex: none;
+  display: flex;
+  gap: 20px;
+  height: 44px;
+  padding: 0 20px;
+  box-shadow: inset 0 -1px 0 var(--m-border);
+}
+:where(.merchant) .editor-tab {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  outline: none;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .editor-tab:hover,
+:where(.merchant) .editor-tab[aria-selected="true"] { color: var(--m-text); }
+:where(.merchant) .editor-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--m-text);
+}
+:where(.merchant) .editor-tab:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 8px -8px;
+  border-radius: var(--m-radius-item);
+  box-shadow: var(--m-focus-ring);
+}
+
+:where(.merchant) .editor-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:where(.merchant) .panel { box-shadow: 0 1px 0 var(--m-border); }
+
+:where(.merchant) .panel-heading { font: inherit; }
+
+:where(.merchant) .panel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 14px var(--space-4) 14px 20px;
+  border: 0;
+  background: transparent;
+  color: var(--m-text);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .panel:not([data-open]) .panel-head:hover { background: #F8F9FA; }
+:where(.merchant) .panel-head:focus-visible { box-shadow: inset 0 0 0 2px var(--m-accent); }
+/* One section is always open, so the open one's header has nothing to do. */
+:where(.merchant) .panel[data-open] .panel-head { cursor: default; }
+
+:where(.merchant) .panel-head svg {
+  flex: none;
+  color: var(--m-faint);
+  transition: transform var(--duration) var(--ease-out);
+}
+:where(.merchant) .panel[data-open] .panel-head svg { transform: rotate(180deg); }
+
+:where(.merchant) .panel-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+:where(.merchant) .panel-title {
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+}
+:where(.merchant) .panel-summary {
+  overflow: hidden;
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Opens by growing its one grid row from nothing to the height of its content. */
+:where(.merchant) .panel-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 220ms var(--ease-out), visibility 0s 220ms;
+}
+:where(.merchant) .panel[data-open] .panel-reveal {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition-delay: 0s;
+}
+:where(.merchant) .panel-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+:where(.merchant) .panel-body { padding: 2px 20px 20px; }
+:where(.merchant) .panel-empty {
+  color: var(--m-faint);
+  font-size: var(--m-text-ui);
+}
+
+:where(.merchant) .editor-soon {
+  padding: var(--space-5) 20px;
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+}
+:where(.merchant) .editor-soon-title {
+  margin-bottom: 2px;
+  color: var(--m-text);
+  font-size: var(--m-text-base);
+  font-weight: var(--weight-semibold);
+}
+
+:where(.merchant) .editor-loading {
+  height: 100%;
+  background: linear-gradient(100deg, #FFFFFF 30%, #F4F5F7 50%, #FFFFFF 70%) 0 0 / 300% 100%;
+  animation: merchant-shimmer 1.4s linear infinite;
+}
+
+/* ---------- Builder: preview ---------- */
+
+/* The stage. A faint dot grid says "canvas" without competing with the page that sits on it. */
+:where(.merchant) .preview {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 1px 1px, rgb(16 24 40 / 0.1) 1px, transparent 1.5px) 0 0 / 20px 20px,
+    linear-gradient(180deg, #EEF0F3, #E6E9ED);
+}
+
+/*
+  A browser window, or a phone. The window is laid out at full desktop width and scaled down to fit, and
+  --unit is one screen pixel at that scale, so the window's own trim keeps its size however small the page is.
+*/
+:where(.merchant) .preview-frame {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: calc(10 * var(--unit));
+  background: #FFFFFF;
+  box-shadow:
+    0 0 0 var(--unit) rgb(16 24 40 / 0.1),
+    0 calc(2 * var(--unit)) calc(6 * var(--unit)) rgb(16 24 40 / 0.06),
+    0 calc(28 * var(--unit)) calc(64 * var(--unit)) calc(-16 * var(--unit)) rgb(16 24 40 / 0.3);
+  transform-origin: top center;
+}
+:where(.merchant) .preview-frame[data-reshaping],
+:where(.merchant) .preview-frame[data-reshaping] :is(.preview-chrome, .preview-dots, .preview-address, .preview-home) {
+  transition-property: width, height, top, transform, padding, border-radius, background-color, box-shadow, opacity, gap, font-size;
+  transition-duration: 420ms;
+  transition-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+:where(.merchant) .preview-chrome {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: calc(38 * var(--unit));
+  padding: 0 calc(14 * var(--unit));
+  background: #F1F3F5;
+  box-shadow: inset 0 calc(-1 * var(--unit)) 0 rgb(16 24 40 / 0.08);
+}
+:where(.merchant) .preview-dots {
+  display: flex;
+  gap: calc(6 * var(--unit));
+}
+:where(.merchant) .preview-dots i {
+  width: calc(10 * var(--unit));
+  height: calc(10 * var(--unit));
+  border-radius: 50%;
+  background: #D3D8DE;
+}
+:where(.merchant) .preview-address {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--unit));
+  width: min(48%, calc(420 * var(--unit)));
+  height: calc(24 * var(--unit));
+  padding: 0 calc(12 * var(--unit));
+  border-radius: calc(7 * var(--unit));
+  background: #FFFFFF;
+  box-shadow: 0 0 0 var(--unit) rgb(16 24 40 / 0.07);
+  color: var(--m-muted);
+  font-size: calc(12 * var(--unit));
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+:where(.merchant) .preview-address svg {
+  flex: none;
+  width: calc(11 * var(--unit));
+  height: calc(11 * var(--unit));
+  color: #9AA2AD;
+}
+:where(.merchant) .preview-address-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The page scrolls in here. No scrollbar: one would take its width out of the page and change its layout. */
+:where(.merchant) .preview-screen {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* The page reflows on every frame while the window changes shape. Anchoring would scroll it as it does. */
+  overflow-anchor: none;
+  isolation: isolate;
+}
+
+:where(.merchant) .preview-home {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 0;
+  overflow: hidden;
+  background: #F1F3F5;
+}
+:where(.merchant) .preview-home::after {
+  content: "";
+  width: 124px;
+  height: 4px;
+  border-radius: 2px;
+  background: #1B1F24;
+}
+
+/* The phone: a dark body around the screen, a mobile browser's address bar and the home indicator. */
+:where(.merchant) .preview[data-device="phone"] .preview-frame {
+  padding: 10px;
+  border-radius: 56px;
+  background: #16191D;
+  box-shadow:
+    inset 0 0 0 1.5px #3B414A,
+    0 0 0 1px #0B0D0F,
+    0 2px 6px rgb(16 24 40 / 0.1),
+    0 32px 64px -20px rgb(16 24 40 / 0.42);
+}
+:where(.merchant) .preview[data-device="phone"] .preview-chrome {
+  height: 52px;
+  border-radius: 46px 46px 0 0;
+}
+:where(.merchant) .preview[data-device="phone"] .preview-dots { opacity: 0; }
+:where(.merchant) .preview[data-device="phone"] .preview-address {
+  width: 64%;
+  height: 30px;
+  border-radius: 10px;
+}
+:where(.merchant) .preview[data-device="phone"] .preview-home {
+  height: 24px;
+  border-radius: 0 0 46px 46px;
+  box-shadow: inset 0 1px 0 rgb(16 24 40 / 0.08);
+}
+
 /* ---------- Narrow windows ---------- */
 
 @media (max-width: 960px) {
@@ -759,6 +1312,17 @@
   :where(.merchant) .picker-choices { grid-template-columns: minmax(0, 1fr); }
   :where(.merchant) .picker-body { padding: 20px var(--space-4) var(--space-4); }
   :where(.merchant) .empty { padding-block: var(--space-7); }
+}
+
+/* The builder is a desktop tool. Below a laptop's width it gives up the wordmark, then some of the editor. */
+@media (max-width: 1240px) {
+  :where(.merchant) .builder-home { padding-right: 6px; }
+  :where(.merchant) .builder-home .wordmark-text,
+  :where(.merchant) .builder-rule { display: none; }
+}
+@media (max-width: 960px) {
+  :where(.merchant) .builder-body { grid-template-columns: 320px minmax(0, 1fr); }
+  :where(.merchant) .mode-note { display: none; }
 }
 
 /* ---------- Motion ---------- */
@@ -778,10 +1342,18 @@
 @keyframes merchant-shimmer {
   to { background-position: -150% 0; }
 }
+@keyframes merchant-spin {
+  to { transform: rotate(360deg); }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.merchant) :is(.popover, .picker, .toast, .card-loading, .choice-loading),
+  :where(.merchant) :is(.popover, .picker, .toast, .card-loading, .choice-loading, .mode-note, .editor-loading),
   :where(.merchant) .picker::backdrop { animation: none; }
   :where(.merchant) :is(.card, .choice, .button, .icon-button, .thumb-sheet) { transition: none; }
+  :where(.merchant) :is(.segmented-thumb, .panel-reveal, .panel-head svg),
+  :where(.merchant) .preview-frame[data-reshaping],
+  :where(.merchant) .preview-frame[data-reshaping] :is(.preview-chrome, .preview-dots, .preview-address, .preview-home) { transition: none; }
+  /* Still turning, slowly: a spinner that stops looks like a save that hung. */
+  :where(.merchant) .save-state[data-state="saving"] .save-state-mark::before { animation-duration: 1.6s; }
   :where(.merchant) :is(.card:hover, .choice:hover, .choice:focus-visible) .thumb-sheet { transform: none; }
 }
