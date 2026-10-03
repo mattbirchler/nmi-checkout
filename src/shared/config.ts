@@ -2,8 +2,15 @@ import { z } from "zod";
 
 export const FONTS = ["Inter", "DM Sans", "Manrope", "IBM Plex Sans", "Source Serif 4"] as const;
 
-const cents = z.number().int().min(0).max(99_999_999);
-const text = (max: number) => z.string().trim().max(max);
+/*
+  The builder shows these messages under the control that caused them, so the ones a merchant can reach by
+  typing are written out in plain language rather than left to the validator's own wording.
+*/
+const amountType = { invalid_type_error: "Enter an amount", required_error: "Enter an amount" };
+const cents = z.number(amountType).int("Enter an amount in dollars and cents").min(0, "Enter an amount").max(99_999_999, "That amount is too large");
+/** An amount that is charged on its own, so it cannot be nothing. */
+const price = cents.min(1, "Enter an amount greater than zero");
+const text = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer`);
 
 const isWebUrl = (value: string) => {
   try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
@@ -14,28 +21,32 @@ const fieldMode = z.enum(["off", "optional", "required"]);
 export type FieldMode = z.infer<typeof fieldMode>;
 
 const charge = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("fixed"), amount: cents.min(1), description: text(200).default("") }),
+  z.object({ type: z.literal("fixed"), amount: price, description: text(200).default("") }),
   z.object({
     type: z.literal("items"),
     items: z.array(z.object({
-      name: text(120).min(1),
+      name: text(120).min(1, "Enter a name for this item"),
       unitAmount: cents,
-      quantity: z.number().int().min(1).max(999),
-    })).min(1).max(50),
+      quantity: z.number({ invalid_type_error: "Enter a quantity", required_error: "Enter a quantity" })
+        .int("Quantity must be a whole number").min(1, "Quantity must be at least 1").max(999, "Quantity can be at most 999"),
+    })).min(1, "Add at least one item").max(50, "A checkout can have up to 50 items"),
     tax: cents.default(0),
     shipping: cents.default(0),
   }),
   z.object({
     type: z.literal("custom"),
-    minimum: cents.min(1).default(100),
-    presets: z.array(cents.min(1)).max(6).default([]),
+    minimum: price.default(100),
+    presets: z.array(price).max(6, "You can have up to 6 preset amounts").default([]),
     description: text(200).default(""),
   }),
   z.object({
     type: z.literal("subscription"),
-    amount: cents.min(1),
+    amount: price,
     interval: z.enum(["week", "month", "year"]),
-    payments: z.number().int().min(0).max(999).default(0), // 0 means until cancelled
+    // 0 means until cancelled
+    payments: z.number({ invalid_type_error: "Enter a number of payments" })
+      .int("Enter a whole number of payments").min(0, "Enter a number of payments").max(999, "A subscription can have at most 999 payments")
+      .default(0),
     description: text(200).default(""),
   }),
 ]);
@@ -43,9 +54,9 @@ export type Charge = z.infer<typeof charge>;
 
 const customField = z.object({
   id: z.string().regex(/^[a-z0-9_]{1,40}$/),
-  label: text(120).min(1),
+  label: text(120).min(1, "Enter a label for this field"),
   type: z.enum(["text", "dropdown", "checkbox"]),
-  options: z.array(text(80).min(1)).max(30).default([]),
+  options: z.array(text(80).min(1, "Enter some text for this option")).max(30, "A dropdown can have up to 30 options").default([]),
   required: z.boolean().default(false),
 });
 
@@ -55,7 +66,7 @@ const fields = z.object({
   company: fieldMode.default("off"),
   billingAddress: fieldMode.default("off"),
   shippingAddress: fieldMode.default("off"),
-  custom: z.array(customField).max(10).default([]),
+  custom: z.array(customField).max(10, "You can have up to 10 custom fields").default([]),
 }).default({});
 
 const content = z.object({
@@ -103,6 +114,13 @@ export const checkoutConfigSchema = z.object({
     issue(["surcharge", "enabled"], "Surcharging requires a live checkout");
   if (c.surcharge.enabled && c.charge.type === "subscription")
     issue(["surcharge", "enabled"], "Surcharging is not available for subscriptions yet");
+
+  // The same two limits the server applies when it computes what to charge.
+  if (c.charge.type === "items") {
+    const total = c.charge.items.reduce((sum, item) => sum + item.unitAmount * item.quantity, 0) + c.charge.tax + c.charge.shipping;
+    if (total < 1) issue(["charge", "items"], "The total must be more than zero");
+    if (total > 99_999_999) issue(["charge", "items"], "The total is too large");
+  }
 
   if (c.charge.type === "custom") {
     const min = c.charge.minimum;

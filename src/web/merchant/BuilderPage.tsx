@@ -1,9 +1,13 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { CheckoutConfig } from "../../shared/config";
 import { useGoogleFont } from "../checkout/useGoogleFont";
 import { followLink } from "../navigate";
 import type { Account } from "./api";
 import { describeCharge } from "./describe";
+import { ChargeSection } from "./editor/ChargeSection";
+import { Segmented, type Option } from "./editor/controls";
+import { describeFields, FieldsSection } from "./editor/FieldsSection";
+import { Section } from "./editor/Section";
 import { MerchantShell } from "./MerchantShell";
 import { Preview, type PreviewDevice } from "./Preview";
 import type { SaveStatus } from "./saveQueue";
@@ -13,7 +17,6 @@ const icon = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-
 const stroke = { stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 const BackIcon = () => <svg {...icon}><path d="M9.75 3.5L5.25 8l4.5 4.5" {...stroke} /></svg>;
-const ChevronIcon = () => <svg {...icon}><path d="M4.5 6.25L8 9.75l3.5-3.5" {...stroke} /></svg>;
 const DesktopIcon = () => <svg {...icon}><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5" {...stroke} /><path d="M5.75 13.75h4.5" {...stroke} /></svg>;
 const PhoneIcon = () => <svg {...icon}><rect x="4.25" y="1.75" width="7.5" height="12.5" rx="1.75" {...stroke} /><path d="M7.25 12h1.5" {...stroke} /></svg>;
 const OpenIcon = () => <svg {...icon}><path d="M9.5 3h3.5v3.5M13 3L7.5 8.5M11.5 9.5v2a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 11.5V6a1.5 1.5 0 011.5-1.5h2" {...stroke} /></svg>;
@@ -40,30 +43,6 @@ function SaveState({ state }: { state: SaveStatus["state"] }) {
       {SAVE_TEXT[state]}
       {state === "gone" ? <a className="save-state-link" href="/" onClick={followLink}>Back to checkouts</a> : null}
     </p>
-  );
-}
-
-type Option<T extends string> = { value: T; label: string; icon?: ReactNode };
-
-/** A small either-or switch. Radio buttons underneath, so the arrow keys and screen readers treat it as one. */
-function Segmented<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: Option<T>[]; onChange: (value: T) => void;
-}) {
-  const name = useId();
-  const style = { "--count": options.length, "--index": options.findIndex((o) => o.value === value) } as CSSProperties;
-  return (
-    <div className="segmented" role="radiogroup" aria-label={label} style={style}>
-      <span className="segmented-thumb" aria-hidden="true" />
-      {options.map((o) => (
-        <label key={o.value} className="segmented-option" data-selected={o.value === value ? "" : undefined} title={o.icon ? o.label : undefined}>
-          <input
-            type="radio" className="visually-hidden" name={name} value={o.value}
-            checked={o.value === value} onChange={() => onChange(o.value)}
-          />
-          {o.icon ? <>{o.icon}<span className="visually-hidden">{o.label}</span></> : o.label}
-        </label>
-      ))}
-    </div>
   );
 }
 
@@ -156,66 +135,27 @@ function NameField({ editor, readOnly }: { editor: CheckoutEditor; readOnly: boo
 
 /* ---------- Editor pane ---------- */
 
-type SectionProps = {
-  id: string;
-  title: string;
-  /** One line under the title that says what the section is set to. */
-  summary?: string;
-  open: boolean;
-  onOpen: () => void;
-  children?: ReactNode;
-};
-
-/** One group of settings in the editor. The header is always on screen; the body shows when the section is open. */
-export function Section({ id, title, summary, open, onOpen, children }: SectionProps) {
-  const ids = useId();
-  return (
-    <section className="panel" data-section={id} data-open={open ? "" : undefined}>
-      <h2 className="panel-heading">
-        <button type="button" className="panel-head" id={`${ids}-head`} aria-expanded={open} aria-controls={`${ids}-body`} onClick={onOpen}>
-          <span className="panel-text">
-            <span className="panel-title">{title}</span>
-            {summary ? <span className="panel-summary">{summary}</span> : null}
-          </span>
-          <ChevronIcon />
-        </button>
-      </h2>
-      <div className="panel-reveal" id={`${ids}-body`} role="region" aria-labelledby={`${ids}-head`} inert={!open}>
-        <div className="panel-clip">
-          <div className="panel-body">{children}</div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const FIELD_NAMES = {
-  email: "email", phone: "phone", company: "company", billingAddress: "billing address", shippingAddress: "shipping address",
-} as const;
-
-function collectSummary({ fields }: CheckoutConfig): string {
-  const names: string[] = (Object.keys(FIELD_NAMES) as (keyof typeof FIELD_NAMES)[])
-    .filter((key) => fields[key] !== "off")
-    .map((key) => FIELD_NAMES[key]);
-  if (fields.custom.length) names.push(`${fields.custom.length} custom`);
-  if (!names.length) return "Card details only";
-  const text = names.join(", ");
-  return text[0]!.toUpperCase() + text.slice(1);
-}
-
 const SECTIONS: { id: string; title: string; summary: (config: CheckoutConfig) => string }[] = [
   { id: "charge", title: "What you're charging", summary: (c) => describeCharge(c.charge) },
-  { id: "fields", title: "What you collect", summary: collectSummary },
+  { id: "fields", title: "What you collect", summary: (c) => describeFields(c.fields) },
   { id: "content", title: "Content", summary: (c) => c.content.headline },
   { id: "branding", title: "Branding", summary: (c) => `${c.branding.font}, ${c.branding.theme}, ${c.branding.layout} layout` },
   { id: "payment", title: "Payment options", summary: (c) => (c.customer.offerSave ? "Card, with the option to save it" : "Card") },
 ];
 
+/** The settings inside a section. The last three are filled in next. */
+function SectionBody({ id, editor }: { id: string; editor: CheckoutEditor }) {
+  if (id === "charge") return <ChargeSection editor={editor} />;
+  if (id === "fields") return <FieldsSection editor={editor} />;
+  return <p className="panel-empty">The settings for this section are coming next.</p>;
+}
+
 const TABS = [{ key: "editor", label: "Editor" }, { key: "developers", label: "Developers" }] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
 function EditorPane({ editor }: { editor: CheckoutEditor }) {
-  const config = editor.config!;
+  // The headers describe the checkout as it is saved. A half-typed value is not a charge that can be described.
+  const config = editor.validConfig!;
   const [tab, setTab] = useState<TabKey>("editor");
   const [openSection, setOpenSection] = useState(SECTIONS[0]!.id);
   const ids = useId();
@@ -248,10 +188,10 @@ function EditorPane({ editor }: { editor: CheckoutEditor }) {
         {tab === "editor" ? (
           SECTIONS.map((s) => (
             <Section
-              key={s.id} id={s.id} title={s.title} summary={s.summary(config)}
-              open={openSection === s.id} onOpen={() => setOpenSection(s.id)}
+              key={s.id} title={s.title} summary={s.summary(config)}
+              open={openSection === s.id} onToggle={() => setOpenSection(s.id)}
             >
-              <p className="panel-empty">The settings for this section are coming next.</p>
+              <SectionBody id={s.id} editor={editor} />
             </Section>
           ))
         ) : (

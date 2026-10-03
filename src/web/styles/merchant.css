@@ -1180,6 +1180,466 @@
   animation: merchant-shimmer 1.4s linear infinite;
 }
 
+/* ---------- Builder: editor controls ---------- */
+
+/*
+  Everything the editor's sections are built from. The class names all start with ed- because the preview
+  beside them is a real checkout page, and its stylesheet owns the plain names (.field, .control, .select).
+*/
+
+:where(.merchant) .ed-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/* A hairline between one group of settings and the next. */
+:where(.merchant) .ed-divided {
+  margin-top: 2px;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--m-border);
+}
+
+:where(.merchant) .ed-field { min-width: 0; }
+:where(.merchant) .ed-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--m-text);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  line-height: 18px;
+}
+:where(.merchant) .ed-sublabel {
+  color: var(--m-muted);
+  font-size: var(--m-text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 16px;
+}
+:where(.merchant) :is(.ed-hint, .ed-error) {
+  margin-top: 5px;
+  font-size: var(--m-text-sm);
+  line-height: 16px;
+  text-wrap: pretty;
+}
+:where(.merchant) .ed-hint { color: var(--m-faint); }
+:where(.merchant) .ed-error { color: var(--m-danger); }
+
+:where(.merchant) .ed-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--m-border-strong);
+  border-radius: var(--m-radius-control);
+  background: var(--m-panel);
+  color: var(--m-text);
+  font: inherit;
+  font-size: var(--m-text-base);
+  line-height: 20px;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-input::placeholder { color: #9AA2AD; }
+:where(.merchant) .ed-input:hover { border-color: #B4BBC4; }
+:where(.merchant) .ed-input:focus {
+  border-color: var(--m-accent);
+  box-shadow: 0 0 0 3px rgb(11 95 255 / 0.16);
+}
+:where(.merchant) .ed-input[aria-invalid="true"] { border-color: var(--m-danger); }
+:where(.merchant) .ed-input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgb(196 40 28 / 0.16); }
+:where(.merchant) .ed-input:disabled {
+  background: #F8F9FA;
+  color: var(--m-faint);
+}
+:where(.merchant) .ed-textarea {
+  height: auto;
+  min-height: 72px;
+  padding: 7px 10px;
+  resize: vertical;
+}
+
+/* A box with text set inside it, before or after the value: "$", "payments". The box carries the border. */
+:where(.merchant) .ed-affix {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--m-border-strong);
+  border-radius: var(--m-radius-control);
+  background: var(--m-panel);
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-affix:hover { border-color: #B4BBC4; }
+:where(.merchant) .ed-affix:focus-within {
+  border-color: var(--m-accent);
+  box-shadow: 0 0 0 3px rgb(11 95 255 / 0.16);
+}
+:where(.merchant) .ed-affix[data-invalid] { border-color: var(--m-danger); }
+:where(.merchant) .ed-affix[data-invalid]:focus-within { box-shadow: 0 0 0 3px rgb(196 40 28 / 0.16); }
+:where(.merchant) .ed-affix:has(:disabled) { background: #F8F9FA; }
+:where(.merchant) .ed-affix .ed-input {
+  flex: 1;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+/* The box shows the focus and the error, so the input inside it shows neither. */
+:where(.merchant) .ed-affix .ed-input:is(:focus, [aria-invalid="true"]:focus) { box-shadow: none; }
+:where(.merchant) .ed-affix-text {
+  flex: none;
+  color: var(--m-faint);
+  font-size: var(--m-text-base);
+  user-select: none;
+}
+:where(.merchant) .ed-affix-text:first-child { padding-left: 10px; }
+:where(.merchant) .ed-affix-text:first-child + .ed-input { padding-left: 4px; }
+:where(.merchant) .ed-affix-text:last-child { padding-right: 10px; }
+
+:where(.merchant) .ed-select {
+  position: relative;
+  display: block;
+}
+:where(.merchant) .ed-select .ed-input {
+  padding-right: 28px;
+  appearance: none;
+  cursor: pointer;
+}
+:where(.merchant) .ed-select svg {
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  color: var(--m-muted);
+  pointer-events: none;
+}
+
+/* Two short fields side by side. */
+:where(.merchant) .ed-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* A label with a switch: on one line, or with the switch underneath at full width. */
+:where(.merchant) .ed-setting {
+  --m-control: 30px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+:where(.merchant) .ed-setting .ed-label { margin: 0; }
+:where(.merchant) .ed-setting .ed-error { grid-column: 1 / -1; }
+:where(.merchant) .ed-setting .segmented-option { padding: 0 10px; }
+:where(.merchant) .ed-setting[data-layout="stack"] { grid-template-columns: minmax(0, 1fr); }
+:where(.merchant) .ed-setting[data-layout="stack"] .ed-label { margin-bottom: 6px; }
+:where(.merchant) .ed-setting[data-layout="stack"] .segmented { display: grid; }
+
+:where(.merchant) .ed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+:where(.merchant) .ed-toggle-track {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--m-border-strong);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.24);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-toggle :checked + .ed-toggle-track { background: var(--m-accent); }
+:where(.merchant) .ed-toggle :checked + .ed-toggle-track::after { transform: translateX(12px); }
+:where(.merchant) .ed-toggle :focus-visible + .ed-toggle-track { box-shadow: var(--m-focus-ring); }
+:where(.merchant) .ed-toggle-label {
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  line-height: 18px;
+}
+
+/* A remove button that waits out of sight until its row is pointed at or holds the focus. */
+:where(.merchant) .icon-button[data-quiet] {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) :is(.ed-item, .ed-custom):is(:hover, :focus-within) .icon-button[data-quiet] { opacity: 1; }
+:where(.merchant) .icon-button[data-quiet]:hover {
+  background: var(--m-danger-tint);
+  color: var(--m-danger);
+}
+
+/* ---------- Builder: charge type ---------- */
+
+:where(.merchant) .ed-types {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+:where(.merchant) .ed-type {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 1px;
+  padding: 10px 10px 10px 11px;
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius);
+  background: var(--m-panel);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-type:hover { border-color: var(--m-border-strong); }
+:where(.merchant) .ed-type[data-selected] {
+  border-color: var(--m-accent);
+  background: #F5F8FF;
+  box-shadow: inset 0 0 0 1px var(--m-accent);
+}
+:where(.merchant) .ed-type:has(:focus-visible) { box-shadow: var(--m-focus-ring); }
+:where(.merchant) .ed-type-icon {
+  display: grid;
+  height: 20px;
+  place-items: center;
+  color: var(--m-muted);
+}
+:where(.merchant) .ed-type[data-selected] .ed-type-icon { color: var(--m-accent); }
+:where(.merchant) .ed-type-name {
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+}
+:where(.merchant) .ed-type-about {
+  grid-column: 1 / -1;
+  margin-top: 3px;
+  color: var(--m-muted);
+  font-size: var(--m-text-sm);
+  line-height: 16px;
+}
+
+/* ---------- Builder: lists ---------- */
+
+:where(.merchant) .ed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/*
+  A line item: name, price, quantity, remove. Each field hands its parts to the row, so a message under any
+  of the three takes a full line of its own instead of squeezing under a narrow box.
+*/
+:where(.merchant) .ed-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+}
+:where(.merchant) .ed-item > .ed-field { display: contents; }
+:where(.merchant) .ed-item > :nth-child(1),
+:where(.merchant) .ed-item > :nth-child(1) > .ed-input { flex: 1 1 0; }
+:where(.merchant) .ed-item > :nth-child(2),
+:where(.merchant) .ed-item > :nth-child(2) > .ed-affix { flex: 0 0 96px; }
+:where(.merchant) .ed-item > :nth-child(3),
+:where(.merchant) .ed-item > :nth-child(3) > .ed-affix { flex: 0 0 52px; }
+:where(.merchant) .ed-item > :nth-child(4) { flex: 0 0 28px; }
+:where(.merchant) .ed-item :is(.ed-error, .ed-hint) {
+  order: 1;
+  flex: 0 0 100%;
+  margin: 4px 0 2px;
+}
+:where(.merchant) .ed-item-head {
+  color: var(--m-muted);
+  font-size: var(--m-text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 16px;
+}
+
+:where(.merchant) .ed-list-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+:where(.merchant) .ed-list-foot .ed-hint { margin: 0; }
+:where(.merchant) .ed-add-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  margin-left: -8px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: var(--m-radius-item);
+  background: transparent;
+  color: var(--m-accent);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-add-link:hover { background: #EEF4FF; }
+:where(.merchant) .ed-add-link:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+:where(.merchant) .ed-add-link:disabled {
+  background: transparent;
+  color: var(--m-faint);
+  cursor: default;
+}
+
+:where(.merchant) .ed-total-line {
+  display: flex;
+  justify-content: space-between;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+
+:where(.merchant) .ed-group { min-width: 0; }
+:where(.merchant) .ed-group > .ed-error { margin: -2px 0 8px; }
+
+/* The number of payments sits right under the choice that asks for it. */
+:where(.merchant) .ed-ends {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:where(.merchant) .ed-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+:where(.merchant) .ed-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 3px 0 10px;
+  border-radius: 999px;
+  background: var(--m-hover);
+  box-shadow: inset 0 0 0 1px var(--m-border);
+  font-size: var(--m-text-ui);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+:where(.merchant) .ed-chip[data-invalid] {
+  background: var(--m-danger-tint);
+  box-shadow: inset 0 0 0 1px var(--m-danger);
+  color: var(--m-danger);
+}
+:where(.merchant) .ed-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.merchant) .ed-chip-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--m-faint);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+:where(.merchant) .ed-chip-remove:hover {
+  background: rgb(16 24 40 / 0.08);
+  color: var(--m-text);
+}
+:where(.merchant) .ed-chip-remove:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--m-accent);
+}
+
+:where(.merchant) .ed-add {
+  display: flex;
+  gap: 8px;
+}
+:where(.merchant) .ed-add > .ed-affix { flex: 1; }
+:where(.merchant) .ed-add-button {
+  flex: none;
+  height: 34px;
+}
+
+/* ---------- Builder: what you collect ---------- */
+
+:where(.merchant) .ed-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:where(.merchant) .ed-heading-title {
+  margin: 0;
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: 18px;
+}
+:where(.merchant) .ed-heading .ed-hint { margin-top: 2px; }
+
+:where(.merchant) .ed-customs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.merchant) .ed-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius);
+  background: #FAFBFC;
+}
+:where(.merchant) .ed-custom-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+}
+:where(.merchant) .ed-custom-main > .ed-field { display: contents; }
+:where(.merchant) .ed-custom-main > .ed-field > .ed-input { flex: 1 1 0; }
+:where(.merchant) .ed-custom-main > .ed-field > .ed-select { flex: 0 0 116px; }
+:where(.merchant) .ed-custom-main :is(.ed-error, .ed-hint) {
+  order: 1;
+  flex: 0 0 100%;
+}
+:where(.merchant) .ed-options .ed-sublabel {
+  display: block;
+  margin-bottom: 6px;
+}
+:where(.merchant) .ed-options .ed-chip { background: var(--m-panel); }
+
 /* ---------- Builder: preview ---------- */
 
 /* The stage. A faint dot grid says "canvas" without competing with the page that sits on it. */
@@ -1375,6 +1835,8 @@
   :where(.merchant) .picker::backdrop { animation: none; }
   :where(.merchant) :is(.card, .choice, .button, .icon-button, .thumb-sheet) { transition: none; }
   :where(.merchant) :is(.segmented-thumb, .panel-reveal, .panel-head svg),
+  :where(.merchant) :is(.ed-input, .ed-affix, .ed-type, .ed-toggle-track, .icon-button[data-quiet]),
+  :where(.merchant) .ed-toggle-track::after,
   :where(.merchant) .preview-frame[data-reshaping],
   :where(.merchant) .preview-frame[data-reshaping] :is(.preview-chrome, .preview-dots, .preview-address, .preview-home) { transition: none; }
   /* Still turning, slowly: a spinner that stops looks like a save that hung. */

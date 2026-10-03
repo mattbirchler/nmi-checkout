@@ -94,3 +94,62 @@ test("consent ids and block ids must be unique", () => {
   const dupBlock = withContent({ blocks: [block("a"), block("a")] });
   expect(dupBlock).toMatchObject({ ok: false, errors: [{ field: "content.blocks.1.id", message: "Block ids must be unique" }] });
 });
+
+/* The builder shows these under the control that caused them, so they have to read as plain language. */
+
+const messageAt = (r: ReturnType<typeof parseConfig>, field: string) =>
+  (r.ok ? undefined : r.errors.find((e) => e.field === field)?.message);
+const withCharge = (charge: object) => parseConfig({ name: "x", charge });
+const withCustom = (...custom: object[]) => parseConfig({ ...minimal, fields: { custom } });
+
+test("amounts fail with messages a merchant can read", () => {
+  expect(messageAt(withCharge({ type: "fixed", amount: 0 }), "charge.amount")).toBe("Enter an amount greater than zero");
+  expect(messageAt(withCharge({ type: "fixed", amount: Number.NaN }), "charge.amount")).toBe("Enter an amount");
+  expect(messageAt(withCharge({ type: "fixed", amount: 25.5 }), "charge.amount")).toBe("Enter an amount in dollars and cents");
+  expect(messageAt(withCharge({ type: "fixed", amount: 100_000_000 }), "charge.amount")).toBe("That amount is too large");
+  expect(messageAt(withCharge({ type: "subscription", amount: 0, interval: "month" }), "charge.amount")).toBe("Enter an amount greater than zero");
+  expect(messageAt(withCharge({ type: "custom", minimum: 0 }), "charge.minimum")).toBe("Enter an amount greater than zero");
+  expect(messageAt(withCharge({ type: "custom", minimum: 100, presets: [0] }), "charge.presets.0")).toBe("Enter an amount greater than zero");
+  expect(messageAt(withCharge({ type: "custom", presets: [1, 2, 3, 4, 5, 6, 7].map((n) => n * 100) }), "charge.presets"))
+    .toBe("You can have up to 6 preset amounts");
+  expect(messageAt(withCharge({ type: "custom", minimum: 500, presets: [100] }), "charge.presets.0")).toBe("Preset is below the minimum amount");
+});
+
+test("line items fail with messages a merchant can read", () => {
+  const item = { name: "Mug", unitAmount: 1200, quantity: 1 };
+  const withItem = (patch: object) => withCharge({ type: "items", items: [{ ...item, ...patch }] });
+  expect(messageAt(withCharge({ type: "items", items: [] }), "charge.items")).toBe("Add at least one item");
+  expect(messageAt(withItem({ name: "  " }), "charge.items.0.name")).toBe("Enter a name for this item");
+  expect(messageAt(withItem({ unitAmount: Number.NaN }), "charge.items.0.unitAmount")).toBe("Enter an amount");
+  expect(messageAt(withItem({ quantity: 0 }), "charge.items.0.quantity")).toBe("Quantity must be at least 1");
+  expect(messageAt(withItem({ quantity: 1000 }), "charge.items.0.quantity")).toBe("Quantity can be at most 999");
+  expect(messageAt(withItem({ quantity: 1.5 }), "charge.items.0.quantity")).toBe("Quantity must be a whole number");
+  expect(messageAt(withItem({ quantity: Number.NaN }), "charge.items.0.quantity")).toBe("Enter a quantity");
+  expect(messageAt(withCharge({ type: "items", items: [item], tax: Number.NaN }), "charge.tax")).toBe("Enter an amount");
+});
+
+test("line items that add up to nothing, or to too much, are refused", () => {
+  const free = withCharge({ type: "items", items: [{ name: "Mug", unitAmount: 0, quantity: 2 }] });
+  expect(messageAt(free, "charge.items")).toBe("The total must be more than zero");
+  expect(withCharge({ type: "items", items: [{ name: "Mug", unitAmount: 0, quantity: 1 }], shipping: 500 }).ok).toBe(true);
+  const huge = withCharge({ type: "items", items: [{ name: "Mug", unitAmount: 99_999_999, quantity: 2 }] });
+  expect(messageAt(huge, "charge.items")).toBe("The total is too large");
+});
+
+test("a subscription's number of payments fails with messages a merchant can read", () => {
+  const sub = (payments: number) => withCharge({ type: "subscription", amount: 1900, interval: "month", payments });
+  expect(messageAt(sub(Number.NaN), "charge.payments")).toBe("Enter a number of payments");
+  expect(messageAt(sub(1.5), "charge.payments")).toBe("Enter a whole number of payments");
+  expect(messageAt(sub(1000), "charge.payments")).toBe("A subscription can have at most 999 payments");
+});
+
+test("custom fields fail with messages a merchant can read", () => {
+  const field = { id: "size", label: "Size", type: "dropdown", options: ["Small"] };
+  expect(messageAt(withCustom({ ...field, label: "" }), "fields.custom.0.label")).toBe("Enter a label for this field");
+  expect(messageAt(withCustom({ ...field, options: [] }), "fields.custom.0.options")).toBe("A dropdown needs at least one option");
+  expect(messageAt(withCustom({ ...field, options: ["Small", " "] }), "fields.custom.0.options.1")).toBe("Enter some text for this option");
+  expect(messageAt(withCustom({ ...field, options: Array.from({ length: 31 }, (_, i) => `Option ${i}`) }), "fields.custom.0.options"))
+    .toBe("A dropdown can have up to 30 options");
+  const eleven = Array.from({ length: 11 }, (_, i) => ({ id: `f${i}`, label: `Field ${i}`, type: "text" }));
+  expect(messageAt(withCustom(...eleven), "fields.custom")).toBe("You can have up to 10 custom fields");
+});
