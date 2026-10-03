@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { initialValues, toPayBody, fieldErrors } from "../src/web/checkout/formState";
+import { initialValues, toPayBody, fieldErrors, visibleFieldPaths } from "../src/web/checkout/formState";
 import { parseConfig } from "../src/shared/config";
 import { toPublicCheckout } from "../src/shared/public";
 import { payBodySchema } from "../src/shared/submission";
@@ -42,4 +42,47 @@ test("a saved card submission has no token", () => {
   const body = toPayBody(initialValues(c), c, { attemptId, paymentToken: "tok" }) as any;
   expect(body.useSavedCard).toBe(true);
   expect(body.paymentToken).toBeUndefined();
+});
+
+const optionalBillingRequiredShipping = { fields: { billingAddress: "optional", shippingAddress: "required" } };
+const addressKeys = (errors: Record<string, string>) =>
+  Object.keys(errors).filter((k) => k.startsWith("billing.") || k.startsWith("shipping.")).sort();
+
+test("optional billing leaves shipping open, with its errors on the shipping fields", () => {
+  const c = checkout(optionalBillingRequiredShipping);
+  const values = initialValues(c);
+  expect(values.shippingSameAsBilling).toBe(false);
+  expect(addressKeys(fieldErrors(values, c))).toEqual(["shipping.address1", "shipping.city", "shipping.state", "shipping.zip"]);
+});
+
+test("same as billing with optional billing reports missing address parts on the billing fields", () => {
+  const c = checkout(optionalBillingRequiredShipping);
+  const errors = fieldErrors({ ...initialValues(c), shippingSameAsBilling: true }, c);
+  expect(addressKeys(errors)).toEqual(["billing.address1", "billing.city", "billing.state", "billing.zip"]);
+  expect(errors["billing.address1"]).toBe("Enter a street address");
+});
+
+test("same as billing with optional billing filled in has no address errors and ships to billing", () => {
+  const c = checkout(optionalBillingRequiredShipping);
+  const addr = { address1: "1 Main St", address2: "", city: "Austin", state: "TX", zip: "78701", country: "US" };
+  const values = { ...initialValues(c), billing: addr, shippingSameAsBilling: true };
+  expect(addressKeys(fieldErrors(values, c))).toEqual([]);
+  expect((toPayBody(values, c, { attemptId, paymentToken: "tok" }) as any).shipping).toEqual(addr);
+});
+
+test("every error points at a field that is on screen", () => {
+  const modes = ["off", "optional", "required"] as const;
+  const partial = { address1: "", address2: "", city: "Austin", state: "", zip: "", country: "US" };
+  for (const billingAddress of modes) for (const shippingAddress of modes) for (const same of [true, false]) {
+    const c = checkout({
+      fields: { phone: "required", billingAddress, shippingAddress, custom: [{ id: "po", label: "PO number", type: "text", required: true }] },
+      content: { consents: [{ id: "terms", label: "I agree", required: true }] },
+    });
+    const empty = { ...initialValues(c), shippingSameAsBilling: same };
+    for (const values of [empty, { ...empty, billing: partial }, { ...empty, shipping: partial }]) {
+      const visible = visibleFieldPaths(values, c);
+      const hidden = Object.keys(fieldErrors(values, c)).filter((k) => k !== "name" && k !== "customAmount" && !visible.has(k));
+      expect({ billingAddress, shippingAddress, same, hidden }).toEqual({ billingAddress, shippingAddress, same, hidden: [] });
+    }
+  }
 });

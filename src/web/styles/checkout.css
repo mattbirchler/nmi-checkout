@@ -74,7 +74,7 @@
 .checkout[data-theme="dark"] { color-scheme: dark; --field-bg: var(--surface); }
 
 .checkout :where(h1, h2, p, dl, dd) { margin: 0; }
-.checkout :where(input, select, button) { font-family: inherit; }
+:where(.checkout) :where(input, select, button) { font-family: inherit; }
 .checkout .amount { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 
 /* ---------- 2. Test ribbon ---------- */
