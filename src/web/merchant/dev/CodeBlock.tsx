@@ -44,15 +44,10 @@ export function CopyButton({ text, label, className, fallback }: {
   return (
     <>
       <button type="button" className={className} data-copied={copied === "no" ? undefined : copied} onClick={copy}>
-        {copied === "failed" ? (
-          <span className="dev-copy-label"><FailedIcon />Couldn't copy</span>
-        ) : (
-          <>
-            {/* Both labels share one cell, so the button is as wide as the longer and does not move when they swap. */}
-            <span className="dev-copy-label" aria-hidden={copied === "yes"}><CopyIcon />{label}</span>
-            <span className="dev-copy-label" aria-hidden={copied !== "yes"}><CheckIcon />Copied</span>
-          </>
-        )}
+        {/* The three labels share one cell, so the button is as wide as the longest and does not move when they swap. */}
+        <span className="dev-copy-label" aria-hidden={copied !== "no"}><CopyIcon />{label}</span>
+        <span className="dev-copy-label" aria-hidden={copied !== "yes"}><CheckIcon />Copied</span>
+        <span className="dev-copy-label" aria-hidden={copied !== "failed"}><FailedIcon />Couldn't copy</span>
       </button>
       <span className="visually-hidden" role="status">
         {copied === "yes" ? "Copied" : copied === "failed" ? (fallback ? "Couldn't copy. It is selected, so press Ctrl or Command and C." : "Couldn't copy.") : ""}

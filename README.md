@@ -10,7 +10,7 @@ You need [Bun](https://bun.sh). The project was built with Bun 1.4.
 bun install
 ```
 
-Create a `.env` file in the project root with these six variables. Bun loads it on start. The file is gitignored, so keep it that way.
+Copy `.env.example` to `.env` in the project root and fill in these six variables. Bun loads `.env` on start. The file is gitignored, so keep it that way.
 
 | Variable | What it is |
 |---|---|
@@ -33,7 +33,21 @@ bun run dev     # the API and the page on http://localhost:3000
 
 Set `PORT` to use another port. The first time a database is used the server adds four sample checkouts (one per template) and logs how many. That happens once per database: samples you delete stay deleted.
 
-The database is `data/checkout.sqlite`. It is created on start and safe to delete. Columns added to an existing table later are added automatically on start.
+The database is `data/checkout.sqlite`. It is created on start and safe to delete. Columns added to an existing table later are added automatically on start, so an older database keeps working without being deleted.
+
+### Who can reach what
+
+The builder is only for the machine running the server. The list of checkouts, the builder, the templates, the account's surcharge settings and every request that creates, reads, changes or deletes a checkout answer only to requests from this machine (`localhost`). From any other device they return `403`, and the page says "The builder is only available on the computer running it."
+
+The customer's side is open to the network: the checkout page, its surcharge quote, the payment and the receipt. That is what lets you pay a checkout from a phone.
+
+To use the builder from another device, start the server with `ALLOW_REMOTE_BUILDER=1`. **Only do that on a network you trust.** The API has no authentication, so with that setting anyone who can reach the server can read, change and delete every checkout, and switch one to Live. The server logs a warning when it starts this way.
+
+The check uses the address of the connection. If you put a tunnel or a reverse proxy in front of the server on the same machine, every request arrives from `localhost` and the builder is open to whoever can reach the tunnel. Do not expose this concept build that way.
+
+### Limits
+
+Each address can make 10 payment requests and 30 surcharge quotes a minute per checkout. Past that the server answers `429`, nothing is charged, and the checkout page says "Too many attempts. Wait a minute and try again." The customer's attempt is kept, so trying again later cannot charge twice. A checkout takes at most 10 custom fields. The limits live in memory and start again when the server restarts.
 
 ```bash
 bun test            # unit and API tests (the gateway is stubbed)
@@ -47,7 +61,7 @@ Open `http://localhost:3000`. The first page lists your checkouts, each with a m
 1. Choose **New checkout** and pick a template: invoice payment, product order, donation or membership. The builder opens with the editor on the left and the real checkout page on the right.
 2. Edit it. There are five sections: what you're charging, what you collect, content, branding, and payment options (saving a card, and [surcharging](#surcharging)). The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
 3. Click the name in the top bar to rename the checkout. The two icons in the middle of the bar switch the preview between a desktop window and a phone.
-4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. On `localhost` a phone can't reach the address in the QR code, so use your computer's network address there instead.
+4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. The QR code holds the address the builder was opened at, which is `localhost`, and a phone can't reach that. To pay from a phone on the same network, type the link into the phone with your computer's network address in place of `localhost` (for example `http://192.168.1.20:3000/c/...`). The checkout page and the receipt are served to any device. The builder is not: see [Who can reach what](#who-can-reach-what).
 5. Pay it with the test card below. The receipt has its own address, and it keeps working if you later delete the checkout.
 
 The **Test / Live** switch in the top bar decides which gateway account the checkout uses. Switching to Live asks first, and a live checkout is marked "Live: real payments" in the top bar and in the Get link dialog. Leave everything in Test unless you mean to charge a real card.
@@ -70,11 +84,13 @@ curl -X POST http://localhost:3000/api/checkouts \
   }'
 ```
 
-This is a concept API with no authentication. A production integration would also send your API key.
+This is a concept API with no authentication, which is why it only answers to the machine running the server (see [Who can reach what](#who-can-reach-what)). A production integration would also send your API key.
 
 The builder's **Developers** tab writes this request for the checkout you are editing, as curl, JavaScript or Python, and keeps it up to date as you change settings: the lines that changed light up for a moment. It sends only what differs from the defaults, so it stays short. **Run request** posts it and shows the real response, with a link to the checkout it created (named after yours, with "(API)" on the end). If a field in the editor isn't valid, the response is the API's own `422` with the fields to fix.
 
 To offer a returning customer their saved card, pass their Customer Vault ID as `customer.vaultId`. The Developers tab has a field for it, says which card it found, and shows that card in the preview. The vault ID never reaches the checkout page: the customer sees only the card's brand, last four digits and expiry.
+
+**Do not put a Customer Vault ID on a checkout you share in Live mode.** Anyone who has the link can pay with that saved card, because the link is the only thing the page asks for. A vault ID belongs on a checkout made for one customer and sent only to them, and in this concept build it belongs in Test.
 
 To add a surcharge on credit cards, send `"surcharge": { "enabled": true }`. It is accepted only together with `"mode": "live"` and `"fields": { "billingAddress": "required" }`, and never on a subscription. Anything else comes back as a `422` that names the field. See [Surcharging](#surcharging).
 
@@ -111,7 +127,7 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 
 **Turning it on.** In the builder, switch the checkout to Live, open **Payment options** and turn on **Add a surcharge on credit cards**. The line under the switch gives the most a card can be charged: "Up to 3.00% on credit cards. Each card's rate can be lower, and debit cards are never surcharged." Turning it on also sets the billing address to Required and says so, and the billing address then stays at Required in "What you collect" until the switch is off again. When the switch cannot be turned on it says why: the checkout is in Test, it is a subscription, the account is not enrolled, or the account's settings could not be read. Switching the checkout back to Test, or changing it to a subscription, turns surcharging off and says so. The Developers tab shows `"surcharge": { "enabled": true }` in the request. A checkout with surcharging on is marked "Surcharge" in the list.
 
-**What the customer sees.** Before a card is entered, the summary says "A surcharge of up to 3.00% applies to credit cards. Debit cards are not surcharged." The builder's preview shows the page at this point. Once a credit card number is typed, that sentence gives way to the card's own surcharge: a line above the total with its rate, and a total and pay button that include it. The rate is the one quoted for that card, which can be lower than the account's maximum. While the card is being checked, the pay button says "Checking for a card surcharge". For a debit or prepaid card the same place in the summary says "No surcharge on this card" and the total stays as it was. Everything about the surcharge is said in the summary, in one place. The receipt shows the surcharge as its own line.
+**What the customer sees.** Before a card is entered, the summary says "A surcharge of up to 3.00% applies to credit cards. Debit cards are not surcharged." The builder's preview shows the page at this point. Once a credit card number is typed, that sentence gives way to the card's own surcharge: a line above the total with its rate, and a total and pay button that include it. The rate is the one quoted for that card, which can be lower than the account's maximum. While the card is being checked, the pay button says "Checking for a card surcharge". For a debit or prepaid card the same place in the summary says "No surcharge on this card." and the total stays as it was. Everything about the surcharge is said in the summary, in one place. The receipt shows the surcharge as its own line.
 
 **The server checks again.** The amount on the page is never trusted. When the customer pays, the server asks the gateway what this card may be surcharged and charges only if the answer matches what the page showed. If it does not match (the card changed, the address changed, or the rate did), nothing is charged and the customer is shown the new total and asked to confirm it. A customer is never charged a total they did not see.
 
@@ -127,7 +143,7 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 2. Choose **Get link** and open the checkout.
 3. Fill in a billing address in a state that allows surcharging, for example San Francisco, CA 94105.
 4. Type a card number that starts with `454634` (a credit card) and leave the field. The summary shows "Credit card surcharge (2.49%)" of $0.62 and a total of $25.62. Any 16 digits with that start and a valid check digit will do. Do not use a real card.
-5. Replace it with a number that starts with `453978` or `411111`. These are not treated as credit cards, so the summary says "No surcharge on this card" and the total goes back to $25.00.
+5. Replace it with a number that starts with `453978` or `411111`. These are not treated as credit cards, so the summary says "No surcharge on this card." and the total goes back to $25.00.
 6. Close the page without paying, and switch the checkout back to Test.
 
 ### Known limits
@@ -151,9 +167,11 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 - Subscriptions through NMI recurring billing: the first payment is charged at checkout and the schedule starts one interval later.
 - Declines keep what the customer typed. A payment whose outcome is unknown locks the form so it cannot be charged twice, and a repeated request for the same attempt is never charged again.
 - A receipt page that can be printed. It is a snapshot taken at payment time.
-- A test mode ribbon, a loading skeleton, and a "This checkout isn't available" page.
+- A test mode ribbon, a loading skeleton, a "This checkout isn't available" page, and a "Couldn't load this page" page with a button to try again when the checkout could not be fetched.
+- Merchant routes answer only to the machine running the server, and the customer's payment and surcharge quote requests are rate limited. See [Who can reach what](#who-can-reach-what).
 
 ## Not yet built
 
 - Surcharging on subscriptions.
-- Email receipts, refunds, and changes to the payments table without deleting the database.
+- Email receipts and refunds.
+- Authentication for the builder and the API. Until then they answer only to the machine running the server.

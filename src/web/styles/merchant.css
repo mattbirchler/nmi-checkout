@@ -2355,7 +2355,7 @@
   box-shadow: 0 0 0 2px var(--dev-accent);
 }
 
-/* "Copy", then "Copied" for a moment. The two labels share a cell, so the button does not change size. */
+/* "Copy", then "Copied" or "Couldn't copy" for a moment. The labels share a cell, so the button does not change size. */
 :where(.merchant) .dev-copy {
   flex: none;
   display: inline-grid;
@@ -2411,14 +2411,19 @@
   content: "";
   position: absolute;
   inset: 0 0 0 auto;
-  width: 48px;
+  /* Above the code, whose text and line numbers are raised over a changed line's mark. */
+  z-index: 3;
+  width: 56px;
   border-radius: 0 0 var(--m-radius) 0;
-  background: linear-gradient(to right, rgb(15 19 25 / 0), var(--dev-surface) 85%);
+  /* Reaches the block's own color well before the edge, so the last characters plainly fade out. */
+  background: linear-gradient(to right, rgb(15 19 25 / 0), rgb(15 19 25 / 0.82) 45%, var(--dev-surface) 78%);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration) var(--ease-out);
 }
 :where(.merchant) .dev-code-body[data-more]::after { opacity: 1; }
+/* The focus outline is drawn inside the block's edge, so the cue steps in and leaves it whole. */
+:where(.merchant) .dev-code-body:has(.dev-code-scroll:focus-visible)::after { inset: 2px 2px 2px auto; border-radius: 0; }
 
 /* Scrolls both ways: sideways for a long line, which is never wrapped, and down for a long request. */
 :where(.merchant) .dev-code-scroll {
