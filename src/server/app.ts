@@ -1,8 +1,10 @@
 import { parseConfig, type CheckoutConfig } from "../shared/config";
-import { toPublicCheckout, type SavedCard } from "../shared/public";
+import { computeTotals } from "../shared/amount";
+import { toPublicCheckout, type Receipt, type SavedCard } from "../shared/public";
 import { newId, type Db } from "./db";
 import type { Gateway } from "./gateway";
 import type { Keys } from "./env";
+import { handlePay } from "./pay";
 
 export type Deps = { db: Db; gateway: Gateway; keysFor: (mode: "test" | "live") => Keys | null };
 
@@ -76,6 +78,35 @@ export function createRoutes(deps: Deps) {
           if (c?.last4) savedCard = { brand: c.brand, last4: c.last4, exp: c.exp };
         }
         return Response.json(toPublicCheckout(row.id, row.config, keys?.tokenizationKey ?? null, savedCard));
+      },
+    },
+
+    "/api/checkouts/:id/pay": {
+      POST: async (req: Req) => {
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
+        const r = await handlePay(deps, req.params.id!, body.value, ip);
+        return Response.json(r.body, { status: r.status });
+      },
+    },
+
+    "/api/payments/:id/receipt": {
+      GET: (req: Req) => {
+        const p = db.getPayment(req.params.id!);
+        const row = p && p.status === "paid" ? db.getCheckout(p.checkoutId) : null;
+        if (!p || !row) return notFound();
+        const { charge, content, branding, mode } = row.config;
+        const receipt: Receipt = {
+          paymentId: p.id, mode, amount: p.amount,
+          cardBrand: p.cardBrand, cardLast4: p.cardLast4, transactionId: p.transactionId, paidAt: p.createdAt,
+          headline: content.headline, thankYou: content.thankYou, branding,
+          lines: computeTotals(charge, charge.type === "custom" ? p.amount : undefined).lines,
+          subscription: charge.type === "subscription"
+            ? { interval: charge.interval, nextBillingDate: p.nextBillingDate, setupFailed: Boolean(p.subscriptionError) }
+            : null,
+        };
+        return Response.json(receipt);
       },
     },
   };

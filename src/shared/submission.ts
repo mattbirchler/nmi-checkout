@@ -1,0 +1,77 @@
+import { z } from "zod";
+import type { CheckoutConfig, FieldError, FieldMode } from "./config";
+
+const text = (max: number) => z.string().trim().max(max).default("");
+const address = z.object({
+  address1: text(100), address2: text(100), city: text(60),
+  state: text(40), zip: text(20), country: text(2),
+}).default({});
+
+export const payBodySchema = z.object({
+  attemptId: z.string().uuid(),
+  paymentToken: z.string().min(1).max(200).optional(),
+  useSavedCard: z.boolean().default(false),
+  saveCard: z.boolean().default(false),
+  customAmount: z.number().optional(),
+  card: z.object({ brand: z.string().max(20), last4: z.string().regex(/^\d{4}$/) }).optional(),
+  name: text(100), email: text(200), phone: text(40), company: text(100),
+  billing: address, shipping: address,
+  custom: z.record(z.string(), z.union([z.string().max(500), z.boolean()])).default({}),
+  consents: z.array(z.string().max(40)).max(10).default([]),
+});
+export type PayBody = z.infer<typeof payBodySchema>;
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE = /^[+()\-.\s\d]{7,}$/;
+
+export function validateSubmission(
+  config: Pick<CheckoutConfig, "fields" | "content" | "customer">,
+  body: PayBody,
+  hasSavedCard: boolean,
+): FieldError[] {
+  const errors: FieldError[] = [];
+  const add = (field: string, message: string) => errors.push({ field, message });
+  const check = (mode: FieldMode, field: string, value: string, label: string, pattern?: RegExp) => {
+    if (mode === "off") return;
+    if (!value) { if (mode === "required") add(field, `Enter your ${label}`); return; }
+    if (pattern && !pattern.test(value)) add(field, `Enter a valid ${label}`);
+  };
+
+  if (!body.name) add("name", "Enter the name on the card");
+  check(config.fields.email, "email", body.email, "email address", EMAIL);
+  check(config.fields.phone, "phone", body.phone, "phone number", PHONE);
+  check(config.fields.company, "company", body.company, "company name");
+
+  for (const kind of ["billing", "shipping"] as const) {
+    const mode = config.fields[`${kind}Address`];
+    if (mode === "off") continue;
+    const a = body[kind];
+    const started = Boolean(a.address1 || a.city || a.state || a.zip);
+    if (mode === "optional" && !started) continue;
+    if (!a.address1) add(`${kind}.address1`, "Enter a street address");
+    if (!a.city) add(`${kind}.city`, "Enter a city");
+    if (!a.state) add(`${kind}.state`, "Choose a state");
+    if (!a.zip) add(`${kind}.zip`, "Enter a ZIP code");
+  }
+
+  for (const f of config.fields.custom) {
+    const v = body.custom[f.id];
+    if (f.type === "checkbox") {
+      if (f.required && v !== true) add(`custom.${f.id}`, "This box must be checked");
+      continue;
+    }
+    const s = typeof v === "string" ? v.trim() : "";
+    if (!s) { if (f.required) add(`custom.${f.id}`, `Enter ${f.label}`); continue; }
+    if (f.type === "dropdown" && !f.options.includes(s)) add(`custom.${f.id}`, "Choose one of the options");
+  }
+
+  for (const c of config.content.consents) {
+    if (c.required && !body.consents.includes(c.id)) add(`consents.${c.id}`, "Please check this box to continue");
+  }
+
+  const token = Boolean(body.paymentToken);
+  const saved = body.useSavedCard && hasSavedCard;
+  if (token === saved) add("payment", "Enter your card details");
+
+  return errors;
+}

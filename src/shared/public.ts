@@ -1,4 +1,5 @@
-import type { CheckoutConfig } from "./config";
+import type { CheckoutConfig, FieldError } from "./config";
+import type { Totals } from "./amount";
 
 export type SavedCard = { brand: string | null; last4: string; exp: string | null };
 
@@ -23,3 +24,23 @@ export function toPublicCheckout(
     offerSave: config.customer.offerSave,
   };
 }
+
+export type PayResponse =
+  | { status: "paid"; paymentId: string; receiptUrl: string }
+  | { status: "declined" | "error" | "unknown" | "in_progress"; message: string }
+  | { status: "invalid"; errors: FieldError[] };
+
+export type Receipt = {
+  paymentId: string;
+  mode: CheckoutConfig["mode"];
+  amount: number;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  transactionId: string | null;
+  paidAt: string;
+  headline: string;
+  thankYou: string;
+  branding: CheckoutConfig["branding"];
+  lines: Totals["lines"];
+  subscription: { interval: "week" | "month" | "year"; nextBillingDate: string | null; setupFailed: boolean } | null;
+};

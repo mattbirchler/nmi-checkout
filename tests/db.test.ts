@@ -34,3 +34,13 @@ test("payments are unique per attempt", () => {
   expect(p.transactionId).toBe("123");
   expect(p.cardLast4).toBe("1111");
 });
+
+test("vault ids and the payment customer_vault_id column", () => {
+  expect(newId("cv")).toMatch(/^cv_[A-Za-z0-9]{16}$/);
+  const db = createDb(":memory:");
+  db.insertCheckout("co_1", config());
+  db.insertPayment({ id: "pay_1", checkoutId: "co_1", attemptId: "a-1", amount: 100, cardBrand: null, cardLast4: null });
+  expect(db.getPayment("pay_1")!.customerVaultId).toBeNull();
+  db.updatePayment("pay_1", { customerVaultId: "cv_abc" });
+  expect(db.getPayment("pay_1")!.customerVaultId).toBe("cv_abc");
+});

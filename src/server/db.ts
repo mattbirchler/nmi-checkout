@@ -7,12 +7,12 @@ export type PaymentRow = {
   id: string; checkoutId: string; attemptId: string; status: PaymentStatus; amount: number;
   transactionId: string | null; subscriptionId: string | null; subscriptionError: string | null;
   cardBrand: string | null; cardLast4: string | null; message: string | null;
-  nextBillingDate: string | null; createdAt: string;
+  nextBillingDate: string | null; customerVaultId: string | null; createdAt: string;
 };
 type PaymentPatch = Partial<Omit<PaymentRow, "id" | "checkoutId" | "attemptId" | "createdAt">>;
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-export function newId(prefix: "co" | "pay"): string {
+export function newId(prefix: "co" | "pay" | "cv"): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return `${prefix}_${Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("")}`;
 }
@@ -21,7 +21,7 @@ const COLUMNS: Record<keyof PaymentPatch, string> = {
   status: "status", amount: "amount", transactionId: "transaction_id",
   subscriptionId: "subscription_id", subscriptionError: "subscription_error",
   cardBrand: "card_brand", cardLast4: "card_last4", message: "message",
-  nextBillingDate: "next_billing_date",
+  nextBillingDate: "next_billing_date", customerVaultId: "customer_vault_id",
 };
 
 export function createDb(path: string) {
@@ -32,7 +32,7 @@ export function createDb(path: string) {
     id TEXT PRIMARY KEY, checkout_id TEXT NOT NULL, attempt_id TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'pending', amount INTEGER NOT NULL,
     transaction_id TEXT, subscription_id TEXT, subscription_error TEXT,
-    card_brand TEXT, card_last4 TEXT, message TEXT, next_billing_date TEXT,
+    card_brand TEXT, card_last4 TEXT, message TEXT, next_billing_date TEXT, customer_vault_id TEXT,
     created_at TEXT NOT NULL)`);
 
   const toCheckout = (r: any): CheckoutRow => ({
@@ -42,7 +42,7 @@ export function createDb(path: string) {
     id: r.id, checkoutId: r.checkout_id, attemptId: r.attempt_id, status: r.status, amount: r.amount,
     transactionId: r.transaction_id, subscriptionId: r.subscription_id,
     subscriptionError: r.subscription_error, cardBrand: r.card_brand, cardLast4: r.card_last4,
-    message: r.message, nextBillingDate: r.next_billing_date, createdAt: r.created_at,
+    message: r.message, nextBillingDate: r.next_billing_date, customerVaultId: r.customer_vault_id, createdAt: r.created_at,
   });
   const now = () => new Date().toISOString();
 
