@@ -1,5 +1,5 @@
-import { test, expect, afterEach } from "bun:test";
-import { startTestServer, json, STUB_KEYS } from "./helpers";
+import { test, expect, afterEach, spyOn } from "bun:test";
+import { startTestServer, json, stubGateway, STUB_KEYS } from "./helpers";
 import { parseConfig } from "../src/shared/config";
 
 let s: ReturnType<typeof startTestServer>;
@@ -112,5 +112,56 @@ test("templates come back fully parsed and in test mode", async () => {
     expect(parsed).toMatchObject({ ok: true });
     if (parsed.ok) expect(parsed.config).toEqual(t.config);
     expect(t.config.mode).toBe("test");
+  }
+});
+
+const savedCard = async (id: string) => {
+  const res = await fetch(`${s.url}/api/checkouts/${id}/saved-card`);
+  return { res, text: await res.text() };
+};
+
+test("saved card route returns the card for the checkout's vault id, and never the id or the BIN", async () => {
+  s = startTestServer();
+  const { data } = await create({ ...fixed, customer: { vaultId: "vault_ok" } });
+  const { res, text } = await savedCard(data.id);
+  expect(res.status).toBe(200);
+  expect(JSON.parse(text)).toEqual({ savedCard: { brand: "visa", last4: "1111", exp: "1029" } });
+  for (const secret of ["vault_ok", "411111", STUB_KEYS.securityKey, STUB_KEYS.v4Key]) expect(text).not.toContain(secret);
+});
+
+test("saved card route returns null for an unknown vault id, no vault id, or a mode without keys", async () => {
+  s = startTestServer();
+  const unknown = await create({ ...fixed, customer: { vaultId: "vault_made_up" } });
+  const none = await create();
+  const noKeys = await create({ ...fixed, mode: "live", customer: { vaultId: "vault_ok" } });
+  for (const { data } of [unknown, none, noKeys]) {
+    const { res, text } = await savedCard(data.id);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(text)).toEqual({ savedCard: null });
+    expect(text).not.toContain("vault_");
+  }
+});
+
+test("saved card route is 404 for an unknown checkout", async () => {
+  s = startTestServer();
+  expect((await savedCard("co_missing")).res.status).toBe(404);
+});
+
+test("saved card route turns a gateway failure into null and logs it without the key or the vault id", async () => {
+  const gateway = stubGateway();
+  gateway.getVaultCustomer = async (key: string) => { throw new Error(`gateway down for ${key}`); };
+  s = startTestServer({ gateway });
+  const { data } = await create({ ...fixed, customer: { vaultId: "vault_ok" } });
+  const logged: string[] = [];
+  const error = spyOn(console, "error").mockImplementation((...args: unknown[]) => { logged.push(args.join(" ")); });
+  try {
+    const { res, text } = await savedCard(data.id);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(text)).toEqual({ savedCard: null });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain(data.id);
+    for (const secret of [STUB_KEYS.securityKey, "vault_ok"]) expect(logged[0]).not.toContain(secret);
+  } finally {
+    error.mockRestore();
   }
 });

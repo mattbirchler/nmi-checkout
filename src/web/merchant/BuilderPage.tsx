@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import type { CheckoutConfig } from "../../shared/config";
 import { followLink, navigate } from "../navigate";
 import type { Account } from "./api";
 import { describeCharge } from "./describe";
+import { DevelopersPanel, useSavedCardLookup, type SavedCardLookup } from "./dev/DevelopersPanel";
 import { Dialog } from "./Dialog";
 import { BrandingSection, describeBranding } from "./editor/BrandingSection";
 import { ChargeSection } from "./editor/ChargeSection";
@@ -177,14 +178,30 @@ const SECTION_OPEN_MS = 220;
 const TABS = [{ key: "editor", label: "Editor" }, { key: "developers", label: "Developers" }] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
-function EditorPane({ editor, tab, onTab, openSection, onOpen }: {
+function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup }: {
   editor: CheckoutEditor; tab: TabKey; onTab: (tab: TabKey) => void; openSection: SectionId; onOpen: (id: SectionId) => void;
+  lookup: SavedCardLookup;
 }) {
   // The headers describe the checkout as it is saved. A half-typed value is not a charge that can be described.
   const config = editor.validConfig!;
   const ids = useId();
   const tabs = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const devScroller = useRef<HTMLDivElement>(null);
+
+  // Both tabs stay mounted and only one is shown. Each is put back where it was scrolled to when it was left,
+  // which a hidden element does not promise to remember on its own.
+  const scrolled = useRef<Record<TabKey, number>>({ editor: 0, developers: 0 });
+  const paneOf = (key: TabKey) => (key === "editor" ? scroller : devScroller).current;
+  function show(next: TabKey) {
+    if (next === tab) return;
+    scrolled.current[tab] = paneOf(tab)?.scrollTop ?? 0;
+    onTab(next);
+  }
+  useLayoutEffect(() => {
+    const pane = paneOf(tab);
+    if (pane) pane.scrollTop = scrolled.current[tab];
+  }, [tab]);
 
   // Sections changing height under a pane that was scrolled leave it wherever the arithmetic lands: the open
   // section's header out of sight above, or some header cut through by the pane's top edge. Once the sections
@@ -212,7 +229,7 @@ function EditorPane({ editor, tab, onTab, openSection, onOpen }: {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
     const next: TabKey = tab === "editor" ? "developers" : "editor";
-    onTab(next);
+    show(next);
     tabs.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   }
 
@@ -222,31 +239,27 @@ function EditorPane({ editor, tab, onTab, openSection, onOpen }: {
         {TABS.map((t) => (
           <button
             key={t.key} type="button" role="tab" className="editor-tab" data-tab={t.key}
-            id={`${ids}-tab-${t.key}`} aria-controls={`${ids}-panel`}
+            id={`${ids}-tab-${t.key}`} aria-controls={`${ids}-panel-${t.key}`}
             aria-selected={tab === t.key} tabIndex={tab === t.key ? 0 : -1}
-            onClick={() => onTab(t.key)}
+            onClick={() => show(t.key)}
           >
             {t.label}
           </button>
         ))}
       </div>
 
-      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-tab-${tab}`} ref={scroller}>
-        {tab === "editor" ? (
-          SECTIONS.map((s) => (
-            <Section
-              key={s.id} id={s.id} title={s.title} summary={s.summary(config)}
-              open={openSection === s.id} onToggle={() => onOpen(s.id)}
-            >
-              <SectionBody id={s.id} editor={editor} />
-            </Section>
-          ))
-        ) : (
-          <div className="editor-soon">
-            <p className="editor-soon-title">Coming next</p>
-            <p>Create and update checkouts from your own code.</p>
-          </div>
-        )}
+      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-editor`} aria-labelledby={`${ids}-tab-editor`} hidden={tab !== "editor"} ref={scroller}>
+        {SECTIONS.map((s) => (
+          <Section
+            key={s.id} id={s.id} title={s.title} summary={s.summary(config)}
+            open={openSection === s.id} onToggle={() => onOpen(s.id)}
+          >
+            <SectionBody id={s.id} editor={editor} />
+          </Section>
+        ))}
+      </div>
+      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-developers`} aria-labelledby={`${ids}-tab-developers`} hidden={tab !== "developers"} ref={devScroller}>
+        <DevelopersPanel editor={editor} active={tab === "developers"} lookup={lookup} />
       </div>
     </aside>
   );
@@ -343,6 +356,7 @@ const FOCUS_SETTLE_MS = SECTION_OPEN_MS + 60;
 
 export function BuilderPage({ id }: { id: string }) {
   const editor = useCheckoutEditor(id);
+  const lookup = useSavedCardLookup(id, editor);
   // The desktop page where the window has room to show it at a readable size, else the phone.
   const [device, setDevice] = useState<PreviewDevice>(() => defaultDevice(window.innerWidth));
   const [tab, setTab] = useState<TabKey>("editor");
@@ -444,9 +458,9 @@ export function BuilderPage({ id }: { id: string }) {
         </>
       )}
     >
-      <div className="builder-body" inert={gone}>
-        <EditorPane editor={editor} tab={tab} onTab={setTab} openSection={openSection} onOpen={setOpenSection} />
-        <Preview config={validConfig} id={id} device={device} />
+      <div className="builder-body" inert={gone} data-tab={tab}>
+        <EditorPane editor={editor} tab={tab} onTab={setTab} openSection={openSection} onOpen={setOpenSection} lookup={lookup} />
+        <Preview config={validConfig} id={id} device={device} savedCard={lookup.state === "found" ? lookup.card : null} />
       </div>
       {leave.dialog}
     </BuilderFrame>

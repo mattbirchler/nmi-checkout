@@ -54,9 +54,9 @@ The **Test / Live** switch in the top bar decides which gateway account the chec
 
 To delete a checkout, or copy its link without opening it, use the menu on its card in the list.
 
-## Create a checkout from code
+## API
 
-Post a configuration to the API. The response has the checkout's `id` and the `url` to send to a customer.
+Everything the builder sets is one API call. Post a configuration to `POST /api/checkouts`, and the response has the checkout's `id` and the `url` to send to a customer. This is a fixed-amount checkout:
 
 ```bash
 curl -X POST http://localhost:3000/api/checkouts \
@@ -70,6 +70,12 @@ curl -X POST http://localhost:3000/api/checkouts \
   }'
 ```
 
+This is a concept API with no authentication. A production integration would also send your API key.
+
+The builder's **Developers** tab writes this request for the checkout you are editing, as curl, JavaScript or Python, and keeps it up to date as you change settings: the lines that changed light up for a moment. It sends only what differs from the defaults, so it stays short. **Run request** posts it and shows the real response, with a link to the checkout it created (named after yours, with "(API)" on the end). If a field in the editor isn't valid, the response is the API's own `422` with the fields to fix.
+
+To offer a returning customer their saved card, pass their Customer Vault ID as `customer.vaultId`. The Developers tab has a field for it, says which card it found, and shows that card in the preview. The vault ID never reaches the checkout page: the customer sees only the card's brand, last four digits and expiry.
+
 Amounts are in cents. The other charge types are `items` (line items with tax and shipping), `custom` (the customer chooses the amount) and `subscription`. There is a working example of each in `src/shared/templates.ts`, which the server uses to seed a first run. The full schema is in `src/shared/config.ts`.
 
 Other endpoints:
@@ -78,6 +84,7 @@ Other endpoints:
 - `PATCH /api/checkouts/:id` merges a partial configuration into an existing checkout. Receipts for payments already made do not change.
 - `DELETE /api/checkouts/:id` deletes a checkout. Its link stops working, and receipts for payments already made stay.
 - `GET /api/templates` returns the four templates as complete configurations.
+- `GET /api/checkouts/:id/saved-card` returns `{ "savedCard": { "brand", "last4", "exp" } }` for the checkout's vault ID, or `{ "savedCard": null }`. It is what the builder uses, and it never returns the vault ID.
 
 ## Test cards
 
@@ -92,6 +99,7 @@ An amount under $1.00 is declined, which is how to see the decline message.
 ## What works
 
 - The builder: a list of checkouts, four templates, a visual editor with a live preview of the real page at desktop and phone sizes, automatic saving, and "Get link" with a QR code.
+- The Developers panel: the exact API request for the checkout being edited in curl, JavaScript and Python, updated live with the changed lines highlighted, a "Run request" button that shows the real response, and a Customer Vault ID field that puts the customer's saved card in the preview.
 - Four charge types: a fixed amount, line items with tax and shipping, an amount the customer chooses (with a minimum and suggested amounts), and a subscription.
 - The amount is always worked out on the server from the stored configuration.
 - Card fields from Collect.js, styled to match the page. Card numbers never reach this server.
@@ -105,6 +113,5 @@ An amount under $1.00 is declined, which is how to see the decline message.
 
 ## Not yet built
 
-- The Developers panel, which shows the API calls behind each checkout.
 - Surcharging. The configuration has a `surcharge.enabled` flag, but it is rejected on test and subscription checkouts and nothing reads it yet.
 - Email receipts, refunds, and changes to the payments table without deleting the database.

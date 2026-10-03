@@ -1,9 +1,12 @@
 import type { CheckoutConfig, FieldError } from "../../shared/config";
+import type { SavedCard } from "../../shared/public";
 
 export type CheckoutView = { id: string; url: string; config: CheckoutConfig };
 export type CheckoutSummary = CheckoutView & { createdAt: string; updatedAt: string };
 export type Account = { modes: { test: boolean; live: boolean } };
 export type MerchantTemplate = { key: string; label: string; description: string; config: CheckoutConfig };
+/** The API's answer to a request, whatever it was: the status and the body as sent. */
+export type ApiResponse = { status: number; statusText: string; body: unknown };
 export type PatchResult = { ok: true; config: CheckoutConfig } | { ok: false; errors: FieldError[] };
 
 const path = (id: string) => `/api/checkouts/${encodeURIComponent(id)}`;
@@ -24,6 +27,9 @@ async function expectOk(res: Response): Promise<Response> {
   if (!res.ok) throw new HttpError(res.status);
   return res;
 }
+
+/** HTTP/2 sends no reason phrase, so the ones this API uses are written out. */
+const STATUS_TEXT: Record<number, string> = { 201: "Created", 400: "Bad Request", 422: "Unprocessable Entity" };
 
 export const merchantApi = {
   async listCheckouts(): Promise<CheckoutSummary[]> {
@@ -57,6 +63,24 @@ export const merchantApi = {
     const res = await fetch(path(id), { method: "DELETE" });
     // Already gone is what the caller wanted.
     if (res.status !== 404) await expectOk(res);
+  },
+
+  /**
+   * Posts a request body to the create endpoint exactly as a developer's own code would, and hands back the
+   * answer as it came: a 422 with its field errors is a result here, not a failure. Rejects only with no answer.
+   */
+  async runCreate(body: unknown): Promise<ApiResponse> {
+    const res = await fetch("/api/checkouts", json("POST", body));
+    const text = await res.text();
+    let parsed: unknown = text;
+    try { parsed = JSON.parse(text); } catch { /* Not JSON: shown as the text it is. */ }
+    return { status: res.status, statusText: STATUS_TEXT[res.status] ?? res.statusText, body: parsed };
+  },
+
+  /** The card saved under the checkout's vault ID as it is stored now, or null. Never the vault ID itself. */
+  async getSavedCard(id: string): Promise<SavedCard | null> {
+    const res = await expectOk(await fetch(`${path(id)}/saved-card`));
+    return (await res.json()).savedCard;
   },
 
   async getAccount(): Promise<Account> {

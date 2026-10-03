@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { CheckoutConfig } from "../../shared/config";
-import { toPublicCheckout } from "../../shared/public";
+import { toPublicCheckout, type SavedCard } from "../../shared/public";
 import { CheckoutPage } from "../checkout/CheckoutPage";
 import { frameFor, type PreviewDevice } from "./previewFrame";
 
@@ -9,6 +9,8 @@ type Props = {
   config: CheckoutConfig;
   id: string;
   device: PreviewDevice;
+  /** The card a returning customer would be offered, when the checkout names one. The vault ID itself never comes here. */
+  savedCard: SavedCard | null;
 };
 
 /** How long the frame takes to change shape. The stylesheet's transition uses the same figure. */
@@ -35,10 +37,10 @@ const MoreIcon = () => (
  * The real checkout page, in a browser window or a phone. The page stays mounted while the configuration
  * and the device change, so anything typed into it while exploring is kept.
  */
-export function Preview({ config, id, device }: Props) {
+export function Preview({ config, id, device, savedCard }: Props) {
   const pane = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null);
-  const checkout = useMemo(() => toPublicCheckout(id, config, "preview", null), [id, config]);
+  const checkout = useMemo(() => toPublicCheckout(id, config, "preview", savedCard), [id, config, savedCard]);
 
   useLayoutEffect(() => {
     const el = pane.current!;
@@ -103,7 +105,8 @@ export function Preview({ config, id, device }: Props) {
             </span>
           </div>
           <div className="preview-screen" ref={screen}>
-            <CheckoutPage checkout={checkout} preview />
+            {/* The page decides which card is selected when it opens, so a saved card arriving or leaving opens it afresh. */}
+            <CheckoutPage key={savedCard ? "returning" : "new"} checkout={checkout} preview />
           </div>
           <div className="preview-home" aria-hidden="true" />
         </div>

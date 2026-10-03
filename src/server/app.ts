@@ -35,6 +35,18 @@ export function createRoutes(deps: Deps) {
 
   const templates = parsedTemplates();
 
+  /**
+    The card saved under the checkout's vault ID, as the customer is shown it: brand, last four and expiry.
+    Null without a vault ID, without keys for the checkout's mode, or when the gateway has no such customer.
+    The vault ID and the BIN stay here.
+  */
+  async function savedCardFor(config: CheckoutConfig): Promise<SavedCard | null> {
+    const keys = keysFor(config.mode);
+    if (!keys || !config.customer.vaultId) return null;
+    const c = await gateway.getVaultCustomer(keys.securityKey, config.customer.vaultId);
+    return c?.last4 ? { brand: c.brand, last4: c.last4, exp: c.exp } : null;
+  }
+
   return {
     "/api/health": { GET: () => Response.json({ ok: true }) },
 
@@ -85,12 +97,24 @@ export function createRoutes(deps: Deps) {
         const row = db.getCheckout(req.params.id!);
         if (!row) return notFound();
         const keys = keysFor(row.config.mode);
-        let savedCard: SavedCard | null = null;
-        if (keys && row.config.customer.vaultId) {
-          const c = await gateway.getVaultCustomer(keys.securityKey, row.config.customer.vaultId);
-          if (c?.last4) savedCard = { brand: c.brand, last4: c.last4, exp: c.exp };
-        }
+        const savedCard = await savedCardFor(row.config);
         return Response.json(toPublicCheckout(row.id, row.config, keys?.tokenizationKey ?? null, savedCard));
+      },
+    },
+
+    // For the builder: the card a returning customer would be offered. Only what the checkout page itself shows.
+    "/api/checkouts/:id/saved-card": {
+      GET: async (req: Req) => {
+        const row = db.getCheckout(req.params.id!);
+        if (!row) return notFound();
+        let savedCard: SavedCard | null = null;
+        try {
+          savedCard = await savedCardFor(row.config);
+        } catch (e) {
+          // The error's name only. Its message could carry details of the request, and the request holds the security key.
+          console.error(`[saved-card] ${row.id} lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);
+        }
+        return Response.json({ savedCard });
       },
     },
 
