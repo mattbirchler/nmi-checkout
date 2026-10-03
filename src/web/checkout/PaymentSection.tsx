@@ -16,8 +16,8 @@ type Props = {
   preview: boolean;
   /** A payment is in flight or finished: the card fields cannot be reached. */
   locked: boolean;
-  /** Set only where a surcharge can apply: the most a card could carry, and what the card in hand does. */
-  surcharge?: { displayPercent: string; shown: Quote; checking: boolean };
+  /** Set only where a surcharge can apply: what the card in hand carries. */
+  surcharge?: { shown: Quote; checking: boolean };
   values: FormValues;
   onChange: (patch: Partial<FormValues>) => void;
   errors: Record<string, string>;

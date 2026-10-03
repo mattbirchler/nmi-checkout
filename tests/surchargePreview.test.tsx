@@ -16,8 +16,10 @@ const live = { mode: "live", fields: { billingAddress: "required" }, surcharge: 
 test("the preview of a checkout that can surcharge shows the disclosure and no surcharge", () => {
   const html = renderToStaticMarkup(<CheckoutPage checkout={checkout(live, { displayPercent: "3.00" })} preview />);
   expect(html).toContain(DISCLOSURE);
+  // The note by the card fields has nothing to say before there is a card: the disclosure is the summary's.
   expect(html).toContain('class="surcharge-notice"');
-  expect(html).toContain('data-state="advance"');
+  expect(html).toContain('data-state="idle"');
+  expect(/class="surcharge-notice"[^>]*>(.*?)<\/p>/.exec(html)?.[1]).not.toContain("surcharge of up to");
   // The row's place is there and empty: no amount, and not marked as shown.
   expect(html).toContain('data-slot="surcharge"');
   expect(html).not.toContain('data-slot="surcharge" data-shown');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react";
 import type { PublicCheckout } from "../../shared/public";
 import { computeTotals, formatMoney, parseAmountInput, toGatewayAmount, type Totals } from "../../shared/amount";
 import { themeVars } from "./theme";
@@ -7,7 +7,7 @@ import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formSt
 import { fetchSurchargeQuote, submitPayment } from "./api";
 import { payOutcome, TOTAL_CHANGED, type PayOutcome } from "./payOutcome";
 import {
-  NO_SURCHARGE, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, reconcile, shownSurcharge, surchargeFromCard, surchargeHint, surchargeReducer,
+  NO_SURCHARGE, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, quoteSource, reconcile, settleRequote, shownSurcharge, surchargeReducer,
   type SurchargeEvent,
 } from "./surchargeState";
 import { attemptStore, sessionAttemptStorage } from "./attemptStore";
@@ -112,19 +112,23 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   // Without an amount there is nothing for a surcharge to be a share of, so none is shown.
   const fee = base === null ? NO_SURCHARGE : shownSurcharge(feeState);
 
-  // A typed card: Collect.js looks the number up as it is entered, and again when the amount or address changes.
+  // A typed card: Collect.js looks the number up once it is complete, and again when the amount or address changes.
+  // Its `surcharge` block is the figure when there is one. Without one the card's BIN says where the figure comes from.
+  const source = useMemo(() => quoteSource(card.lookup), [card.lookup]);
   useEffect(() => {
-    if (!surchargeable || preview || useSaved) return;
-    if (card.quoting) dispatchFee({ type: "stale" });
-    else if (card.lookup) dispatchFee({ type: "quoted", card: card.lookup.bin ?? "", quote: surchargeFromCard(card.lookup) });
-    else dispatchFee({ type: "reset" });
-  }, [surchargeable, preview, useSaved, card.lookup, card.quoting, dispatchFee]);
+    if (!surchargeable || preview || useSaved || source.from === "server") return;
+    if (source.from === "nothing") dispatchFee({ type: "reset" });
+    else if (source.from === "block" && card.quoting) dispatchFee({ type: "stale" });
+    else dispatchFee({ type: "quoted", from: source.from === "block" ? "block" : "bin", card: source.card, quote: source.quote });
+  }, [surchargeable, preview, useSaved, source, card.quoting, dispatchFee]);
 
-  // The saved card: the server quotes it from the card on file. Asked again when the amount or the address changes.
-  const quoteFor = surchargeable && !preview && useSaved ? JSON.stringify([base, address1.trim(), city.trim(), state, zip.trim()]) : null;
+  // The server's quote: for the saved card (from the card on file), and for a typed card that Collect.js gave no
+  // surcharge block for (from its BIN). Asked again when the card, the amount or the address changes.
+  const asking = !surchargeable || preview ? null : useSaved ? "saved" : source.from === "server" ? source.bin : null;
+  const quoteFor = asking === null ? null : JSON.stringify([asking, base, address1.trim(), city.trim(), state, zip.trim()]);
   useEffect(() => {
     if (quoteFor === null) return;
-    const [amount, street, town, region, postal] = JSON.parse(quoteFor) as [number | null, string, string, string, string];
+    const [who, amount, street, town, region, postal] = JSON.parse(quoteFor) as [string, number | null, string, string, string, string];
     // The server quotes on a full address. Until there is one, and an amount, there is nothing to ask.
     if (amount === null || !street || !town || !region || !postal) { dispatchFee({ type: "reset" }); return; }
     dispatchFee({ type: "stale" });
@@ -133,9 +137,12 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     const timer = setTimeout(() => {
       fetchSurchargeQuote(
         checkout.id,
-        { billing: { address1: street, city: town, state: region, zip: postal }, ...(charge.type === "custom" ? { customAmount: amount } : {}) },
+        {
+          ...(who === "saved" ? { card: "saved" } : { card: "new", bin: who }),
+          billing: { address1: street, city: town, state: region, zip: postal }, ...(charge.type === "custom" ? { customAmount: amount } : {}),
+        },
         abort.signal,
-      ).then((quote) => { if (current) dispatchFee({ type: "quoted", card: "saved", quote }); });
+      ).then((quote) => { if (current) dispatchFee({ type: "quoted", from: "bin", card: who, quote }); });
     }, QUOTE_DEBOUNCE);
     return () => { current = false; clearTimeout(timer); abort.abort(); };
   }, [quoteFor, checkout.id, charge.type, dispatchFee]);
@@ -215,7 +222,20 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
       // the token is the freshest: if the screen shows a different one, it is shown first and nothing is sent.
       let surcharge = shownSurcharge(feeNow.current).amount;
       if (tokenized && (surchargeable || feeNow.current.server)) {
-        const fresh = reconcile(feeNow.current, tokenized);
+        let fresh: ReturnType<typeof reconcile> | ReturnType<typeof settleRequote> =
+          reconcile(feeNow.current, { surcharge: tokenized.surcharge, bin: tokenized.card.bin });
+        if (fresh.action === "requote") {
+          // The card that was tokenized is not the card the figure on screen is for. Its own figure is fetched
+          // now; the form passed validation, so the address and the amount are complete.
+          const quote = await fetchSurchargeQuote(checkout.id, {
+            card: "new", bin: fresh.bin,
+            billing: { address1: address1.trim(), city: city.trim(), state, zip: zip.trim() },
+            ...(charge.type === "custom" && base !== null ? { customAmount: base } : {}),
+          });
+          const settled = settleRequote(feeNow.current, fresh.bin, quote);
+          if (settled.action === "send") setFeeState(settled.state);
+          fresh = settled;
+        }
         if (fresh.action === "confirm") {
           setFeeState(fresh.state);
           const { amount, percent } = shownSurcharge(fresh.state);
@@ -325,7 +345,6 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
               shownTotal={shownTotal}
               // A surcharge the server named is shown even where the page did not expect one.
               surcharge={surchargeable || fee.amount > 0 ? fee : undefined}
-              surchargeHint={checkout.surcharge ? surchargeHint(fee, feeState.pending, checkout.surcharge.displayPercent) : undefined}
               customAmountSlot={charge.type === "custom" && checkout.tokenizationKey !== null
                 ? <AmountInput charge={charge} formId={formId} disabled={locked} {...form} />
                 : undefined}
@@ -377,9 +396,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                   <Section slot="payment" title="Payment">
                     <PaymentSection
                       checkout={checkout} card={card} preview={preview} locked={locked}
-                      surcharge={checkout.surcharge
-                        ? { displayPercent: checkout.surcharge.displayPercent, shown: fee, checking: feeState.pending }
-                        : undefined}
+                      surcharge={surchargeable ? { shown: fee, checking: feeState.pending } : undefined}
                       {...form}
                     />
                   </Section>

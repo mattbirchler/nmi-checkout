@@ -28,11 +28,17 @@ export async function submitPayment(id: string, body: unknown): Promise<unknown>
 }
 
 /**
- * The surcharge the saved card would carry, by the same check the pay route runs. Any failure is no surcharge:
+ * The surcharge a card would carry, by the same check the pay route runs. Any failure is no surcharge:
  * the server checks again at payment, and a surcharge check never holds up a sale.
  */
 export async function fetchSurchargeQuote(
-  id: string, body: { billing: { address1: string; city: string; state: string; zip: string }; customAmount?: number }, signal?: AbortSignal,
+  id: string,
+  body: {
+    /** The saved card is quoted on the card on file. A typed card is quoted on its BIN, as Collect.js reports it. */
+    card: "saved" | "new"; bin?: string;
+    billing: { address1: string; city: string; state: string; zip: string }; customAmount?: number;
+  },
+  signal?: AbortSignal,
 ): Promise<Quote> {
   try {
     const res = await fetch(`/api/checkouts/${encodeURIComponent(id)}/surcharge-quote`, {

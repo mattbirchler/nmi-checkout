@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import type { PublicCheckout } from "../../shared/public";
 import { formatMoney, type Totals } from "../../shared/amount";
-import { NO_SURCHARGE, surchargeHint as hintFor, surchargeLabel, type Quote } from "./surchargeState";
+import { includesSurcharge, surchargeHint, surchargeLabel, type Quote } from "./surchargeState";
 
 type Charge = PublicCheckout["charge"];
 type Subscription = Extract<Charge, { type: "subscription" }>;
@@ -17,8 +17,6 @@ type Props = {
    * there is an amount to show, so nothing moves when it arrives. Leave it out where surcharging does not apply.
    */
   surcharge?: Quote;
-  /** What to say in the surcharge row's place while there is no surcharge: see `surchargeHint`. */
-  surchargeHint?: string;
   /** The amount input for custom checkouts. */
   customAmountSlot?: ReactNode;
 };
@@ -56,14 +54,12 @@ function Row({ label, detail, amount, kind }: { label: string; detail?: string; 
   );
 }
 
-/** The note that stands in the surcharge line's place, and the longest thing it can say. */
-type Hint = { text: string; longest: string };
-
 /**
- * The surcharge on its own line. It shares its place with a short note for when there is no surcharge, so the
- * place is always taken and nothing below it moves. On the way out the line keeps its last figures.
+ * The surcharge on its own line. It shares its place with the disclosure of what a credit card could be charged,
+ * which shows while there is no surcharge, so the place is always taken and nothing below it moves. On the way
+ * out the line keeps its last figures.
  */
-function SurchargeRow({ quote, hint }: { quote: Quote; hint?: Hint }) {
+function SurchargeRow({ quote, hint }: { quote: Quote; hint?: string }) {
   const last = useRef(quote);
   const shown = quote.amount > 0;
   if (shown) last.current = quote;
@@ -74,10 +70,7 @@ function SurchargeRow({ quote, hint }: { quote: Quote; hint?: Hint }) {
       <dd className="amount" aria-hidden={shown ? undefined : true}>{amount > 0 ? formatMoney(amount) : ""}</dd>
       {hint && (
         <dd className="summary-surcharge-hint" aria-hidden={shown ? true : undefined}>
-          {/* Never seen: it keeps the row as tall as its longest sentence, whichever one is showing. */}
-          <span className="summary-surcharge-sizer" aria-hidden="true">{hint.longest}</span>
-          {/* Keyed, so a new sentence fades in. */}
-          <span key={hint.text}>{hint.text}</span>
+          {hint}
         </dd>
       )}
     </div>
@@ -88,7 +81,7 @@ function SurchargeRow({ quote, hint }: { quote: Quote; hint?: Hint }) {
 const LONG_ORDER = 6;
 
 /** Lines and totals. Rendered inline on wide layouts and inside the Details toggle on narrow ones. */
-function Breakdown({ charge, totals, total, surcharge, hint }: { charge: Charge; totals: Totals; total: number; surcharge?: Quote; hint?: Hint }) {
+function Breakdown({ charge, totals, total, surcharge, hint }: { charge: Charge; totals: Totals; total: number; surcharge?: Quote; hint?: string }) {
   if (charge.type !== "items") {
     const line = totals.lines[0]!;
     // Where a surcharge can apply, a single charge is set out like an order: its line, the surcharge, the total.
@@ -133,10 +126,9 @@ function Breakdown({ charge, totals, total, surcharge, hint }: { charge: Charge;
   );
 }
 
-export function Summary({ checkout, totals, shownTotal, surcharge, surchargeHint, customAmountSlot }: Props) {
-  const hint: Hint | undefined = checkout.surcharge && surchargeHint !== undefined
-    ? { text: surchargeHint, longest: hintFor(NO_SURCHARGE, false, checkout.surcharge.displayPercent) }
-    : undefined;
+export function Summary({ checkout, totals, shownTotal, surcharge, customAmountSlot }: Props) {
+  // The one place the page says what a credit card could be surcharged.
+  const hint = checkout.surcharge && surcharge ? surchargeHint(checkout.surcharge.displayPercent) : undefined;
   const { charge } = checkout;
   const per = charge.type === "subscription" ? PER[charge.interval] : null;
   const description = charge.type === "items" ? "" : charge.description;
@@ -191,6 +183,14 @@ export function Summary({ checkout, totals, shownTotal, surcharge, surchargeHint
           </summary>
           <Breakdown charge={charge} totals={totals} total={shownTotal ?? totals.total} surcharge={surcharge} hint={hint} />
         </details>
+      )}
+
+      {/* Narrow screens keep the lines behind Details, so the disclosure, and then the surcharge itself, sit under the bar. */}
+      {totals && charge.type !== "custom" && surcharge && hint && (
+        <p className="summary-bar-note" data-shown={surcharge.amount > 0 || undefined}>
+          <span className="summary-bar-note-sizer" aria-hidden="true">{hint}</span>
+          <span key={surcharge.amount > 0 ? "applied" : "advance"}>{surcharge.amount > 0 ? includesSurcharge(surcharge) : hint}</span>
+        </p>
       )}
 
       {totals && (charge.type === "items" || (surcharge && charge.type === "fixed")) && (

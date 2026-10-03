@@ -24,7 +24,7 @@ type FieldName = "ccnumber" | "ccexp" | "cvv";
 /** What Collect.js is told so it can quote a surcharge: the amount before any surcharge as "25.00", and where the customer is. */
 export type SurchargeInputs = { price: string; state: string; zip: string };
 /** The card Collect.js last looked up while the number was typed. `surcharge` is there only on an enrolled account. */
-export type CardLookup = { surcharge?: CardSurcharge; type?: string; bin?: string };
+export type CardLookup = { surcharge?: CardSurcharge; type?: string; bin?: string; category?: string };
 /** `surcharge` is the block from the tokenization callback: the quote for the card and amount actually tokenized. */
 type Tokenized = { token: string; card: { brand: string; last4: string; bin: string }; surcharge?: CardSurcharge };
 
@@ -159,7 +159,7 @@ export function useCardFields(opts: {
             if (!live()) return;
             const known = typeof found === "object" && found !== null && (text(found.bin) ?? text(found.type)) !== undefined;
             cardSeen.current = known;
-            setLookup(known ? { surcharge: found.surcharge, type: text(found.type), bin: text(found.bin) } : null);
+            setLookup(known ? { surcharge: found.surcharge, type: text(found.type), bin: text(found.bin), category: text(found.category) } : null);
             endRequote();
             // A change still waiting out its debounce keeps the quote marked as out of date.
             if (!wanted.current || sent.current === inputsKey(wanted.current)) setQuoting(false);

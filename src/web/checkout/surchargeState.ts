@@ -37,9 +37,33 @@ export function quoteFromServer(surcharge: number, percent: number | null, note:
   return surcharge > 0 ? { amount: surcharge, percent, note: "none" } : note === "not_credit" ? { ...NO_SURCHARGE, note } : NO_SURCHARGE;
 }
 
+/**
+  Where the figure for a card being typed comes from. A `surcharge` block from Collect.js is used as it is. Without
+  one (some accounts never get one), a debit or prepaid card is known to carry none, and any other card with a
+  usable BIN is quoted by the server. `card` is the BIN the figure is for.
+*/
+export type QuoteSource =
+  | { from: "block" | "category"; card: string; quote: Quote }
+  | { from: "server"; bin: string }
+  | { from: "nothing" };
+
+const usableBin = (bin: unknown): bin is string => typeof bin === "string" && /^\d{6,8}$/.test(bin);
+
+export function quoteSource(lookup: { surcharge?: CardSurcharge; bin?: string; category?: string; type?: string } | null | undefined): QuoteSource {
+  if (!lookup) return { from: "nothing" };
+  if (typeof lookup.surcharge === "object" && lookup.surcharge !== null)
+    return { from: "block", card: lookup.bin ?? "", quote: surchargeFromCard(lookup) };
+  if (!usableBin(lookup.bin)) return { from: "nothing" };
+  if (lookup.category === "debit" || lookup.category === "prepaid")
+    return { from: "category", card: lookup.bin, quote: { amount: 0, percent: null, note: "not_credit" } };
+  return { from: "server", bin: lookup.bin };
+}
+
 export type SurchargeState = {
   /** The card the quote is for (its BIN, or "saved"). A different card starts afresh. */
   card: string;
+  /** True when the quote was read from a Collect.js `surcharge` block, which tokenization then repeats. */
+  fromBlock: boolean;
   /** The latest figure for this card, amount and address. */
   quote: Quote;
   /** A newer figure has been asked for: the one in hand is out of date, so it is not shown and cannot be paid. */
@@ -50,11 +74,14 @@ export type SurchargeState = {
   changes: number;
 };
 
-export const initialSurcharge: SurchargeState = { card: "", quote: NO_SURCHARGE, pending: false, server: null, changes: 0 };
+export const initialSurcharge: SurchargeState = { card: "", fromBlock: false, quote: NO_SURCHARGE, pending: false, server: null, changes: 0 };
 
 export type SurchargeEvent =
-  /** A figure arrived: a Collect.js lookup for the card being typed, or the server's quote for the saved card. */
-  | { type: "quoted"; card: string; quote: Quote }
+  /**
+    A figure arrived for `card` (a BIN, or "saved"): from a Collect.js `surcharge` block, or from what the BIN
+    says (the server's quote for it, or a card category that carries no surcharge).
+  */
+  | { type: "quoted"; from: "block" | "bin"; card: string; quote: Quote }
   /** The amount or the address changed, or the saved card was chosen: a new figure is on its way. */
   | { type: "stale" }
   /** There is nothing to quote, or the quote never came: no surcharge. */
@@ -69,7 +96,7 @@ export function surchargeReducer(state: SurchargeState, event: SurchargeEvent): 
     case "quoted": {
       const sameCard = event.card === state.card;
       return {
-        card: event.card, quote: event.quote, pending: false,
+        card: event.card, fromBlock: event.from === "block", quote: event.quote, pending: false,
         server: sameCard ? state.server : null, changes: sameCard ? state.changes : 0,
       };
     }
@@ -97,18 +124,46 @@ export const canPay = (state: SurchargeState): boolean => !state.pending;
 const CHANGES_BEFORE_GIVING_UP = 2;
 export const gaveUp = (state: SurchargeState): boolean => state.changes >= CHANGES_BEFORE_GIVING_UP;
 
+/** Six digits of a number and eight digits of the same number are the same card. */
+const sameCard = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+
 /**
-  What to do with the figure tokenization returned, which is the freshest one for a typed card. It is sent only
-  when it is the figure on screen. Otherwise the screen is brought up to date and the customer confirms first.
-  A figure the server has already given for this card is sent as it is.
+  What to do at payment with the card that was actually tokenized. The figure sent must be the one for that card
+  and the one on screen.
+  - A figure the server has already given for this payment is sent as it is.
+  - A `surcharge` block from tokenization is the freshest figure: sent when it is the one on screen, shown first
+    when it is not. A block that was there while typing and is gone at tokenization is no surcharge.
+  - Without a block, the card is known by its BIN. The same BIN the quote on screen was for: that figure is sent.
+    Another BIN (the lookup described an earlier card, or never arrived): its quote must be fetched first.
 */
 export function reconcile(
-  state: SurchargeState, card: { surcharge?: CardSurcharge } | null | undefined,
-): { action: "send"; surcharge: number } | { action: "confirm"; state: SurchargeState } {
+  state: SurchargeState, tokenized: { surcharge?: CardSurcharge; bin?: string } | null | undefined,
+):
+  | { action: "send"; surcharge: number }
+  | { action: "confirm"; state: SurchargeState }
+  | { action: "requote"; bin: string } {
   if (state.server && !state.pending) return { action: "send", surcharge: state.server.amount };
-  const fresh = surchargeFromCard(card);
-  if (fresh.amount === shownSurcharge(state).amount) return { action: "send", surcharge: fresh.amount };
-  return { action: "confirm", state: { ...state, quote: fresh, pending: false, server: null } };
+  const shown = shownSurcharge(state).amount;
+  const hasBlock = typeof tokenized?.surcharge === "object" && tokenized.surcharge !== null;
+  if (hasBlock || state.fromBlock) {
+    const fresh = surchargeFromCard(tokenized);
+    if (fresh.amount === shown) return { action: "send", surcharge: fresh.amount };
+    return { action: "confirm", state: { ...state, fromBlock: hasBlock, quote: fresh, pending: false, server: null } };
+  }
+  const bin = tokenized?.bin;
+  if (!usableBin(bin) || (state.card !== "" && sameCard(state.card, bin))) return { action: "send", surcharge: shown };
+  return { action: "requote", bin };
+}
+
+/**
+  The quote fetched for the tokenized card, after `reconcile` asked for it. It becomes the figure for that card.
+  It is sent when it is what the screen already shows, and otherwise the customer sees it and confirms first.
+*/
+export function settleRequote(
+  state: SurchargeState, bin: string, quote: Quote,
+): { action: "send"; surcharge: number; state: SurchargeState } | { action: "confirm"; state: SurchargeState } {
+  const next: SurchargeState = { card: bin, fromBlock: false, quote, pending: false, server: null, changes: 0 };
+  return quote.amount === shownSurcharge(state).amount ? { action: "send", surcharge: quote.amount, state: next } : { action: "confirm", state: next };
 }
 
 const formatPercent = (percent: number) => percent.toFixed(2);
@@ -118,14 +173,26 @@ export function surchargeLabel(percent: number | null): string {
   return percent === null ? "Credit card surcharge" : `Credit card surcharge (${formatPercent(percent)}%)`;
 }
 
-/**
-  What a checkout that can surcharge says while there is no surcharge on screen: what a credit card could be
-  charged, or that the card in hand is not charged one. Empty while a figure is being looked up.
-*/
-export function surchargeHint(shown: Quote, checking: boolean, displayPercent: string): string {
-  if (checking || shown.amount > 0) return "";
-  if (shown.note === "not_credit") return "No surcharge on this card";
+/** The disclosure a checkout that can surcharge shows, once, in its summary: what a credit card could be charged. */
+export function surchargeHint(displayPercent: string): string {
   return `A surcharge of up to ${displayPercent}% applies to credit cards. Debit cards are not surcharged.`;
+}
+
+/** "Includes a 2.49% credit card surcharge of $0.62." */
+export function includesSurcharge(shown: Quote): string {
+  const rate = shown.percent === null ? "a" : `a ${formatPercent(shown.percent)}%`;
+  return `Includes ${rate} credit card surcharge of ${formatMoney(shown.amount)}.`;
+}
+
+/**
+  The note by the card fields. It says only what concerns the card in hand: that its surcharge is being looked up,
+  or that there is none on this card. Otherwise it says nothing: the disclosure, and the surcharge once there is
+  one, are in the summary, and each is said once.
+*/
+export function cardNote(shown: Quote, checking: boolean): { state: "idle" | "checking" | "none"; text: string } {
+  if (checking) return { state: "checking", text: "Checking card fee" };
+  if (shown.amount === 0 && shown.note === "not_credit") return { state: "none", text: "No surcharge on this card" };
+  return { state: "idle", text: "" };
 }
 
 /** One sentence for a screen reader when the surcharge on screen changes. Null when there is nothing new to say. */
