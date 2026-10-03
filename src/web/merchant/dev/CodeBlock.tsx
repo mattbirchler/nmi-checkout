@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { copyText } from "../copyText";
+import { scrollForChange } from "./changeScroll";
 import { tokenize, type Language } from "./highlight";
 
 const icon = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true } as const;
@@ -87,16 +88,19 @@ export function CodeBlock({ code, language, header, label, panelId, flash, size 
   const scroller = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLElement>(null);
 
-  // A change the block is not showing is brought into view, inside the block only and at once, so the line is
-  // in place while its mark is at full strength. Only this element's own scroll offset is set: the pane, the
-  // page and the focus stay where they are.
+  // A change the block is not showing all of is brought into view, inside the block only and at once, so the
+  // lines are in place while their mark is at full strength. Only this element's own scroll offset is set: the
+  // pane, the page and the focus stay where they are.
   useLayoutEffect(() => {
     const box = scroller.current;
-    const first = box?.querySelector<HTMLElement>("[data-changed]");
-    if (!flash || !box || !first) return;
-    const top = first.offsetTop;
-    const hidden = top < box.scrollTop || top + first.offsetHeight > box.scrollTop + box.clientHeight;
-    if (hidden) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+    const line = box?.querySelector<HTMLElement>("[data-changed]");
+    if (!flash?.lines.length || !box || !line) return;
+    const first = Math.min(...flash.lines), last = Math.max(...flash.lines);
+    const lineHeight = line.offsetHeight;
+    // `line` is the first changed line, so what is above line 0 is its offset less the lines before it.
+    box.scrollTop = scrollForChange({
+      lineHeight, padTop: line.offsetTop - first * lineHeight, viewHeight: box.clientHeight, scrollTop: box.scrollTop, first, last,
+    });
   }, [flash]);
 
   // Lines are never wrapped, so the block says when there is more of one to the right.

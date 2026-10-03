@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { parseConfig, type CheckoutConfig } from "../src/shared/config";
 import { describePayment } from "../src/web/merchant/editor/PaymentSection";
-import { applySurcharge, previewSurcharge, settleSurcharge, surchargeToggleState, type SurchargeAccount } from "../src/web/merchant/surchargeToggle";
+import { accountAnswerFor, applySurcharge, previewSurcharge, settleSurcharge, surchargeToggleState, UNREADABLE, type SurchargeAccount } from "../src/web/merchant/surchargeToggle";
 
 function config(extra: object = {}): CheckoutConfig {
   const r = parseConfig({ name: "x", charge: { type: "fixed", amount: 2500 }, ...extra });
@@ -18,24 +18,25 @@ const unavailable: SurchargeAccount = { available: false, enabled: false, displa
 
 test("a live checkout on an enrolled account can turn surcharging on, and is told the most a card pays", () => {
   expect(surchargeToggleState(live(), enrolled)).toEqual({
-    canEnable: true, note: "Up to 3.00% on credit cards. The exact amount is checked for each card.",
+    canEnable: true, note: "Up to 3.00% on credit cards. Each card's rate can be lower, and debit cards are never surcharged.",
   });
 });
 
 test("a test checkout cannot, whatever its account says, and the test account's rate is never shown", () => {
   const state = surchargeToggleState(config(), { available: true, enabled: true, displayPercent: "2.80" });
-  expect(state).toEqual({ canEnable: false, note: "Requires a live account with Surcharge Plus or Premium" });
+  expect(state).toEqual({ canEnable: false, note: "Surcharging applies to live checkouts only. Switch this checkout to Live to turn it on." });
   expect(state.note).not.toContain("2.80");
 });
 
 test("a subscription cannot, and that is the reason given even in test mode", () => {
-  const note = "Not available for subscriptions yet";
+  const note = "Not available for subscriptions.";
   expect(surchargeToggleState(live({ charge: subscription }), enrolled)).toEqual({ canEnable: false, note });
   expect(surchargeToggleState(config({ charge: subscription }), enrolled)).toEqual({ canEnable: false, note });
 });
 
 test("an account that could not be asked", () => {
-  const note = "Couldn't read this account's surcharge settings";
+  const note = "Couldn't read this account's surcharge settings.";
+  expect(UNREADABLE).toBe(note);
   expect(surchargeToggleState(live(), null)).toEqual({ canEnable: false, note });
   expect(surchargeToggleState(live(), unavailable)).toEqual({ canEnable: false, note });
   // Enrolled with no rate to show is an answer that cannot be used.
@@ -44,7 +45,7 @@ test("an account that could not be asked", () => {
 
 test("an account that is not enrolled", () => {
   expect(surchargeToggleState(live(), notEnrolled)).toEqual({
-    canEnable: false, note: "This account isn't enrolled in Surcharge Plus or Premium",
+    canEnable: false, note: "This account isn't enrolled in Surcharge Plus or Premium.",
   });
 });
 
@@ -130,4 +131,16 @@ test("the section's header says when a surcharge is on, and when one was turned 
   expect(describePayment(surcharging({ customer: { offerSave: true } }))).toBe("Card, with the option to save it and a credit card surcharge");
   expect(describePayment(config({ customer: { offerSave: true } }))).toBe("Card, with the option to save it");
   expect(describePayment(config(), true)).toBe("Card. Surcharging was turned off");
+});
+
+test("an account's answer counts only for the mode it was asked about", () => {
+  const testAccount: SurchargeAccount = { available: true, enabled: true, displayPercent: "2.80" };
+  // Still being asked: nothing held, or what is held is the other mode's answer (the render just after Test becomes Live).
+  expect(accountAnswerFor("live", null)).toBeUndefined();
+  expect(accountAnswerFor("live", { mode: "test", answer: testAccount })).toBeUndefined();
+  expect(accountAnswerFor("test", { mode: "live", answer: enrolled })).toBeUndefined();
+  expect(accountAnswerFor("live", { mode: "live", answer: enrolled })).toBe(enrolled);
+  // No answer came for this mode: null, which is not the same as still asking.
+  expect(accountAnswerFor("live", { mode: "live", answer: null })).toBeNull();
+  expect(accountAnswerFor("live", { mode: "test", answer: null })).toBeUndefined();
 });

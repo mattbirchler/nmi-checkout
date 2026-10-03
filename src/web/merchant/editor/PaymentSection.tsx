@@ -1,13 +1,14 @@
 import { useState } from "react";
 import type { CheckoutConfig } from "../../../shared/config";
-import { applySurcharge, surchargeToggleState } from "../surchargeToggle";
+import { applySurcharge, surchargeToggleState, UNREADABLE } from "../surchargeToggle";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import { Toggle } from "./controls";
 
-/** Said by the switch, and in its section's header, after an edit elsewhere turned surcharging off. */
+/** Said by the switch, and in its section's header, when an edit elsewhere has just turned surcharging off. */
 export const SURCHARGE_TURNED_OFF = "Surcharging was turned off";
 
-const BILLING_NOW_REQUIRED = "Billing address is now required, because the surcharge depends on where the customer is.";
+const BILLING_REQUIRED = "Billing address is required while this is on, because the surcharge depends on where the customer is.";
+const CHECKING = "Checking this account's surcharge settings";
 
 /** One line for the section's header. */
 export function describePayment(config: CheckoutConfig, surchargeTurnedOff = false): string {
@@ -42,15 +43,16 @@ function SurchargeSetting({ editor }: { editor: CheckoutEditor }) {
   // Only a live checkout that is not a subscription waits on the account: the others have their answer already.
   const state = surchargeToggleState(config, account ?? null);
   const asking = account === undefined && config.mode === "live" && config.charge.type !== "subscription";
-  const note = asking ? "Checking this account's surcharge settings" : state.note;
-  const noAnswer = !asking && config.mode === "live" && config.charge.type !== "subscription" && (!account || !account.available);
+  const note = asking ? CHECKING : state.note;
+  // Asking again may help: no answer came, or one that could not be used.
+  const noAnswer = !asking && state.note === UNREADABLE;
   // Said once, to a screen reader, when the switch changes something outside itself.
   const [said, setSaid] = useState("");
 
   function change(next: boolean) {
     const changesBilling = next && config.fields.billingAddress !== "required";
     editor.update((draft) => applySurcharge(draft, next));
-    setSaid(changesBilling ? BILLING_NOW_REQUIRED : "");
+    setSaid(changesBilling ? BILLING_REQUIRED : "");
   }
 
   return (
@@ -67,12 +69,13 @@ function SurchargeSetting({ editor }: { editor: CheckoutEditor }) {
         <ul className="ed-surcharge-effects">
           {/* On, on an account that cannot surcharge (or cannot say): the checkout is as it was, and customers pay no more. */}
           {asking ? null : state.canEnable
-            ? <li><CheckIcon />Customers see the surcharge before they pay. Debit cards are never surcharged.</li>
+            ? <li><CheckIcon />Customers see the surcharge before they pay.</li>
             : <li><NoneIcon />Customers are not surcharged until this is resolved.</li>}
-          <li><CheckIcon />{BILLING_NOW_REQUIRED}</li>
+          <li><CheckIcon />{BILLING_REQUIRED}</li>
         </ul>
       ) : null}
-      <p className="visually-hidden" role="status">{on ? said : ""}</p>
+      {/* The one announcer here: that the account is being asked, then what turning the switch on changed elsewhere. */}
+      <p className="visually-hidden" role="status">{asking ? CHECKING : on ? said : ""}</p>
     </div>
   );
 }

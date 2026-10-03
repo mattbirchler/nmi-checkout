@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { parseConfig, type CheckoutConfig, type FieldError } from "../../shared/config";
 import { HttpError, merchantApi, type Account } from "./api";
 import { createSaveQueue, type SaveResult, type SaveStatus } from "./saveQueue";
-import { settleSurcharge, type SurchargeAccount } from "./surchargeToggle";
+import { accountAnswerFor, settleSurcharge, type SurchargeAccount } from "./surchargeToggle";
 
 const SAVE_DELAY_MS = 400;
 /** How long to wait before each retry of a save that failed. The last wait repeats. */
@@ -27,10 +27,10 @@ export function useCheckoutEditor(id: string) {
   // Set while the draft fails validation here. It is not sent, so the queue's own status says nothing about it.
   const [localErrors, setLocalErrors] = useState<FieldError[] | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
-  // What the account behind the checkout's mode says about surcharging. undefined: being asked. null: no answer.
-  const [surchargeAccount, setSurchargeAccount] = useState<SurchargeAccount | null | undefined>(undefined);
+  // What an account last said about surcharging, with the mode it was asked for. The answer is null when none came.
+  const [surchargeAnswer, setSurchargeAnswer] = useState<{ mode: CheckoutConfig["mode"]; answer: SurchargeAccount | null } | null>(null);
   const [surchargeAsked, setSurchargeAsked] = useState(0);
-  // Surcharging was on and an edit somewhere else (to Test, to a subscription) turned it off.
+  // Surcharging was on and the last edit, made somewhere else (to Test, to a subscription), turned it off.
   const [surchargeTurnedOff, setSurchargeTurnedOff] = useState(false);
 
   // Read by update(), so two updates in one tick build on each other without waiting for a render.
@@ -72,10 +72,10 @@ export function useCheckoutEditor(id: string) {
   useEffect(() => {
     if (!mode) return;
     let current = true;
-    setSurchargeAccount(undefined);
+    setSurchargeAnswer(null);
     merchantApi.getSurchargeAccount(mode).then(
-      (answer) => { if (current) setSurchargeAccount(answer); },
-      () => { if (current) setSurchargeAccount(null); },
+      (answer) => { if (current) setSurchargeAnswer({ mode, answer }); },
+      () => { if (current) setSurchargeAnswer({ mode, answer: null }); },
     );
     return () => { current = false; };
   }, [mode, surchargeAsked]);
@@ -129,8 +129,8 @@ export function useCheckoutEditor(id: string) {
     const next = structuredClone(draft.current);
     mutator(next);
     // Whatever the edit was, it never leaves surcharging on where the checkout could not then be saved.
-    if (settleSurcharge(next)) setSurchargeTurnedOff(true);
-    else if (next.surcharge.enabled) setSurchargeTurnedOff(false);
+    // Said until the next edit, which has then been made knowing it.
+    setSurchargeTurnedOff(settleSurcharge(next));
     draft.current = next;
     setConfig(next);
 
@@ -187,7 +187,11 @@ export function useCheckoutEditor(id: string) {
     status,
     errorFor,
     account,
-    surchargeAccount,
+    /**
+     * What the account behind the checkout's mode says about surcharging. undefined: being asked. null: no answer.
+     * The answer held is used only when it is about this mode, so the other account's never shows for a render.
+     */
+    surchargeAccount: mode ? accountAnswerFor(mode, surchargeAnswer) : undefined,
     /** Asks for the account's surcharge settings again, after a lookup that got no answer. */
     retrySurchargeAccount,
     surchargeTurnedOff,

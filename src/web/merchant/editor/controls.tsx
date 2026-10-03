@@ -177,7 +177,8 @@ type SegmentedProps<T extends string> = {
 export function Segmented<T extends string>({ label, value, options, onChange, error, layout = "bare", only, note }: SegmentedProps<T>) {
   const name = useId();
   const style = { "--count": options.length, "--index": options.findIndex((o) => o.value === value) } as CSSProperties;
-  const described = [error ? `${name}-error` : "", note ? `${name}-note` : ""].filter(Boolean).join(" ");
+  // Only what is drawn: the bare switch has no row under it for an error or a note.
+  const described = layout === "bare" ? "" : [error ? `${name}-error` : "", note ? `${name}-note` : ""].filter(Boolean).join(" ");
   const group = (
     <div
       className="segmented" role="radiogroup" style={style} data-held={only === undefined ? undefined : ""}
