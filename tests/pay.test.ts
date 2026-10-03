@@ -225,8 +225,26 @@ test("the subscription call leaves out email when that field is off", async () =
 test("a single-payment subscription makes no subscription call", async () => {
   s = startTestServer();
   const id = await checkout({ charge: { type: "subscription", amount: 1900, interval: "year", payments: 1 } });
-  await pay(id, base());
+  const r = await pay(id, base());
   expect(s.calls).toHaveLength(1);
+  // It is one sale and nothing more: no schedule, so the card is not kept for later and the receipt names no next payment.
+  expect(s.calls[0]).toMatchObject({ type: "sale", amount: "19.00" });
+  expect(s.calls[0]).not.toHaveProperty("stored_credential_indicator");
+  expect(s.calls.some((c) => c.recurring === "add_subscription")).toBe(false);
+  const receipt = await receiptOf(r.data.paymentId);
+  expect(receipt.data.subscription).toBeNull();
+  expect(s.db.getPayment(r.data.paymentId)!.nextBillingDate).toBeNull();
+});
+
+test("a subscription with two payments charges today and schedules the one that is left", async () => {
+  const gateway = stubGateway([{ transactionId: "555" }, { subscriptionId: "sub_2" }]);
+  s = startTestServer({ gateway });
+  const id = await checkout({ charge: { type: "subscription", amount: 1900, interval: "month", payments: 2 } });
+  const r = await pay(id, base());
+  expect(gateway.calls).toHaveLength(2);
+  expect(gateway.calls[0]).toMatchObject({ type: "sale", stored_credential_indicator: "stored" });
+  expect(gateway.calls[1]).toMatchObject({ recurring: "add_subscription", plan_payments: "1" });
+  expect((await receiptOf(r.data.paymentId)).data.subscription).toMatchObject({ interval: "month" });
 });
 
 test("a failed subscription setup still reports the payment as paid", async () => {

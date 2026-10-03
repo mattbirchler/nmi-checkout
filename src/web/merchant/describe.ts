@@ -1,5 +1,6 @@
 import { computeTotals, formatMoney } from "../../shared/amount";
 import type { Charge } from "../../shared/config";
+import { recurs } from "../../shared/schedule";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -15,6 +16,8 @@ export function describeCharge(charge: Charge): string {
     case "custom":
       return `Customer chooses, from ${formatMoney(charge.minimum)}`;
     case "subscription": {
+      // One payment is charged once and never again, so it is not described as "per month".
+      if (!recurs(charge)) return `${formatMoney(charge.amount)}, 1 payment`;
       const base = `${formatMoney(charge.amount)} per ${charge.interval}`;
       return charge.payments > 0 ? `${base}, ${plural(charge.payments, "payment")}` : base;
     }
@@ -58,6 +61,6 @@ export function thumbAmount(charge: Charge): { amount: string; per?: string } {
     case "fixed": return { amount: shortMoney(charge.amount) };
     case "items": return { amount: shortMoney(computeTotals(charge).total) };
     case "custom": return { amount: shortMoney(charge.presets[0] ?? charge.minimum) };
-    case "subscription": return { amount: shortMoney(charge.amount), per: PER[charge.interval] };
+    case "subscription": return recurs(charge) ? { amount: shortMoney(charge.amount), per: PER[charge.interval] } : { amount: shortMoney(charge.amount) };
   }
 }

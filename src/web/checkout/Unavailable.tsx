@@ -8,3 +8,16 @@ export function Unavailable() {
     </div>
   );
 }
+
+/** The checkout may well be there: the request for it failed (no connection, or the server in trouble). */
+export function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="notice-page">
+      <main className="notice-card">
+        <h1>Couldn't load this page</h1>
+        <p>Check your connection and try again.</p>
+        <button type="button" className="notice-action" onClick={onRetry}>Try again</button>
+      </main>
+    </div>
+  );
+}

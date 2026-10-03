@@ -6,7 +6,9 @@ import { useGoogleFont } from "./useGoogleFont";
 import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formState";
 import { submitPayment } from "./api";
 import { CHECKOUT_CHANGED, payOutcome, TOTAL_CHANGED, type PayOutcome } from "./payOutcome";
-import { SURCHARGE_UNCONFIRMED, confirmDetail, gaveUp, queuedClick, seenAtClick, shownSurcharge } from "./surchargeState";
+import { SURCHARGE_UNCONFIRMED, confirmNotice, gaveUp, includesSurcharge, queuedClick, seenAtClick, widestIncludesSurcharge } from "./surchargeState";
+import { recurs } from "../../shared/schedule";
+import type { CardEdit } from "./cardEdits";
 import { useSurcharge } from "./useSurcharge";
 import { attemptStore, sessionAttemptStorage } from "./attemptStore";
 import { useCardFields } from "./useCardFields";
@@ -27,10 +29,13 @@ type Phase = "ready" | "processing" | "success" | "blocked";
 const PER = { week: "per week", month: "per month", year: "per year" } as const;
 
 /**
-  What the notice above the pay button says. A `notice` asks for a second look and is not an error. `reload`
+  What the notice above the pay button says. A `notice` asks for a second look and is not an error. `confirm`
+  is the notice that the total changed: its second line names the surcharge and the total, and is worded when it
+  is drawn, from the same figures the pay button shows, so the two can never state different totals. `reload`
   adds a button that loads the page again, for a checkout that is no longer the one on screen.
 */
-type Banner = { text: string; detail?: string; notice?: true; reload?: true };
+type Banner = { text: string; notice?: true; confirm?: true; reload?: true };
+const confirmBanner = (text: string = TOTAL_CHANGED): Banner => ({ text, notice: true, confirm: true });
 
 type Props = {
   checkout: PublicCheckout;
@@ -72,6 +77,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const bannerRef = useRef<HTMLDivElement>(null);
   const formId = useId();
+  const bannerTextId = useId();
   const [values, setValues] = useState(() => initialValues(checkout));
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [phase, setPhase] = useState<Phase>("ready");
@@ -90,19 +96,33 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   const surchargeable = checkout.surcharge !== null;
   const useSaved = values.useSavedCard && checkout.savedCard !== null;
   const { state, zip } = values.billing;
+  const formRef = useRef<HTMLFormElement>(null);
+  // A click on the pay button while the surcharge was being checked: the surcharge that was on screen then, in cents.
+  const queued = useRef<number | null>(null);
+  // What to do when the card fields change. Set below, once the surcharge it clears is in hand.
+  const cardEdited = useRef<(what: CardEdit) => void>(() => {});
 
   const card = useCardFields({
     tokenizationKey: checkout.tokenizationKey ?? "",
     branding,
     enabled: !preview && checkout.tokenizationKey !== null,
     surcharge: surchargeable ? { price: base === null ? "" : toGatewayAmount(base), state, zip: zip.trim() } : undefined,
+    onEdit: (what) => cardEdited.current(what),
   });
 
   const surcharge = useSurcharge({ checkout, preview, base, billing: values.billing, useSaved, lookup: card.lookup, quoting: card.quoting, naming: card.naming });
   const fee = surcharge.shown;
-  const formRef = useRef<HTMLFormElement>(null);
-  // A click on the pay button while the surcharge was being checked: the surcharge that was on screen then, in cents.
-  const queued = useRef<number | null>(null);
+
+  cardEdited.current = (what) => {
+    // The customer went back to the card, so a click that was waiting on the surcharge no longer stands: the
+    // payment must not go by itself for a card that has changed since the click.
+    queued.current = null;
+    if (what !== "emptied") return;
+    // No card at all: a surcharge the server named for the last one is about nothing now, and neither is the
+    // notice that asked the customer to confirm it.
+    surcharge.dispatch({ type: "cleared" });
+    setBanner((b) => (b?.confirm ? null : b));
+  };
 
   const change = useCallback((patch: Partial<FormValues>) => {
     setValues((v) => ({ ...v, ...patch }));
@@ -151,7 +171,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     queued.current = null;
     if (phase !== "ready" || base === null) return;
     if (queuedClick(shownAtClick, fee) === "submit") formRef.current?.requestSubmit();
-    else setBanner({ text: TOTAL_CHANGED, detail: confirmDetail({ surcharge: fee.amount, percent: fee.percent, total: base + fee.amount, unknown: fee.note === "none" }), notice: true });
+    else setBanner(confirmBanner());
     // Runs when the check ends. What it reads is current in that render.
   }, [surcharge.pending]);
 
@@ -203,8 +223,8 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
           return;
         }
         if (decision.action === "confirm") {
-          const next = shownSurcharge(decision.state);
-          setBanner({ text: TOTAL_CHANGED, detail: confirmDetail({ surcharge: next.amount, percent: next.percent, total: (base ?? 0) + next.amount, unknown: next.note === "none" }), notice: true });
+          // The figure for the tokenized card is on screen now, and the notice is worded from it.
+          setBanner(confirmBanner());
           unlock();
           return;
         }
@@ -234,7 +254,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
         }
         const next = surcharge.serverChanged(outcome, paidWith);
         // The server's figure is on screen either way. After two changes in a row the page stops explaining them.
-        setBanner(gaveUp(next) ? { text: SURCHARGE_UNCONFIRMED } : { text: outcome.banner, detail: confirmDetail(outcome), notice: true });
+        setBanner(gaveUp(next) ? { text: SURCHARGE_UNCONFIRMED } : confirmBanner(outcome.banner));
         break;
       }
       case "paid": {
@@ -278,7 +298,8 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   }
 
   const payLabel = shownTotal === null ? "Pay"
-    : charge.type === "subscription" ? `Subscribe for ${formatMoney(shownTotal)} ${PER[charge.interval]}`
+    // A subscription of one payment creates no schedule, so it is offered as the single payment it is.
+    : charge.type === "subscription" && recurs(charge) ? `Subscribe for ${formatMoney(shownTotal)} ${PER[charge.interval]}`
     : `Pay ${formatMoney(shownTotal)}`;
 
   const billing = fields.billingAddress !== "off";
@@ -383,20 +404,43 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
 
                 {/* Outside the fieldset, so the banner's Reload button still works while the fields are locked. */}
                 <div className="checkout-section checkout-pay" data-slot="pay" inert={preview}>
+                  {/*
+                    Focus is what tells a screen reader about the notice: it is moved here, and the notice is named
+                    by its own words. It is not also a live region, which would have it read twice. Keyed by its
+                    sentence, so a new notice is a new element and is read even when the last one still had focus.
+                  */}
                   {banner && (
-                    <div className="pay-banner" role="alert" tabIndex={-1} ref={bannerRef} data-tone={banner.notice ? "notice" : undefined}>
+                    <div
+                      className="pay-banner" key={banner.text} role="group" aria-labelledby={bannerTextId}
+                      tabIndex={-1} ref={bannerRef} data-tone={banner.notice ? "notice" : undefined}
+                    >
                       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                         <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
                         <path d="M8 4.75v3.75M8 11v.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                       </svg>
                       <p>
-                        {banner.text}
-                        {banner.detail && <span className="pay-banner-detail">{banner.detail}</span>}
+                        <span id={bannerTextId}>
+                          {banner.text}{" "}
+                          {banner.confirm && base !== null && (
+                            <span className="pay-banner-detail">{confirmNotice(fee, base, surcharge.serverNamed)}</span>
+                          )}
+                        </span>
                         {banner.reload && (
                           <button type="button" className="text-button pay-banner-action" onClick={() => location.reload()}>Reload</button>
                         )}
                       </p>
                     </div>
+                  )}
+                  {/*
+                    The surcharge once more, right above the button, for the layouts where the summary is not beside
+                    it (a phone, and the stacked layouts): by the time the button is on screen the summary may not be.
+                    Its line is there from the start, sized by an unseen copy, so nothing moves when it is filled.
+                  */}
+                  {(surchargeable || fee.amount > 0) && (
+                    <p className="pay-surcharge" data-slot="pay-surcharge" data-checking={surcharge.pending || undefined}>
+                      <span className="pay-surcharge-sizer" aria-hidden="true">{base === null ? "" : widestIncludesSurcharge(base)}</span>
+                      {fee.amount > 0 && <span>{includesSurcharge(fee)}</span>}
+                    </p>
                   )}
                   <PayButton
                     state={phase === "blocked" ? "ready" : phase}

@@ -43,6 +43,8 @@ test("rejects surcharge on test and on subscriptions", () => {
   });
   expect(onTest.ok).toBe(false);
   expect(onSub.ok).toBe(false);
+  // The sentence the API's 422 carries, which is the one the builder says.
+  expect(onSub.ok ? [] : onSub.errors).toContainEqual({ field: "surcharge.enabled", message: "Surcharging is not available for subscriptions." });
   expect(parseConfig({ ...minimal, mode: "live", fields: { billingAddress: "required" }, surcharge: { enabled: true } }).ok).toBe(true);
 });
 

@@ -3,7 +3,7 @@ import type { PublicCheckout } from "../shared/public";
 import { fetchPublicCheckout } from "./checkout/api";
 import { CheckoutPage } from "./checkout/CheckoutPage";
 import { ReceiptPage } from "./checkout/ReceiptPage";
-import { Unavailable } from "./checkout/Unavailable";
+import { LoadFailed, Unavailable } from "./checkout/Unavailable";
 import { BuilderPage } from "./merchant/BuilderPage";
 import { HomePage } from "./merchant/HomePage";
 import { MerchantShell } from "./merchant/MerchantShell";
@@ -48,19 +48,22 @@ function CheckoutSkeleton() {
 }
 
 function CheckoutRoute({ id }: { id: string }) {
-  // undefined: loading. null: not found.
-  const [checkout, setCheckout] = useState<PublicCheckout | null | undefined>(undefined);
+  // undefined: loading. null: not found. "failed": the request for it failed, which another try may fix.
+  const [checkout, setCheckout] = useState<PublicCheckout | null | "failed" | undefined>(undefined);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     let current = true;
     setCheckout(undefined);
-    fetchPublicCheckout(id)
-      .catch(() => null)
-      .then((c) => { if (current) setCheckout(c); });
+    fetchPublicCheckout(id).then(
+      (c) => { if (current) setCheckout(c); },
+      () => { if (current) setCheckout("failed"); },
+    );
     return () => { current = false; };
-  }, [id]);
+  }, [id, tries]);
 
   if (checkout === undefined) return <CheckoutSkeleton />;
+  if (checkout === "failed") return <LoadFailed onRetry={() => setTries((n) => n + 1)} />;
   if (checkout === null) return <Unavailable />;
   return <CheckoutPage checkout={checkout} />;
 }

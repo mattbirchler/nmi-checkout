@@ -2,9 +2,16 @@ import type { PublicCheckout, Receipt } from "../../shared/public";
 import { UNKNOWN_MESSAGE } from "./payOutcome";
 import { noteForReason, quoteFromServer, type Quote } from "./surchargeState";
 
+/**
+ * The checkout as the page shows it, or null when the server has no such checkout (the link is wrong, or it was
+ * removed). Anything else that goes wrong rejects: the request failed, or the server answered with an error. That
+ * is a failure to load, which another try may fix, and not a missing checkout.
+ */
 export async function fetchPublicCheckout(id: string): Promise<PublicCheckout | null> {
   const res = await fetch(`/api/checkouts/${encodeURIComponent(id)}/public`);
-  return res.ok ? res.json() : null;
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`The checkout could not be loaded (status ${res.status})`);
+  return res.json();
 }
 
 export async function fetchReceipt(paymentId: string): Promise<Receipt | null> {

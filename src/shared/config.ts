@@ -121,7 +121,7 @@ export const checkoutConfigSchema = z.object({
   if (c.surcharge.enabled && c.mode === "test")
     issue(["surcharge", "enabled"], "Surcharging requires a live checkout");
   if (c.surcharge.enabled && c.charge.type === "subscription")
-    issue(["surcharge", "enabled"], "Surcharging is not available for subscriptions yet");
+    issue(["surcharge", "enabled"], "Surcharging is not available for subscriptions.");
   // What a card may be surcharged depends on where the customer is, so the address has to be there.
   if (c.surcharge.enabled && c.fields.billingAddress !== "required")
     issue(["fields", "billingAddress"], "Surcharging needs a required billing address");

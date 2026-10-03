@@ -1,4 +1,23 @@
+import { formatMoney } from "./amount";
+import type { Charge } from "./config";
+
 type Interval = "week" | "month" | "year";
+type Subscription = Extract<Charge, { type: "subscription" }>;
+
+/**
+  Whether a charge is taken again after today. A subscription set to exactly one payment is not: the server takes
+  one sale and creates no schedule, so the page, the builder and the receipt all present it as a single payment.
+*/
+export function recurs(charge: Charge): boolean {
+  return charge.type === "subscription" && charge.payments !== 1;
+}
+
+/** The line under a subscription's amount: what follows today's payment. Zero payments means until cancelled. */
+export function scheduleNote(charge: Subscription): string {
+  if (charge.payments === 1) return "1 payment in total";
+  const then = `Then ${formatMoney(charge.amount)} every ${charge.interval}`;
+  return charge.payments > 0 ? `${then} for ${charge.payments} payments in total` : then;
+}
 
 function addMonths(d: Date, n: number): Date {
   const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));

@@ -352,8 +352,7 @@
   padding-top: 3px;
   overflow-wrap: anywhere;
 }
-/* The place is two lines of the sentence tall and the row is one, so the total gives up its own space above. */
-:where(.checkout) .summary-surcharge[data-noted] + .summary-row[data-kind="total"] { margin-top: 0; }
+/* The total keeps the gap it has under any other row, so the sentence's second line does not sit on it. */
 :where(.checkout) .summary-surcharge-hint { display: grid; }
 :where(.checkout) .summary-surcharge-hint > span { grid-area: 1 / 1; }
 :where(.checkout) .summary-surcharge-sizer { visibility: hidden; }
@@ -426,6 +425,28 @@
 /* The pay section sits after the fieldset, not in it, so a button in its banner works while the fields are locked.
    It keeps the gap the sections inside the fieldset have. */
 :where(.checkout) .checkout-fields + .checkout-pay { margin-top: var(--space-6); }
+
+/*
+  The surcharge said once more, right above the pay button, where the summary is not beside the button: narrow
+  screens and the stacked layouts. On a wide split layout the summary's own row is next to the button, and this
+  is not drawn (section 10). The line is there before there is a surcharge, as tall as its widest sentence, so
+  the card fields and the button stay where they are when it fills in.
+*/
+:where(.checkout) .pay-surcharge {
+  display: grid;
+  min-height: 20px;
+  color: var(--muted);
+  font-size: var(--text-label);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: opacity var(--duration) var(--ease-out);
+}
+:where(.checkout) .pay-surcharge > span { grid-area: 1 / 1; }
+:where(.checkout) .pay-surcharge-sizer { visibility: hidden; }
+/* A newer figure is being fetched: like the summary's, this one is plainly not final. */
+:where(.checkout) .pay-surcharge[data-checking] { opacity: 0.5; }
 
 :where(.checkout) .pay-button {
   /* themeVars() sets --brand-edge when the brand color is too close to the page color to read as a button. */
@@ -1041,6 +1062,9 @@
     .checkout[data-layout="split"] .checkout-summary-inner { position: sticky; top: 0; }
   }
 
+  /* The summary, with the surcharge on its own row, stays beside the pay button here. */
+  .checkout[data-layout="split"] .pay-surcharge { display: none; }
+
   /* --- centered and compact: one card on the surface --- */
   .checkout:is([data-layout="centered"], [data-layout="compact"]) .checkout-frame {
     flex: none;
@@ -1101,6 +1125,8 @@
   .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="items"] .summary-inline { margin-top: var(--space-3); }
   .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="items"] .summary-lines { display: none; }
   .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="fixed"] .summary-oneline { display: none; }
+  /* With the one line gone the sums follow the headline directly, so they take the gap the other layouts give a summary. */
+  .checkout[data-layout="compact"] .summary[data-surcharging][data-charge="fixed"] { margin-top: var(--space-6); }
   .checkout[data-layout="compact"] .summary[data-surcharging] .summary-custom-total { display: grid; }
   .checkout[data-layout="compact"] .summary[data-surcharging] .summary-row[data-kind="total"] dd {
     font-size: var(--text-body);
@@ -1141,6 +1167,23 @@
   letter-spacing: -0.01em;
 }
 .notice-card p { margin: var(--space-2) 0 0; color: var(--neutral-muted); }
+/* The one thing to do on a page that could not load: try again. Plain, like the page it sits on. */
+.notice-action {
+  appearance: none;
+  margin-top: var(--space-5);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--neutral-border);
+  border-radius: 8px;
+  background: var(--neutral-card);
+  color: var(--neutral-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.notice-action:hover { background: var(--neutral-bg); border-color: color-mix(in srgb, var(--neutral-border) 60%, var(--neutral-muted)); }
+.notice-action:focus-visible { outline: 2px solid var(--neutral-text); outline-offset: 2px; }
 
 .skeleton {
   display: grid;
@@ -1183,6 +1226,7 @@
   :where(.checkout) .card-field[data-loading]::after { animation: checkout-card-shimmer 1.4s linear infinite; }
   :where(.checkout) .card-field-mark[data-known],
   :where(.checkout) .summary-bar-note > span:not(.summary-bar-note-sizer),
+  :where(.checkout) .pay-surcharge > span:not(.pay-surcharge-sizer),
   :where(.checkout) .summary-surcharge-hint > span:not(.summary-surcharge-sizer) { animation: checkout-fade-in var(--duration) var(--ease-out) both; }
   :where(.checkout) .pay-button-spinner { animation: checkout-spin 0.7s linear infinite; }
   :where(.checkout) .pay-button-check path {

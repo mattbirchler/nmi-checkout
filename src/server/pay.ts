@@ -1,6 +1,6 @@
 import type { CheckoutConfig } from "../shared/config";
 import { AmountError, MAX_AMOUNT, computeTotals, toGatewayAmount, type Totals } from "../shared/amount";
-import { frequencyParams, gatewayDate, nextBillingDate } from "../shared/schedule";
+import { frequencyParams, gatewayDate, nextBillingDate, recurs } from "../shared/schedule";
 import { payBodySchema, validateSubmission, type PayBody } from "../shared/submission";
 import type { PayResponse } from "../shared/public";
 import { customerMessage, GatewayUnreachable } from "./gateway";
@@ -85,7 +85,8 @@ export function receiptSnapshot(config: CheckoutConfig, surcharge: Pick<ServerSu
   return {
     headline: config.content.headline, thankYou: config.content.thankYou,
     branding: config.branding, mode: config.mode,
-    interval: config.charge.type === "subscription" ? config.charge.interval : null,
+    // Only a charge that is taken again has an interval to show. A subscription of one payment is a single payment.
+    interval: config.charge.type === "subscription" && recurs(config.charge) ? config.charge.interval : null,
     surcharge: surcharge.amount, surchargePercent: surcharge.amount ? surcharge.percent : null,
   };
 }
@@ -151,7 +152,7 @@ export function saleParams(
     p[`merchant_defined_field_${i + 1}`] = typeof v === "boolean" ? (v ? "yes" : "no") : v;
   });
 
-  const storing = (config.customer.offerSave && body.saveCard) || config.charge.type === "subscription";
+  const storing = (config.customer.offerSave && body.saveCard) || recurs(config.charge);
   if (useSaved) {
     Object.assign(p, { customer_vault_id: config.customer.vaultId!, stored_credential_indicator: "used", initiated_by: "customer" });
   } else {
@@ -288,7 +289,7 @@ export async function handlePay(
       console.log(`[pay] ${paymentId} saved card to vault ${newVaultId}`);
     }
 
-    if (config.charge.type === "subscription" && config.charge.payments !== 1) {
+    if (config.charge.type === "subscription" && recurs(config.charge)) {
       patch.nextBillingDate = nextBillingDate(config.charge.interval, now).toISOString().slice(0, 10);
       try {
         const sub = await gateway.transact(keys.securityKey,

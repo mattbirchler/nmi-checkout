@@ -36,8 +36,12 @@ test("a subscription until cancelled", () => {
 test("a subscription with a payment count", () => {
   expect(describeCharge({ type: "subscription", amount: 2900, interval: "month", payments: 12, description: "" }))
     .toBe("$29.00 per month, 12 payments");
-  expect(describeCharge({ type: "subscription", amount: 9900, interval: "year", payments: 1, description: "" }))
-    .toBe("$99.00 per year, 1 payment");
+});
+
+test("a subscription with one payment is described as the single payment it is", () => {
+  const once = { type: "subscription", amount: 9900, interval: "year", payments: 1, description: "" } as const;
+  expect(describeCharge(once)).toBe("$99.00, 1 payment");
+  expect(thumbAmount(once)).toEqual({ amount: "$99" });
 });
 
 const now = new Date("2026-10-03T15:00:00Z");

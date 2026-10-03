@@ -214,7 +214,7 @@ function SubscriptionEditor({ charge, edit, errorFor }: EditorProps<"subscriptio
         <Segmented layout="stack" label="Ends after" value={ends} options={ENDS} onChange={chooseEnds} />
         {ends === "after" ? (
           <NumberField
-            label="Number of payments" hideLabel suffix="payments" value={charge.payments} min={1} minMessage="Enter at least 1 payment"
+            label="Number of payments" hideLabel suffix={charge.payments === 1 ? "payment" : "payments"} value={charge.payments} min={1} minMessage="Enter at least 1 payment"
             error={errorFor("charge.payments")} onChange={(v) => edit((c) => { c.payments = v; })}
           />
         ) : null}

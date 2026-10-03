@@ -54,3 +54,22 @@ test("every charge type that can surcharge has one place for the row in each sum
   expect(count(renderToStaticMarkup(<CheckoutPage checkout={items} preview />))).toBe(2);
   expect(count(renderToStaticMarkup(<CheckoutPage checkout={custom} preview />))).toBe(1);
 });
+
+test("a checkout that can surcharge keeps one line above the pay button for the surcharge, empty until there is one", () => {
+  const html = renderToStaticMarkup(<CheckoutPage checkout={checkout(live, { displayPercent: "3.00" })} preview />);
+  // The place is there, sized by an unseen copy of its widest sentence, and says nothing yet.
+  expect(html).toContain('<p class="pay-surcharge" data-slot="pay-surcharge"><span class="pay-surcharge-sizer" aria-hidden="true">Includes a 0.00% credit card surcharge of $25.00.</span></p>');
+  // It comes straight before the pay button.
+  expect(html.indexOf('data-slot="pay-surcharge"')).toBeLessThan(html.indexOf('class="pay-button"'));
+  expect(html.slice(html.indexOf("</p>", html.indexOf('data-slot="pay-surcharge"')) + 4)).toStartWith("<button");
+  // A checkout that cannot surcharge has no such line.
+  expect(renderToStaticMarkup(<CheckoutPage checkout={checkout({}, null)} preview />)).not.toContain("pay-surcharge");
+});
+
+test("the notice above the pay button is not a live region: focus is what announces it", () => {
+  const html = renderToStaticMarkup(<CheckoutPage checkout={checkout({}, null)} />);
+  const pay = html.slice(html.indexOf('data-slot="pay"'));
+  expect(pay).not.toContain('role="alert"');
+  // The one live region there is the polite one that says a settled surcharge.
+  expect(pay.split("aria-live").length - 1).toBe(1);
+});

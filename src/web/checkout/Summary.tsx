@@ -1,10 +1,10 @@
 import { useRef, type ReactNode } from "react";
 import type { PublicCheckout } from "../../shared/public";
 import { formatMoney, type Totals } from "../../shared/amount";
+import { recurs, scheduleNote } from "../../shared/schedule";
 import { includesSurcharge, summaryNote, surchargeLabel, type Quote } from "./surchargeState";
 
 type Charge = PublicCheckout["charge"];
-type Subscription = Extract<Charge, { type: "subscription" }>;
 
 type Props = {
   checkout: PublicCheckout;
@@ -25,11 +25,6 @@ type Props = {
 
 const PER = { week: "per week", month: "per month", year: "per year" } as const;
 
-function scheduleNote(charge: Subscription): string {
-  const base = `Then ${formatMoney(charge.amount)} every ${charge.interval}`;
-  return charge.payments > 0 ? `${base} for ${charge.payments} payments in total` : base;
-}
-
 /** The single line the compact layout shows in place of the full summary. */
 function oneLine(charge: Charge): string {
   switch (charge.type) {
@@ -38,7 +33,8 @@ function oneLine(charge: Charge): string {
       return count === 1 ? "1 item" : `${count} items`;
     }
     case "subscription":
-      return `${formatMoney(charge.amount)} ${PER[charge.interval]}`;
+      // A subscription of one payment is a single payment, with no "per month" to promise.
+      return recurs(charge) ? `${formatMoney(charge.amount)} ${PER[charge.interval]}` : charge.description || "Payment";
     default:
       return charge.description || "Payment";
   }
@@ -141,7 +137,7 @@ export function Summary({ checkout, totals, shownTotal, surcharge, checking, cus
   // The longest thing the place under the total bar can say, which sets its height.
   const longest = checkout.surcharge ? summaryNote(checkout.surcharge.displayPercent, { amount: 0, percent: null, note: "none" }) : "";
   const { charge } = checkout;
-  const per = charge.type === "subscription" ? PER[charge.interval] : null;
+  const per = charge.type === "subscription" && recurs(charge) ? PER[charge.interval] : null;
   const description = charge.type === "items" ? "" : charge.description;
 
   return (

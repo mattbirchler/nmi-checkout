@@ -1,9 +1,6 @@
 import { test, expect } from "bun:test";
 import {
-  CHECKING, NO_SURCHARGE, SURCHARGE_UNCONFIRMED, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, noteForReason, queuedClick, seenAtClick,
-  quoteFromServer, quoteSource, shownSurcharge, submitDecision, summaryNote, surchargeFromCard, surchargeHint, surchargeLabel, surchargeReducer,
-  includesSurcharge,
-  type CardSurcharge, type Quote, type SurchargeEvent, type SurchargeState,
+  CHECKING, NO_SURCHARGE, SURCHARGE_UNCONFIRMED, announcement, canPay, confirmDetail, gaveUp, initialSurcharge, noteForReason, queuedClick, seenAtClick, quoteFromServer, quoteSource, shownSurcharge, submitDecision, summaryNote, surchargeFromCard, surchargeHint, surchargeLabel, surchargeReducer, includesSurcharge, type CardSurcharge, type Quote, type SurchargeEvent, type SurchargeState, confirmNotice, widestIncludesSurcharge,
 } from "../src/web/checkout/surchargeState";
 
 const credit = (max_amount: number | null, max_percent: number | null = 2.49, applied_cap = "merchant_cap"): { surcharge: CardSurcharge } =>
@@ -228,8 +225,8 @@ test("a server's reason for no surcharge becomes what the customer is told", () 
 test("the summary says one thing about surcharging at a time", () => {
   const hint = "A surcharge of up to 3.00% applies to credit cards. Debit cards are not surcharged.";
   expect(summaryNote("3.00", none)).toBe(hint);
-  expect(summaryNote("3.00", { amount: 0, percent: null, note: "not_credit" })).toBe("No surcharge on this card");
-  expect(summaryNote("3.00", { amount: 0, percent: null, note: "refused" })).toBe("No surcharge on this card");
+  expect(summaryNote("3.00", { amount: 0, percent: null, note: "not_credit" })).toBe("No surcharge on this card.");
+  expect(summaryNote("3.00", { amount: 0, percent: null, note: "refused" })).toBe("No surcharge on this card.");
   expect(summaryNote("3.00", { amount: 0, percent: null, note: "address" })).toBe("No surcharge applies at this address.");
   // With a surcharge on screen its row says it. The words behind it are the disclosure, kept for its size.
   expect(summaryNote("3.00", q62)).toBe(hint);
@@ -413,4 +410,35 @@ test("the fetched quote for the tokenized card is sent when it is the figure on 
   expect(dropped.action).toBe("confirm");
   if (dropped.action !== "confirm") throw new Error("unreachable");
   expect(shownSurcharge(dropped.state).amount).toBe(0);
+});
+
+test("an emptied card field clears everything, the server's figure included", () => {
+  const confirmed = surchargeReducer(
+    surchargeReducer(initialSurcharge, { type: "quoted", from: "bin", card: "45463411", quote: { amount: 62, percent: 2.49, note: "none" } }),
+    { type: "server", surcharge: 75, percent: 3, card: "45463411" },
+  );
+  expect(shownSurcharge(confirmed).amount).toBe(75);
+  // Nothing to quote yet keeps the figure the customer was just asked to confirm.
+  expect(surchargeReducer(confirmed, { type: "reset" })).toBe(confirmed);
+  // No card at all does not: there is nothing left for the figure to be about.
+  expect(surchargeReducer(confirmed, { type: "cleared" })).toEqual(initialSurcharge);
+  expect(shownSurcharge(surchargeReducer(confirmed, { type: "cleared" }))).toEqual(NO_SURCHARGE);
+});
+
+test("the confirm notice is worded from the surcharge on screen", () => {
+  const credit = { amount: 62, percent: 2.49, note: "none" } as const;
+  expect(confirmNotice(credit, 2500, false)).toBe("A credit card surcharge of $0.62 (2.49%) applies to this card. Your new total is $25.62.");
+  expect(confirmNotice(credit, 2500, true)).toBe("A credit card surcharge of $0.62 (2.49%) applies to this card. Your new total is $25.62.");
+  // No surcharge the server named is an answer. No surcharge because none could be quoted is not.
+  expect(confirmNotice(NO_SURCHARGE, 2500, true)).toBe("No surcharge applies to this card. Your total is $25.00.");
+  expect(confirmNotice(NO_SURCHARGE, 2500, false)).toBe("Your total is $25.00.");
+  expect(confirmNotice({ amount: 0, percent: null, note: "not_credit" }, 2500, false)).toBe("No surcharge applies to this card. Your total is $25.00.");
+});
+
+test("the sentence above the pay button, and the widest it can be for an amount", () => {
+  expect(includesSurcharge({ amount: 62, percent: 2.49, note: "none" })).toBe("Includes a 2.49% credit card surcharge of $0.62.");
+  expect(includesSurcharge({ amount: 62, percent: null, note: "none" })).toBe("Includes a credit card surcharge of $0.62.");
+  // The place is sized for a surcharge as long as the amount itself, which no surcharge reaches.
+  expect(widestIncludesSurcharge(2500)).toBe("Includes a 0.00% credit card surcharge of $25.00.");
+  expect(widestIncludesSurcharge(125000).length).toBeGreaterThanOrEqual(includesSurcharge({ amount: 5000, percent: 3.99, note: "none" }).length);
 });

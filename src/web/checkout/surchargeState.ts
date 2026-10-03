@@ -104,6 +104,8 @@ export type SurchargeEvent =
   | { type: "stale"; card?: string }
   /** There is nothing to quote: no card, no amount, or no address yet. */
   | { type: "reset" }
+  /** The card number field is empty. There is no card for any figure to be about, a figure the server named included. */
+  | { type: "cleared" }
   /** The server would charge a different surcharge from the one the page sent, for the card that was sent. */
   | { type: "server"; surcharge: number; percent: number | null; card?: string }
   /** The server answered a payment with anything else. */
@@ -129,6 +131,8 @@ export function surchargeReducer(state: SurchargeState, event: SurchargeEvent): 
     case "reset":
       // The customer was just shown the server's figure and asked to confirm it. Only a new card, amount or address ends it.
       return state.server ? state : initialSurcharge;
+    case "cleared":
+      return initialSurcharge;
     case "server":
       return {
         ...state, pending: false, server: quoteFromServer(event.surcharge, event.percent),
@@ -237,7 +241,15 @@ export function includesSurcharge(shown: Quote): string {
   return `Includes ${rate} credit card surcharge of ${formatMoney(shown.amount)}.`;
 }
 
-const NO_SURCHARGE_WORDS = { not_credit: "No surcharge on this card", refused: "No surcharge on this card", address: "No surcharge applies at this address." } as const;
+/**
+  The widest that sentence can be for an amount of `base` cents, to size its place before there is a surcharge.
+  A surcharge is a small share of the amount, so it never has more digits than the amount itself.
+*/
+export function widestIncludesSurcharge(base: number): string {
+  return includesSurcharge({ amount: base, percent: 0, note: "none" });
+}
+
+const NO_SURCHARGE_WORDS = { not_credit: "No surcharge on this card.", refused: "No surcharge on this card.", address: "No surcharge applies at this address." } as const;
 
 /**
   The one sentence about surcharging in the summary while there is no surcharge row: why this card carries none,
@@ -266,4 +278,16 @@ export function confirmDetail(change: { surcharge: number; percent: number | nul
   if (change.surcharge === 0) return `${change.unknown ? "" : "No surcharge applies to this card. "}Your total is ${formatMoney(change.total)}.`;
   const rate = change.percent === null ? "" : ` (${formatPercent(change.percent)}%)`;
   return `A credit card surcharge of ${formatMoney(change.surcharge)}${rate} applies to this card. Your new total is ${formatMoney(change.total)}.`;
+}
+
+/**
+  That line for the surcharge on screen, so the notice and the pay button always state one total. `base` is the
+  amount before the surcharge, in cents. No surcharge is "none applies" when that is an answer (the server named
+  it at payment, or the card is known to carry none), and left unsaid when it only means none could be quoted.
+*/
+export function confirmNotice(shown: Quote, base: number, serverNamed: boolean): string {
+  return confirmDetail({
+    surcharge: shown.amount, percent: shown.percent, total: base + shown.amount,
+    unknown: shown.note === "none" && !serverNamed,
+  });
 }

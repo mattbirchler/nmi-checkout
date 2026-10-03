@@ -3,6 +3,9 @@ import type { PublicCheckout } from "../../shared/public";
 import { themeVars } from "./theme";
 import { collectStyle } from "./collectStyle";
 import type { CardSurcharge } from "./surchargeState";
+import { lookupIsNewCard, numberReport, readLookup, reportIsEdit, type CardEdit, type CardLookup, type FieldReport } from "./cardEdits";
+
+export type { CardLookup } from "./cardEdits";
 
 declare global { interface Window { CollectJS?: any } }
 
@@ -27,8 +30,6 @@ const LOOKUP_NUDGES = 2;
 type FieldName = "ccnumber" | "ccexp" | "cvv";
 /** What Collect.js is told so it can quote a surcharge: the amount before any surcharge as "25.00", and where the customer is. */
 export type SurchargeInputs = { price: string; state: string; zip: string };
-/** The card Collect.js last looked up while the number was typed. `surcharge` is there only on an enrolled account. */
-export type CardLookup = { surcharge?: CardSurcharge; type?: string; bin?: string; category?: string };
 /** `surcharge` is the block from the tokenization callback: the quote for the card and amount actually tokenized. */
 type Tokenized = { token: string; card: { brand: string; last4: string; bin: string }; surcharge?: CardSurcharge };
 
@@ -73,6 +74,12 @@ export function useCardFields(opts: {
   tokenizationKey: string; branding: PublicCheckout["branding"]; enabled: boolean;
   /** Set only where a surcharge can apply. Without it Collect.js is given no amount or address and quotes nothing. */
   surcharge?: SurchargeInputs;
+  /**
+    Called when the card fields change after they were last looked at: a field takes focus, a field's validity
+    changes, a lookup names another card, or the number field is emptied. The page uses it to drop a click on
+    the pay button that was waiting, so a payment never goes for a card the customer has since changed.
+  */
+  onEdit?: (what: CardEdit) => void;
 }) {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [valid, setValid] = useState<Record<FieldName, boolean | null>>({ ccnumber: null, ccexp: null, cvv: null });
@@ -84,6 +91,13 @@ export function useCardFields(opts: {
   const calls = useRef(0);
   // Counts configure attempts. Callbacks from an attempt that "Try again" replaced do nothing.
   const runs = useRef(0);
+
+  const edited = useRef(opts.onEdit);
+  edited.current = opts.onEdit;
+  /** Each field's last validation report, to tell a new one from the repeat Collect.js sends when a field is left. */
+  const reports = useRef<Partial<Record<FieldName, FieldReport>>>({});
+  /** The BIN of the card the last lookup named. */
+  const named = useRef<string | undefined>(undefined);
 
   const [lookup, setLookup] = useState<CardLookup | null>(null);
   // True from the moment the amount or address changes until Collect.js answers with a quote for the new values.
@@ -135,14 +149,20 @@ export function useCardFields(opts: {
       awaitLookup();
     }, LOOKUP_NUDGE_AFTER);
   };
+  /** The number is being typed over: asking about the old one stops, and the new one gets its own full count. */
+  const cancelNudge = () => {
+    nudges.current = 0;
+    endNudge();
+  };
   /** The number field is empty: there is no card, so no brand and nothing to quote. */
   const forgetCard = () => {
     cardSeen.current = false;
-    nudges.current = 0;
-    endNudge();
+    named.current = undefined;
+    cancelNudge();
     endRequote();
     setLookup(null);
     setQuoting(false);
+    edited.current?.("emptied");
   };
 
   useEffect(() => {
@@ -191,11 +211,15 @@ export function useCardFields(opts: {
             if (!live()) return;
             setValid((v) => ({ ...v, [field]: ok }));
             setMessages((m) => ({ ...m, [field]: ok ? "" : message }));
-            if (field === "ccnumber") {
-              // A complete number should be followed by a lookup that names the card.
-              if (ok) awaitLookup();
-              else if (/empty/i.test(message)) forgetCard();
-            }
+            const change = reportIsEdit(reports.current[field], { ok, message });
+            reports.current[field] = { ok, message };
+            const number = field === "ccnumber" ? numberReport(ok, message) : null;
+            // A complete number should be followed by a lookup that names the card.
+            if (number === "complete") awaitLookup();
+            else if (number === "empty") forgetCard();
+            else if (number === "edited") cancelNudge();
+            // forgetCard() has already said the field was emptied.
+            if (change && number !== "empty") edited.current?.("edited");
             // Collect.js validates every field when tokenization starts and sends no token if one fails.
             // Its only other signal is the timeout, so answer now instead of leaving the customer waiting.
             if (!ok) settle(pending, (p) => p.reject(new Error(CHECK_CARD)));
@@ -212,14 +236,21 @@ export function useCardFields(opts: {
           // updateSurchargeInputs(). It carries the card's brand, and on an account enrolled for surcharging its
           // surcharge. A lookup that overtook the save of the number comes back with every field null, and answers
           // can arrive out of order, so a null one says nothing new: the card in hand stays until the field is empty.
-          lookUpCallback: (found: any) => {
+          // A lookup with a type and no BIN draws the brand mark when there is no card in hand, and nothing more.
+          lookUpCallback: (found: unknown) => {
             if (!live()) return;
-            const known = typeof found === "object" && found !== null && (text(found.bin) ?? text(found.type)) !== undefined;
-            if (!known) return;
+            const read = readLookup(found);
+            if (!read) return;
+            if ("brand" in read) {
+              setLookup((had) => had ?? { type: read.brand });
+              return;
+            }
+            if (lookupIsNewCard(named.current, read.named.bin)) edited.current?.("edited");
+            named.current = read.named.bin;
             cardSeen.current = true;
             nudges.current = 0;
             endNudge();
-            setLookup({ surcharge: found.surcharge, type: text(found.type), bin: text(found.bin), category: text(found.category) });
+            setLookup(read.named);
             endRequote();
             // A change still waiting out its debounce keeps the quote marked as out of date.
             if (!wanted.current || sent.current === inputsKey(wanted.current)) setQuoting(false);
@@ -286,14 +317,27 @@ export function useCardFields(opts: {
   // Collect.js looks a number up when it is complete and says nothing when it is cleared. It does relay the
   // field's blur with whether it is empty (and then reports "Field is empty" to validationCallback). Those two
   // are the only signals that the card is gone: no brand, and nothing to quote.
+  // It says nothing while a field is typed in either, until what it holds becomes valid. It does relay the
+  // field taking focus, which is the one sure sign that the customer has gone back to the card.
   useEffect(() => {
+    const field = (e: Event) => (e.target as Element | null)?.id?.match(/^CollectJSInline(ccnumber|ccexp|cvv)$/)?.[1];
     const onBlur = (e: Event) => {
       const empty = (e as CustomEvent<{ empty?: boolean } | null>).detail?.empty === true;
-      if (!empty || (e.target as Element | null)?.id !== "CollectJSInlineccnumber") return;
-      forgetCard();
+      if (empty && field(e) === "ccnumber") forgetCard();
+    };
+    const onFocus = (e: Event) => {
+      const which = field(e);
+      if (!which) return;
+      // The number may be about to change: a nudge for the one that was there would ask about the wrong card.
+      if (which === "ccnumber") cancelNudge();
+      edited.current?.("edited");
     };
     document.addEventListener("blur", onBlur, true);
-    return () => document.removeEventListener("blur", onBlur, true);
+    document.addEventListener("focus", onFocus, true);
+    return () => {
+      document.removeEventListener("blur", onBlur, true);
+      document.removeEventListener("focus", onFocus, true);
+    };
   }, []);
 
   const tokenize = useCallback((): Promise<Tokenized> => {
