@@ -7,19 +7,17 @@ export function toJson(body: unknown): string {
   return JSON.stringify(body, null, 2);
 }
 
-const indent = (text: string, by: string) => text.split("\n").map((line, i) => (i === 0 ? line : by + line)).join("\n");
-
 /**
-  curl with the body in single quotes. A POSIX shell reads everything inside single quotes literally ($HOME, backticks,
+  curl with the URL and body in single quotes. A POSIX shell reads everything inside single quotes literally ($HOME, backticks,
   backslashes, newlines), so the only character to handle is the quote itself, written as close-quote, escaped quote, reopen.
 */
 export function toCurl(origin: string, body: unknown): string {
-  const json = toJson(body).replaceAll("'", "'\\''");
+  const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
   return [
     `# ${NOTE}`,
-    `curl -X POST ${endpoint(origin)} \\`,
+    `curl -X POST ${quote(endpoint(origin))} \\`,
     `  -H "Content-Type: application/json" \\`,
-    `  -d '${json}'`,
+    `  -d ${quote(toJson(body))}`,
   ].join("\n");
 }
 
@@ -33,18 +31,20 @@ export function toCurl(origin: string, body: unknown): string {
 */
 function jsLiteral(body: unknown): string {
   return toJson(body)
-    .replaceAll(" ", "\\u2028")
-    .replaceAll(" ", "\\u2029")
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029")
     .replace(/^(\s*)"__proto__":/gm, '$1["__proto__"]:');
 }
 
 export function toJavaScript(origin: string, body: unknown): string {
   return [
     `// ${NOTE}`,
+    `const payload = ${jsLiteral(body)};`,
+    ``,
     `const res = await fetch(${JSON.stringify(endpoint(origin))}, {`,
     `  method: "POST",`,
     `  headers: { "Content-Type": "application/json" },`,
-    `  body: JSON.stringify(${indent(jsLiteral(body), "  ")}),`,
+    `  body: JSON.stringify(payload),`,
     `});`,
     `const checkout = await res.json();`,
     `console.log(checkout.url);`,
@@ -101,10 +101,9 @@ export function toPython(origin: string, body: unknown): string {
     `# ${NOTE}`,
     `import requests`,
     ``,
-    `response = requests.post(`,
-    `    ${pyString(endpoint(origin))},`,
-    `    json=${indent(pyLiteral(body), "    ")},`,
-    `)`,
+    `payload = ${pyLiteral(body)}`,
+    ``,
+    `response = requests.post(${pyString(endpoint(origin))}, json=payload)`,
     `print(response.json()["url"])`,
   ].join("\n");
 }

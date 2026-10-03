@@ -1,5 +1,5 @@
 import { test, expect, afterAll } from "bun:test";
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseConfig } from "../src/shared/config";
@@ -10,7 +10,7 @@ import { toCurl, toJavaScript, toJson, toPython } from "../src/web/merchant/dev/
 const ORIGIN = "http://localhost:3000";
 const COMMENT = "Concept API. A production integration would also send your API key.";
 
-const NASTY = "it's \"quoted\" back\\slash\nnew line $HOME `tick` </script> café 😀 a b c tab\t\r\u0001 \\n 'end'";
+const NASTY = "it's \"quoted\" back\\slash\nnew line $HOME `tick` </script> café 😀 a\u2028b\u2029c tab\t\r\u0001 \\n 'end'";
 
 function template(key: string) {
   const t = TEMPLATES.find((x) => x.key === key)!;
@@ -58,21 +58,63 @@ test("every snippet starts with the concept API comment and posts to origin/api/
 
 test("curl has the command, header and -d lines", () => {
   const curl = toCurl(ORIGIN, { name: "x" });
-  expect(curl).toContain(`curl -X POST ${ORIGIN}/api/checkouts \\\n  -H "Content-Type: application/json" \\\n  -d '{`);
+  expect(curl).toContain(`curl -X POST '${ORIGIN}/api/checkouts' \\\n  -H "Content-Type: application/json" \\\n  -d '{`);
   expect(curl.endsWith("}'")).toBe(true);
 });
 
+/** The lines of the payload block in a snippet: from the "payload = {" line through its closing brace line. */
+function payloadLines(snippet: string, start: string, end: string): string[] {
+  const lines = snippet.split("\n");
+  const from = lines.findIndex((l) => l.startsWith(start));
+  expect(from).toBeGreaterThan(-1);
+  const to = lines.indexOf(end, from);
+  expect(to).toBeGreaterThan(from);
+  return [lines[from]!.slice(start.length - 1), ...lines.slice(from + 1, to), end.slice(0, 1)];
+}
+
 test("the JSON in each snippet is the same pretty-printed JSON, one key per line", () => {
-  const body = template("order");
+  const body = { name: "x", charge: { type: "fixed", amount: 100 }, items: [{ id: "a", qty: 2 }], tags: [] };
   const json = toJson(body);
   expect(toCurl(ORIGIN, body)).toContain(json);
-  // JavaScript and Python indent the block but keep every line of it.
-  const lines = json.split("\n");
-  for (const snippet of [toJavaScript(ORIGIN, body), toPython(ORIGIN, body)]) {
-    const text = snippet.split("\n").map((l) => l.trim());
-    expect(text).toContain(lines[1]!.trim());
-    expect(text.filter((l) => l.startsWith('"items"') || l.startsWith("'items'")).length).toBe(1);
-  }
+  // JavaScript and Python carry the same lines at the left margin, in a payload variable.
+  expect(payloadLines(toJavaScript(ORIGIN, body), "const payload = {", "};").join("\n")).toBe(json);
+  expect(payloadLines(toPython(ORIGIN, body), "payload = {", "}").join("\n")).toBe(json);
+});
+
+test("Python payload lines equal toJson lines once True/False/None are mapped back", () => {
+  const body = { name: "x", a: true, b: false, c: null, d: [true, null], e: { f: false } };
+  const lines = payloadLines(toPython(ORIGIN, body), "payload = {", "}");
+  const mapped = lines.map((l) => l.replace(/\bTrue\b/g, "true").replace(/\bFalse\b/g, "false").replace(/\bNone\b/g, "null"));
+  expect(mapped.join("\n")).toBe(toJson(body));
+});
+
+test("JavaScript and Python lay out the snippet as a payload variable then the request", () => {
+  const body = { name: "x" };
+  expect(toJavaScript(ORIGIN, body)).toBe([
+    `// ${COMMENT}`,
+    `const payload = {`,
+    `  "name": "x"`,
+    `};`,
+    ``,
+    `const res = await fetch("${ORIGIN}/api/checkouts", {`,
+    `  method: "POST",`,
+    `  headers: { "Content-Type": "application/json" },`,
+    `  body: JSON.stringify(payload),`,
+    `});`,
+    `const checkout = await res.json();`,
+    `console.log(checkout.url);`,
+  ].join("\n"));
+  expect(toPython(ORIGIN, body)).toBe([
+    `# ${COMMENT}`,
+    `import requests`,
+    ``,
+    `payload = {`,
+    `  "name": "x"`,
+    `}`,
+    ``,
+    `response = requests.post("${ORIGIN}/api/checkouts", json=payload)`,
+    `print(response.json()["url"])`,
+  ].join("\n"));
 });
 
 test("curl: the -d argument reaches curl byte for byte through sh", () => {
@@ -87,6 +129,20 @@ test("curl: the -d argument reaches curl byte for byte through sh", () => {
     expect(r.stdout.toString()).toBe(toJson(body));
     same(JSON.parse(r.stdout.toString()), body);
   }
+});
+
+test("curl: a hostile origin stays one quoted URL argument and runs nothing", () => {
+  const bin = join(tmp, "bin2");
+  const cwd = join(tmp, "cwd2");
+  Bun.spawnSync(["mkdir", "-p", bin, cwd]);
+  writeFileSync(join(bin, "curl"), '#!/bin/sh\nfor a in "$@"; do printf "%s\\0" "$a"; done\n');
+  chmodSync(join(bin, "curl"), 0o755);
+  const origin = "http://evil.example'; touch PWNED; '";
+  const r = Bun.spawnSync(["sh", "-c", toCurl(origin, { name: "x" })], { cwd, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  expect(r.stderr.toString()).toBe("");
+  expect(existsSync(join(cwd, "PWNED"))).toBe(false);
+  const args = r.stdout.toString().split("\0");
+  expect(args).toContain(`${origin}/api/checkouts`);
 });
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<void>;
@@ -110,10 +166,10 @@ test("JavaScript: runs with a stubbed fetch and sends exactly the body", async (
 });
 
 test("JavaScript: the literal is valid for U+2028, U+2029 and an own __proto__ key", () => {
-  const js = toJavaScript(ORIGIN, JSON.parse('{"name":"a b c","__proto__":{"x":1}}'));
+  const js = toJavaScript(ORIGIN, JSON.parse('{"name":"a\u2028b\u2029c","__proto__":{"x":1}}'));
   // Written as escapes, so older engines and editors never see a raw line separator in a string.
-  expect(js).not.toContain(" ");
-  expect(js).not.toContain(" ");
+  expect(js).not.toContain("\u2028");
+  expect(js).not.toContain("\u2029");
   // A plain __proto__ key in a literal would set the prototype, so it is written as a computed key.
   expect(js).toContain('["__proto__"]');
 });
