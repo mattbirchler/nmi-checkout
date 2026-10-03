@@ -4,9 +4,12 @@ import { useGoogleFont } from "../checkout/useGoogleFont";
 import { followLink } from "../navigate";
 import type { Account } from "./api";
 import { describeCharge } from "./describe";
+import { BrandingSection, describeBranding } from "./editor/BrandingSection";
 import { ChargeSection } from "./editor/ChargeSection";
+import { ContentSection, describeContent } from "./editor/ContentSection";
 import { Segmented, type Option } from "./editor/controls";
 import { describeFields, FieldsSection } from "./editor/FieldsSection";
+import { describePayment, PaymentSection } from "./editor/PaymentSection";
 import { Section } from "./editor/Section";
 import { MerchantShell } from "./MerchantShell";
 import { Preview, type PreviewDevice } from "./Preview";
@@ -88,8 +91,8 @@ function ModeSwitch({ mode, account, onChange }: {
         <div className="popover mode-popover" role="alert">
           {account ? (
             <>
-              <p className="mode-popover-title">Live keys are not configured.</p>
-              <p>Add <code>LIVE_API</code>, <code>LIVE_V4</code> and <code>LIVE_PUBLIC</code> to <code>.env</code> and restart.</p>
+              <p className="mode-popover-title">Live payments are not set up yet.</p>
+              <p>This account has no live keys, so this checkout can only take test payments. To go live, add <code>LIVE_API</code>, <code>LIVE_V4</code> and <code>LIVE_PUBLIC</code> to <code>.env</code> and restart.</p>
             </>
           ) : (
             <>
@@ -138,17 +141,22 @@ function NameField({ editor, readOnly }: { editor: CheckoutEditor; readOnly: boo
 const SECTIONS: { id: string; title: string; summary: (config: CheckoutConfig) => string }[] = [
   { id: "charge", title: "What you're charging", summary: (c) => describeCharge(c.charge) },
   { id: "fields", title: "What you collect", summary: (c) => describeFields(c.fields) },
-  { id: "content", title: "Content", summary: (c) => c.content.headline },
-  { id: "branding", title: "Branding", summary: (c) => `${c.branding.font}, ${c.branding.theme}, ${c.branding.layout} layout` },
-  { id: "payment", title: "Payment options", summary: (c) => (c.customer.offerSave ? "Card, with the option to save it" : "Card") },
+  { id: "content", title: "Content", summary: (c) => describeContent(c.content) },
+  { id: "branding", title: "Branding", summary: (c) => describeBranding(c.branding) },
+  { id: "payment", title: "Payment options", summary: describePayment },
 ];
 
-/** The settings inside a section. The last three are filled in next. */
+/** The settings inside a section. */
 function SectionBody({ id, editor }: { id: string; editor: CheckoutEditor }) {
   if (id === "charge") return <ChargeSection editor={editor} />;
   if (id === "fields") return <FieldsSection editor={editor} />;
-  return <p className="panel-empty">The settings for this section are coming next.</p>;
+  if (id === "content") return <ContentSection editor={editor} />;
+  if (id === "branding") return <BrandingSection editor={editor} />;
+  return <PaymentSection editor={editor} />;
 }
+
+/** How long a section takes to open. The stylesheet's transition on .panel-reveal uses the same figure. */
+const SECTION_OPEN_MS = 220;
 
 const TABS = [{ key: "editor", label: "Editor" }, { key: "developers", label: "Developers" }] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -160,6 +168,22 @@ function EditorPane({ editor }: { editor: CheckoutEditor }) {
   const [openSection, setOpenSection] = useState(SECTIONS[0]!.id);
   const ids = useId();
   const tabs = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // A tall section closing above the one just opened can leave its header cut off at the top of the pane.
+  // Once the sections have finished changing size, the open one's header is brought back into view.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const pane = scroller.current;
+      const head = pane?.querySelector(".panel[data-open] .panel-head");
+      if (!pane || !head) return;
+      // Only this pane is scrolled. scrollIntoView would also move anything around it that can scroll.
+      const hidden = pane.getBoundingClientRect().top - head.getBoundingClientRect().top;
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (hidden > 0) pane.scrollBy({ top: -hidden, behavior: calm ? "auto" : "smooth" });
+    }, SECTION_OPEN_MS + 20);
+    return () => clearTimeout(timer);
+  }, [openSection]);
 
   function onTabKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -184,7 +208,7 @@ function EditorPane({ editor }: { editor: CheckoutEditor }) {
         ))}
       </div>
 
-      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-tab-${tab}`}>
+      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-tab-${tab}`} ref={scroller}>
         {tab === "editor" ? (
           SECTIONS.map((s) => (
             <Section

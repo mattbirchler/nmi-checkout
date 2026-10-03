@@ -68,7 +68,7 @@ test("links accept only http and https", () => {
   for (const url of ["javascript:alert(1)", "data:text/html,x", "ftp://x"]) {
     const r = withContent({ links: [{ label: "Terms", url }] });
     expect(r.ok).toBe(false);
-    expect(messages(r)).toContain("Links must start with http:// or https://");
+    expect(messages(r)).toContain("Enter a link that starts with https://");
   }
 });
 
@@ -152,4 +152,24 @@ test("custom fields fail with messages a merchant can read", () => {
     .toBe("A dropdown can have up to 30 options");
   const eleven = Array.from({ length: 11 }, (_, i) => ({ id: `f${i}`, label: `Field ${i}`, type: "text" }));
   expect(messageAt(withCustom(...eleven), "fields.custom")).toBe("You can have up to 10 custom fields");
+});
+
+test("content fails with messages a merchant can read", () => {
+  const at = (content: object, field: string) => messageAt(withContent(content), field);
+  expect(at({ headline: "x".repeat(121) }, "content.headline")).toBe("Use 120 characters or fewer");
+  expect(at({ blocks: [{ id: "a", text: " " }] }, "content.blocks.0.text")).toBe("Enter some text, or remove this block");
+  expect(at({ blocks: Array.from({ length: 7 }, (_, i) => ({ id: `b${i}`, text: "Text" })) }, "content.blocks")).toBe("You can have up to 6 text blocks");
+  expect(at({ consents: [{ id: "a", label: "" }] }, "content.consents.0.label")).toBe("Enter a label for this checkbox");
+  expect(at({ consents: Array.from({ length: 5 }, (_, i) => ({ id: `c${i}`, label: "I agree" })) }, "content.consents")).toBe("You can have up to 4 checkboxes");
+  expect(at({ links: [{ label: "", url: "https://example.com" }] }, "content.links.0.label")).toBe("Enter a label for this link");
+  expect(at({ links: [{ label: "Terms", url: "" }] }, "content.links.0.url")).toBe("Enter a link that starts with https://");
+  expect(at({ links: [{ label: "Terms", url: "example.com/terms" }] }, "content.links.0.url")).toBe("Enter a link that starts with https://");
+  expect(at({ links: [{ label: "Terms", url: `https://example.com/${"x".repeat(500)}` }] }, "content.links.0.url")).toBe("Use 500 characters or fewer");
+  expect(at({ links: Array.from({ length: 5 }, () => ({ label: "Terms", url: "https://example.com" })) }, "content.links")).toBe("You can have up to 4 links");
+});
+
+test("branding fails with messages a merchant can read", () => {
+  const at = (branding: object) => messageAt(parseConfig({ ...minimal, branding }), Object.keys(branding).map((k) => `branding.${k}`)[0]!);
+  for (const color of ["blue", "#0F6", "#0F62FE0", "0F62FE", ""]) expect(at({ color })).toBe("Enter a color like #0F62FE");
+  expect(at({ logo: `data:image/png;base64,${"A".repeat(700_000)}` })).toBe("That image is too large. Use one under 400 KB.");
 });

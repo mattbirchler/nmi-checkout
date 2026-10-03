@@ -74,7 +74,13 @@ export function TextArea({ value, onChange, placeholder, maxLength, rows = 3, ..
   );
 }
 
-export type Option<T extends string> = { value: T; label: string; icon?: ReactNode };
+export type Option<T extends string> = {
+  value: T; label: string;
+  /** Shown in place of the label, which is then the tooltip and the name for screen readers. */
+  icon?: ReactNode;
+  /** A small picture shown before the label. */
+  mark?: ReactNode;
+};
 
 export function SelectField<T extends string>({ value, onChange, options, ...field }: FieldProps & {
   value: T; onChange: (value: T) => void; options: Option<T>[];
@@ -180,7 +186,8 @@ export function Segmented<T extends string>({ label, value, options, onChange, e
             type="radio" className="visually-hidden" name={name} value={o.value}
             checked={o.value === value} onChange={() => onChange(o.value)}
           />
-          {o.icon ? <>{o.icon}<span className="visually-hidden">{o.label}</span></> : o.label}
+          {o.icon ? <>{o.icon}<span className="visually-hidden">{o.label}</span></>
+            : o.mark ? <span className="segmented-marked">{o.mark}{o.label}</span> : o.label}
         </label>
       ))}
     </div>
@@ -196,22 +203,25 @@ export function Segmented<T extends string>({ label, value, options, onChange, e
 }
 
 /** An on-off switch with its label beside it. */
-export function Toggle({ label, value, onChange, error, disabled }: {
+export function Toggle({ label, value, onChange, error, hint, disabled }: {
   label: string; value: boolean; onChange: (value: boolean) => void; error?: string; disabled?: boolean;
+  /** A line of help under the switch, replaced by the error when there is one. */
+  hint?: string;
 }) {
   const id = useId();
+  const note = error ?? hint;
   return (
     <div className="ed-toggle-field">
       <label className="ed-toggle">
         <input
           type="checkbox" role="switch" className="visually-hidden" checked={value} disabled={disabled}
-          aria-invalid={error ? true : undefined} aria-describedby={error ? id : undefined}
+          aria-invalid={error ? true : undefined} aria-describedby={note ? id : undefined}
           onChange={(e) => onChange(e.target.checked)}
         />
         <span className="ed-toggle-track" aria-hidden="true" />
         <span className="ed-toggle-label">{label}</span>
       </label>
-      {error ? <p className="ed-error" id={id}>{error}</p> : null}
+      {note ? <p className={error ? "ed-error" : "ed-hint"} id={id}>{note}</p> : null}
     </div>
   );
 }

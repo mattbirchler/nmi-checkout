@@ -12,7 +12,7 @@ const cents = z.number(amountType).int("Enter an amount in dollars and cents").m
 const price = cents.min(1, "Enter an amount greater than zero");
 const text = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer`);
 
-const isWebUrl = (value: string) => {
+export const isWebUrl = (value: string) => {
   try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
 };
 const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]/i;
@@ -72,22 +72,27 @@ const fields = z.object({
 const content = z.object({
   headline: text(120).default(""),
   description: text(1000).default(""),
-  blocks: z.array(z.object({ id: z.string().min(1).max(40), text: text(2000).min(1) })).max(6).default([]),
+  blocks: z.array(z.object({ id: z.string().min(1).max(40), text: text(2000).min(1, "Enter some text, or remove this block") }))
+    .max(6, "You can have up to 6 text blocks").default([]),
   consents: z.array(z.object({
     id: z.string().regex(/^[a-z0-9_]{1,40}$/),
-    label: text(300).min(1),
+    label: text(300).min(1, "Enter a label for this checkbox"),
     required: z.boolean().default(true),
-  })).max(4).default([]),
-  links: z.array(z.object({ label: text(60).min(1), url: z.string().max(500).refine(isWebUrl, "Links must start with http:// or https://") })).max(4).default([]),
+  })).max(4, "You can have up to 4 checkboxes").default([]),
+  links: z.array(z.object({
+    label: text(60).min(1, "Enter a label for this link"),
+    // http is accepted as well, but the message names the one a merchant should be using.
+    url: z.string().max(500, "Use 500 characters or fewer").refine(isWebUrl, "Enter a link that starts with https://"),
+  })).max(4, "You can have up to 4 links").default([]),
   thankYou: text(500).default("Thank you. Your payment was received."),
 }).default({});
 
 const branding = z.object({
   // An http(s) URL or an image data URL. Anything else (javascript:, data:text/html) could run code in the page.
-  logo: z.string().max(700_000)
+  logo: z.string().max(700_000, "That image is too large. Use one under 400 KB.")
     .refine((v) => isWebUrl(v) || IMAGE_DATA_URL.test(v), "The logo must be an image")
     .nullable().default(null),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#0B5FFF"),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Enter a color like #0F62FE").default("#0B5FFF"),
   font: z.enum(FONTS).default("Inter"),
   corners: z.enum(["sharp", "rounded", "pill"]).default("rounded"),
   theme: z.enum(["light", "dark"]).default("light"),

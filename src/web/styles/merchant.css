@@ -1152,15 +1152,17 @@
   visibility: visible;
   transition-delay: 0s;
 }
+/*
+  Positioned, so the hidden radio buttons and labels inside a section belong to it: they scroll with the pane,
+  and a closed section clips them away. Positioned against the editor instead, they would stay put while the
+  pane scrolls, and focusing one would scroll the whole builder.
+*/
 :where(.merchant) .panel-clip {
+  position: relative;
   min-height: 0;
   overflow: hidden;
 }
 :where(.merchant) .panel-body { padding: 2px 20px 20px; }
-:where(.merchant) .panel-empty {
-  color: var(--m-faint);
-  font-size: var(--m-text-ui);
-}
 
 :where(.merchant) .editor-soon {
   padding: var(--space-5) 20px;
@@ -1639,6 +1641,248 @@
   margin-bottom: 6px;
 }
 :where(.merchant) .ed-options .ed-chip { background: var(--m-panel); }
+
+/* ---------- Builder: content ---------- */
+
+/* A list of the merchant's own texts, each with its remove button beside it. */
+:where(.merchant) .ed-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.merchant) .ed-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+:where(.merchant) .ed-row > .ed-field { flex: 1; }
+/* Level with the first line of the box beside it. */
+:where(.merchant) .ed-row > .icon-button { margin-top: 3px; }
+:where(.merchant) .ed-row:is(:hover, :focus-within) .icon-button[data-quiet] { opacity: 1; }
+:where(.merchant) .ed-custom .ed-textarea { min-height: 54px; }
+/* Beside the note that says the list is full, the button keeps its words on one line. */
+:where(.merchant) .ed-list-foot .ed-add-link {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A link: label, address, remove. A message under either box takes a full line of its own. */
+:where(.merchant) .ed-link-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+}
+:where(.merchant) .ed-link-row > .ed-field { display: contents; }
+:where(.merchant) .ed-link-row > .ed-field:nth-child(1) > .ed-input { flex: 0 0 112px; }
+:where(.merchant) .ed-link-row > .ed-field:nth-child(2) > .ed-input { flex: 1 1 0; }
+:where(.merchant) .ed-link-row > .icon-button { margin-top: 0; }
+:where(.merchant) .ed-link-row :is(.ed-error, .ed-hint) {
+  order: 1;
+  flex: 0 0 100%;
+}
+
+/* ---------- Builder: branding ---------- */
+
+/* Where a logo is dropped, and where it is shown once there is one. */
+:where(.merchant) .ed-logo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 72px;
+  padding: 11px;
+  border: 1px dashed var(--m-border-strong);
+  border-radius: var(--m-radius);
+  background: #FAFBFC;
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-logo[data-set] {
+  border-style: solid;
+  border-color: var(--m-border);
+}
+:where(.merchant) .ed-logo[data-invalid] { border-color: var(--m-danger); }
+:where(.merchant) .ed-logo[data-over] {
+  border-style: dashed;
+  border-color: var(--m-accent);
+  background: #F5F8FF;
+}
+:where(.merchant) .ed-logo-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-panel);
+  box-shadow: inset 0 0 0 1px var(--m-border);
+  color: var(--m-muted);
+}
+:where(.merchant) .ed-logo[data-over] .ed-logo-icon { color: var(--m-accent); }
+:where(.merchant) .ed-logo-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 48px;
+  padding: 8px 10px;
+  border-radius: var(--m-radius-control);
+  box-shadow: inset 0 0 0 1px rgb(16 24 40 / 0.1);
+  transition: background-color var(--duration) var(--ease-out);
+}
+:where(.merchant) .ed-logo-thumb img {
+  display: block;
+  max-width: 100%;
+  max-height: 32px;
+  object-fit: contain;
+}
+:where(.merchant) .ed-logo-text {
+  flex: 1;
+  min-width: 0;
+}
+:where(.merchant) .ed-logo-title {
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  line-height: 18px;
+}
+:where(.merchant) .ed-logo-text .ed-hint { margin-top: 1px; }
+/* An earlier rule tucks a group's message up under a row of chips. Under the drop zone it needs its own space. */
+:where(.merchant) .ed-logo + .ed-error { margin: 5px 0 0; }
+:where(.merchant) .ed-logo-actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+:where(.merchant) .ed-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 30px);
+  justify-content: space-between;
+  margin: 2px 0 12px;
+}
+:where(.merchant) .ed-swatch {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgb(16 24 40 / 0.12);
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-swatch:hover { transform: scale(1.1); }
+:where(.merchant) .ed-swatch[data-selected] { box-shadow: 0 0 0 2px var(--m-panel), 0 0 0 4px var(--swatch); }
+:where(.merchant) .ed-swatch:has(:focus-visible) { box-shadow: var(--m-focus-ring); }
+
+/* The hex code, with a chip of the color in front that opens the system's own picker. */
+:where(.merchant) .ed-color { width: 148px; }
+:where(.merchant) .ed-color .ed-input {
+  padding-left: 8px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: var(--m-text-ui);
+}
+:where(.merchant) .ed-color-well {
+  flex: none;
+  position: relative;
+  width: 22px;
+  height: 22px;
+  margin-left: 5px;
+  border-radius: 5px;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgb(16 24 40 / 0.14);
+  cursor: pointer;
+}
+:where(.merchant) .ed-color-well input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+:where(.merchant) .ed-color-well:has(:focus-visible) { box-shadow: var(--m-focus-ring); }
+
+/* Choices shown as pictures: the fonts, each in its own typeface, and the layouts as diagrams. */
+:where(.merchant) .ed-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+:where(.merchant) .ed-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px 8px;
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius);
+  background: var(--m-panel);
+  color: var(--m-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+:where(.merchant) .ed-tile:hover { border-color: var(--m-border-strong); }
+:where(.merchant) .ed-tile[data-selected] {
+  border-color: var(--m-accent);
+  background: #F5F8FF;
+  box-shadow: inset 0 0 0 1px var(--m-accent);
+}
+:where(.merchant) .ed-tile:has(:focus-visible) { box-shadow: var(--m-focus-ring); }
+:where(.merchant) .ed-tile-art {
+  display: grid;
+  place-items: center;
+  min-height: 30px;
+  color: var(--m-text);
+  font-size: 24px;
+  font-weight: var(--weight-medium);
+  line-height: 1;
+}
+:where(.merchant) .ed-tile-art svg { display: block; }
+:where(.merchant) .ed-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--m-text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.merchant) .ed-tile[data-selected] .ed-tile-name { color: var(--m-text); }
+
+/* A small picture before the words of a switch: the shape of a corner, a sun, a moon. */
+:where(.merchant) .segmented-marked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+:where(.merchant) .segmented-marked svg { flex: none; }
+
+/* ---------- Builder: payment options ---------- */
+
+/* Switches that are settings in their own right, not a detail of a row. */
+:where(.merchant) .ed-switches .ed-toggle-label {
+  color: var(--m-text);
+  font-weight: var(--weight-medium);
+}
+/* Under the label, not under the switch. */
+:where(.merchant) .ed-toggle-field .ed-hint {
+  margin-top: 3px;
+  padding-left: 36px;
+}
+:where(.merchant) .ed-toggle:has(:disabled) { cursor: default; }
+:where(.merchant) .ed-toggle:has(:disabled) .ed-toggle-track { opacity: 0.55; }
+:where(.merchant) .ed-toggle:has(:disabled) .ed-toggle-label { color: var(--m-faint); }
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.merchant) :is(.ed-logo, .ed-logo-thumb, .ed-swatch, .ed-tile) { transition: none; }
+  :where(.merchant) .ed-swatch:hover { transform: none; }
+}
 
 /* ---------- Builder: preview ---------- */
 
