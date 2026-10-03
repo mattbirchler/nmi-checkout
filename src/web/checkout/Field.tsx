@@ -87,6 +87,7 @@ export function Checkbox({ label, name, checked, onChange, error, required }: Ch
           aria-describedby={error ? errorId : undefined}
         />
         <span className="check-text">{label}</span>
+        {required && <span className="field-optional">Required</span>}
       </label>
       {error && <p className="field-error" id={errorId} role="alert">{error}</p>}
     </div>

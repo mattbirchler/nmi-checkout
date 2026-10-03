@@ -8,6 +8,7 @@ import { submitPayment } from "./api";
 import { payOutcome, type PayOutcome } from "./payOutcome";
 import { attemptStore, sessionAttemptStorage } from "./attemptStore";
 import { useCardFields } from "./useCardFields";
+import { useCountedAmount } from "./countUp";
 import { PaymentSection } from "./PaymentSection";
 import { PayButton } from "./PayButton";
 import { Summary } from "./Summary";
@@ -93,6 +94,9 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
 
   const errors = { ...fieldErrors(values, checkout), ...serverErrors };
   const totals = totalsFor(charge, values.amountText);
+  // Counts to a new total when a custom amount changes. Null while there is no valid amount.
+  const counted = useCountedAmount(totals?.total ?? null);
+  const shownTotal = totals ? counted ?? totals.total : null;
   const form = { values, onChange: change, errors, touched };
   const locked = phase !== "ready";
 
@@ -180,12 +184,15 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     unlock();
   }
 
-  const payLabel = !totals ? "Pay"
-    : charge.type === "subscription" ? `Subscribe for ${formatMoney(totals.total)} ${PER[charge.interval]}`
-    : `Pay ${formatMoney(totals.total)}`;
+  const payLabel = shownTotal === null ? "Pay"
+    : charge.type === "subscription" ? `Subscribe for ${formatMoney(shownTotal)} ${PER[charge.interval]}`
+    : `Pay ${formatMoney(shownTotal)}`;
 
   const billing = fields.billingAddress !== "off";
   const shipping = fields.shippingAddress !== "off";
+  // A required shipping address copied from billing makes the billing fields required too.
+  const billingRequired = fields.billingAddress === "required"
+    || (billing && fields.shippingAddress === "required" && values.shippingSameAsBilling);
 
   return (
     <div
@@ -212,6 +219,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
             <Summary
               checkout={checkout}
               totals={totals}
+              shownTotal={shownTotal}
               customAmountSlot={charge.type === "custom" && checkout.tokenizationKey !== null
                 ? <AmountInput charge={charge} formId={formId} disabled={locked} {...form} />
                 : undefined}
@@ -234,8 +242,8 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                   )}
 
                   {billing && (
-                    <Section slot="billing-address" title="Billing address" optional={fields.billingAddress === "optional"}>
-                      <AddressFields kind="billing" required={fields.billingAddress === "required"} {...form} />
+                    <Section slot="billing-address" title="Billing address" optional={!billingRequired}>
+                      <AddressFields kind="billing" required={billingRequired} {...form} />
                     </Section>
                   )}
 

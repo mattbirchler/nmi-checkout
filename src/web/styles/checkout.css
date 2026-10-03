@@ -79,6 +79,8 @@
 .checkout :where(h1, h2, p, dl, dd) { margin: 0; }
 :where(.checkout) :where(input, select, button) { font-family: inherit; }
 .checkout .amount { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+/* A large amount that never changes and aligns with nothing reads better with the font's own figure spacing. */
+.checkout :is(.summary-hero-amount, .summary-bar-total) .amount { font-variant-numeric: proportional-nums; font-feature-settings: "tnum" 0, "pnum"; }
 
 /* ---------- 2. Test ribbon: see shared.css ---------- */
 
@@ -189,8 +191,8 @@
   border-top: 1px solid var(--summary-border);
 }
 :where(.checkout) .summary-custom-total .summary-row[data-kind="total"] { margin-top: 0; }
-:where(.checkout) .summary-custom-total dd { transition: color var(--duration-fast) var(--ease-out); }
-:where(.checkout) .summary-custom-total [data-empty] dd { color: var(--summary-muted); font-weight: var(--weight-regular); }
+/* Empty until there is a valid amount. The space keeps the row's height, so nothing moves when the total arrives. */
+:where(.checkout) .summary-custom-total dd:empty::before { content: "\00a0"; }
 
 :where(.checkout) .summary-hero-label {
   color: var(--summary-muted);
@@ -267,6 +269,23 @@
 }
 
 /* Lines and totals */
+/* A long order scrolls inside its list, so the total (and on a phone, the form) stays close. The fade at the
+   bottom edge shows there is more, and the padding lets the last line clear it. */
+:where(.checkout) .summary-lines[data-long] {
+  max-height: 252px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--summary-text) 28%, transparent) transparent;
+  margin-right: calc(-1 * var(--space-3));
+  padding-right: var(--space-3);
+  padding-bottom: var(--space-5);
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--space-6)), transparent);
+}
+:where(.checkout) .summary-lines[data-long]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--summary-text) 45%, transparent);
+  outline-offset: 2px;
+}
 :where(.checkout) .summary-lines,
 :where(.checkout) .summary-totals {
   display: grid;
@@ -414,16 +433,6 @@
 }
 :where(.checkout) .text-button:hover { text-decoration-color: currentColor; }
 :where(.checkout) .text-button:focus-visible { outline: 2px solid var(--focus-strong); outline-offset: 2px; }
-
-:where(.checkout) .visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 
 :where(.checkout) .checkout-footer {
   display: flex;
@@ -576,6 +585,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The last error in a section has no field below to borrow from, so the next section keeps its full distance. */
+:where(.checkout) .field-stack > .field:last-child .field-error,
+:where(.checkout) .field-stack > .field-row:last-child .field-error,
+:where(.checkout) .field-stack > .card-fields:last-child > .card-fields-row .field-error { margin-bottom: 0; }
+
 /* Checkboxes */
 :where(.checkout) .check-stack { display: grid; gap: var(--space-1); }
 :where(.checkout) .check-label {
@@ -617,6 +631,7 @@
   scale: 0.6;
   transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
 }
+:where(.checkout) .check-text { flex: 1; min-width: 0; }
 :where(.checkout) .check-label:hover .check-box { border-color: var(--muted); }
 :where(.checkout) .check-box:checked,
 :where(.checkout) .check-label:hover .check-box:checked { border-color: var(--brand); background-color: var(--brand); }
@@ -909,21 +924,8 @@
     letter-spacing: 0;
   }
 
-  /* Long orders scroll inside the list so the total stays in view. */
-  :where(.checkout) .summary-inline .summary-lines {
-    max-height: 348px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--summary-text) 28%, transparent) transparent;
-    padding-right: var(--space-3);
-    margin-right: calc(-1 * var(--space-3));
-  }
-  /* A soft fade at the bottom edge shows there is more to scroll. The padding lets the last line clear it. */
-  :where(.checkout) .summary-inline .summary-lines[data-long] {
-    padding-bottom: var(--space-5);
-    mask-image: linear-gradient(to bottom, black calc(100% - var(--space-6)), transparent);
-  }
+  /* There is more room for a long order here than on a phone. */
+  :where(.checkout) .summary-lines[data-long] { max-height: 348px; }
 
   /* --- split --- */
   .checkout[data-layout="split"] .checkout-frame {
@@ -1089,6 +1091,11 @@
 
   .skeleton-bar,
   .skeleton-block { animation: checkout-skeleton-pulse 1.2s ease-in-out infinite alternate; }
+}
+
+/* Transitions stop too, so a state change is immediate. The keyframe animations above never start. */
+@media (prefers-reduced-motion: reduce) {
+  .checkout *, .checkout *::before, .checkout *::after { transition: none !important; }
 }
 
 @keyframes checkout-enter {

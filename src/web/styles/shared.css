@@ -1,5 +1,6 @@
 /*
-  Pieces the checkout page and the receipt page both draw: the test mode ribbon and the card brand mark.
+  Pieces the checkout page and the receipt page both draw: the test mode ribbon, the card brand mark and
+  text for screen readers only (which the unbranded loading page uses as well).
   Scoped to either root with :where(), which adds no specificity, so each page can still adjust them.
 */
 
@@ -24,4 +25,23 @@
 
 /* ---------- Card brand mark ---------- */
 
-:where(.checkout, .receipt) .card-brand { flex: none; display: block; border-radius: 3px; }
+/* The hairline keeps a dark mark (Visa, Mastercard) apart from a dark card and a white one (Discover) from a light card. */
+:where(.checkout, .receipt) .card-brand {
+  flex: none;
+  display: block;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent);
+}
+:where(.checkout, .receipt) .card-brand[data-brand="generic"] { box-shadow: none; }
+
+/* ---------- Screen reader text ---------- */
+
+:where(.checkout, .receipt, .notice-page) .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

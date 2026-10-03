@@ -100,6 +100,8 @@
   letter-spacing: -0.005em;
   overflow-wrap: anywhere;
   text-wrap: balance;
+  /* A long name that wraps stays centered over the hero. */
+  text-align: center;
 }
 
 /* ---------- 5. Hero: check mark, title, amount, thank-you message ---------- */
@@ -139,8 +141,9 @@
   font-weight: var(--weight-semibold);
   line-height: var(--leading-tight);
   letter-spacing: -0.025em;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
+  /* Static and aligned with nothing, so the font's own figure spacing reads best. */
+  font-variant-numeric: proportional-nums;
+  font-feature-settings: "tnum" 0, "pnum";
   overflow-wrap: anywhere;
 }
 :where(.receipt) .receipt-thanks {
@@ -195,6 +198,10 @@
 /* What was bought reads as content; the payment details read as labelled facts. */
 :where(.receipt) .receipt-list[data-slot="details"] dt { color: var(--muted); }
 :where(.receipt) .receipt-row[data-kind="total"] { font-weight: var(--weight-semibold); }
+/* Subtotal, tax and shipping read as one quiet group between the lines and the total. */
+:where(.receipt) .receipt-row[data-kind="sub"] { padding-block: var(--space-3) var(--space-1); color: var(--muted); }
+:where(.receipt) .receipt-row[data-kind="sub"] + .receipt-row[data-kind="sub"] { padding-top: var(--space-1); border-top: 0; }
+:where(.receipt) .receipt-row[data-kind="sub"]:has(+ .receipt-row[data-kind="total"]) { padding-bottom: var(--space-3); }
 
 :where(.receipt) .receipt-card-used {
   display: inline-flex;
@@ -317,6 +324,10 @@
   :where(.receipt) .receipt-bone { animation: receipt-pulse 1.2s ease-in-out infinite alternate; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .receipt *, .receipt *::before, .receipt *::after { transition: none !important; }
+}
+
 @keyframes receipt-card-in {
   from { opacity: 0; translate: 0 8px; }
 }
@@ -332,6 +343,8 @@
 }
 
 /* ---------- 12. Print ---------- */
+
+@page { margin: 16mm; }
 
 /* Plain .receipt selectors here, so these win over the themed rules above. */
 @media print {

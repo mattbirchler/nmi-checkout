@@ -9,6 +9,8 @@ type Props = {
   checkout: PublicCheckout;
   /** Null until there is an amount to show (a custom checkout before a valid amount is entered). */
   totals: Totals | null;
+  /** The total as it is drawn right now: it counts to a new value when a custom amount changes. */
+  shownTotal: number | null;
   /** The amount input for custom checkouts. */
   customAmountSlot?: ReactNode;
 };
@@ -46,7 +48,7 @@ function Row({ label, detail, amount, kind }: { label: string; detail?: string; 
   );
 }
 
-/** Above this many lines the wide layouts scroll the list so the total stays in view. */
+/** Above this many lines the list scrolls, so the total stays in view. */
 const LONG_ORDER = 6;
 
 /** Lines and totals. Rendered inline on wide layouts and inside the Details toggle on narrow ones. */
@@ -62,9 +64,11 @@ function Breakdown({ charge, totals }: { charge: Charge; totals: Totals }) {
       </div>
     );
   }
+  const long = totals.lines.length > LONG_ORDER;
   return (
     <div className="summary-breakdown">
-      <dl className="summary-lines" data-long={totals.lines.length > LONG_ORDER || undefined}>
+      {/* A long list scrolls, so it takes keyboard focus for the arrow keys. */}
+      <dl className="summary-lines" data-long={long || undefined} tabIndex={long ? 0 : undefined}>
         {totals.lines.map((l, i) => <Row key={i} label={l.label} detail={l.detail} amount={l.amount} />)}
       </dl>
       <dl className="summary-totals">
@@ -77,7 +81,7 @@ function Breakdown({ charge, totals }: { charge: Charge; totals: Totals }) {
   );
 }
 
-export function Summary({ checkout, totals, customAmountSlot }: Props) {
+export function Summary({ checkout, totals, shownTotal, customAmountSlot }: Props) {
   const { charge } = checkout;
   const per = charge.type === "subscription" ? PER[charge.interval] : null;
   const description = charge.type === "items" ? "" : charge.description;
@@ -103,12 +107,12 @@ export function Summary({ checkout, totals, customAmountSlot }: Props) {
 
       {customAmountSlot && <div className="summary-custom">{customAmountSlot}</div>}
 
-      {/* A custom checkout confirms what was typed with one total row. It stays in place while the amount is invalid. */}
+      {/* A custom checkout confirms what was typed with one total row. The row stays in place, empty, until the amount is valid. */}
       {charge.type === "custom" && customAmountSlot && (
         <dl className="summary-totals summary-custom-total">
-          <div className="summary-row" data-kind="total" data-empty={totals ? undefined : ""}>
+          <div className="summary-row" data-kind="total" data-empty={shownTotal === null ? "" : undefined}>
             <dt><span className="summary-row-label">Total</span></dt>
-            <dd className="amount">{formatMoney(totals ? totals.total : 0)}</dd>
+            <dd className="amount">{shownTotal === null ? "" : formatMoney(shownTotal)}</dd>
           </div>
         </dl>
       )}

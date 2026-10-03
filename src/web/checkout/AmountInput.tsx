@@ -43,10 +43,11 @@ export function AmountInput({ charge, values, onChange, errors, touched, formId,
           aria-describedby={noteId}
         />
       </div>
-      {/* The error takes the helper's place, so nothing below moves. */}
+      {/* The error takes the helper's place, so nothing below moves. The keys differ so the error is a newly
+          inserted alert, which screen readers announce, and not the helper's node with new text. */}
       {error
-        ? <p className="amount-note field-error" id={noteId} role="alert">{error}</p>
-        : <p className="amount-note" id={noteId}>Minimum {formatMoney(charge.minimum)}</p>}
+        ? <p key="error" className="amount-note field-error" id={noteId} role="alert">{error}</p>
+        : <p key="helper" className="amount-note" id={noteId}>Minimum {formatMoney(charge.minimum)}</p>}
 
       {charge.presets.length > 0 && (
         <div className="amount-presets" role="group" aria-label="Suggested amounts">

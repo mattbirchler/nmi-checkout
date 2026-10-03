@@ -9,7 +9,7 @@ import { Unavailable } from "./Unavailable";
 import { formatCalendarDate, formatPaidAt, summaryRows } from "./receiptFormat";
 
 type Props = {
-  /** The checkout the payment was made on. Part of the route; the receipt itself is looked up by payment. */
+  /** The checkout in the link. The receipt is looked up by payment and must belong to this checkout. */
   checkoutId: string;
   /** The `payment` query parameter, or null when the link has none. */
   paymentId: string | null;
@@ -18,7 +18,8 @@ type Props = {
 /** Shown while the receipt loads. The branding is not known yet, so it uses the neutral page colors. */
 function ReceiptSkeleton() {
   return (
-    <div className="receipt" data-state="loading" aria-busy="true" aria-label="Loading receipt">
+    <div className="receipt" data-state="loading" aria-busy="true">
+      <p className="visually-hidden" role="status">Loading receipt</p>
       <div className="receipt-stage">
         <div className="receipt-card receipt-skeleton">
           <span className="receipt-bone receipt-bone-mark" />
@@ -150,7 +151,7 @@ function ReceiptView({ receipt }: { receipt: Receipt }) {
   );
 }
 
-export function ReceiptPage({ paymentId }: Props) {
+export function ReceiptPage({ checkoutId, paymentId }: Props) {
   // undefined: loading. null: not found.
   const [receipt, setReceipt] = useState<Receipt | null | undefined>(paymentId ? undefined : null);
 
@@ -164,12 +165,14 @@ export function ReceiptPage({ paymentId }: Props) {
     return () => { current = false; };
   }, [paymentId]);
 
-  useGoogleFont(receipt?.branding.font);
+  const mine = receipt && receipt.checkoutId === checkoutId ? receipt : null;
+  useGoogleFont(mine?.branding.font);
   useEffect(() => {
-    if (receipt) document.title = "Payment received";
-  }, [receipt]);
+    if (mine) document.title = "Payment received";
+  }, [mine]);
 
   if (receipt === undefined) return <ReceiptSkeleton />;
-  if (receipt === null) return <Unavailable />;
+  // A payment opened under another checkout's link is not that checkout's receipt.
+  if (receipt === null || receipt.checkoutId !== checkoutId) return <Unavailable />;
   return <ReceiptView receipt={receipt} />;
 }

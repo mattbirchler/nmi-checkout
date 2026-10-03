@@ -25,7 +25,8 @@ function matchRoute(pathname: string): Route {
 /** Shown while the checkout loads. The layout is not known yet, so this is the shape all three share. */
 function CheckoutSkeleton() {
   return (
-    <div className="notice-page" aria-busy="true" aria-label="Loading checkout">
+    <div className="notice-page" aria-busy="true">
+      <p className="visually-hidden" role="status">Loading checkout</p>
       <div className="skeleton">
         <span className="skeleton-bar" style={{ width: "40%" }} />
         <span className="skeleton-bar skeleton-bar-amount" style={{ width: "55%" }} />

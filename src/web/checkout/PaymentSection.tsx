@@ -22,8 +22,8 @@ type Props = {
 
 const CARD_FIELDS: Record<CardField, { id: string; label: string; placeholder: string; empty: string; invalid: string }> = {
   ccnumber: { id: "card-number", label: "Card number", placeholder: "1234 1234 1234 1234", empty: "Enter your card number", invalid: "Enter a valid card number" },
-  ccexp: { id: "card-exp", label: "Expiration date", placeholder: "MM / YY", empty: "Enter the expiration date", invalid: "Enter a valid expiration date" },
-  cvv: { id: "card-cvv", label: "Security code", placeholder: "CVC", empty: "Enter the security code", invalid: "Enter a valid security code" },
+  ccexp: { id: "card-exp", label: "Expiration date", placeholder: "MM / YY", empty: "Enter the expiration date", invalid: "Enter a valid date" },
+  cvv: { id: "card-cvv", label: "Security code", placeholder: "CVC", empty: "Enter the security code", invalid: "Enter a valid code" },
 };
 
 /** "1029" becomes "10/29". */
@@ -43,9 +43,16 @@ function CardFieldBox({ field, card, preview }: { field: CardField; card: Props[
     if (!el) return;
     const on = () => setFocused(true);
     const off = () => setFocused(false);
+    // Belt and braces: focus landing anywhere else on the page means this field no longer has it.
+    const elsewhere = (e: FocusEvent) => { if (!el.contains(e.target as Node)) setFocused(false); };
     el.addEventListener("focus", on);
     el.addEventListener("blur", off);
-    return () => { el.removeEventListener("focus", on); el.removeEventListener("blur", off); };
+    document.addEventListener("focusin", elsewhere);
+    return () => {
+      el.removeEventListener("focus", on);
+      el.removeEventListener("blur", off);
+      document.removeEventListener("focusin", elsewhere);
+    };
   }, []);
 
   const raw = card.valid[field] === false ? card.messages[field] ?? "" : "";
