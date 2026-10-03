@@ -26,6 +26,8 @@ const SAVE_TEXT: Record<SaveStatus["state"], string> = {
   unsaved: "Unsaved changes",
   invalid: "Fix the highlighted fields",
   offline: "Offline, will retry",
+  error: "Couldn't save. Retrying",
+  gone: "This checkout was deleted",
 };
 
 /** There is no save button. This says where the merchant's changes are. */
@@ -36,6 +38,7 @@ function SaveState({ state }: { state: SaveStatus["state"] }) {
         {state === "saved" ? <svg {...icon}><path d="M3.75 8.5l2.75 2.75 5.75-6" {...stroke} /></svg> : null}
       </span>
       {SAVE_TEXT[state]}
+      {state === "gone" ? <a className="save-state-link" href="/" onClick={followLink}>Back to checkouts</a> : null}
     </p>
   );
 }
@@ -122,27 +125,32 @@ function ModeSwitch({ mode, account, onChange }: {
 }
 
 /** The checkout's name, edited in place. It looks like a title until it is hovered or focused. */
-function NameField({ editor }: { editor: CheckoutEditor }) {
+function NameField({ editor, readOnly }: { editor: CheckoutEditor; readOnly: boolean }) {
   const config = editor.config!;
   const error = editor.errorFor("name");
+  const errorId = useId();
   return (
-    // The hidden copy of the text in data-value gives the field its width, so it is as wide as the name.
-    <label className="name-field" data-value={config.name || " "}>
-      <span className="visually-hidden">Checkout name</span>
-      <input
-        type="text" value={config.name} maxLength={80} spellCheck={false} autoComplete="off"
-        aria-invalid={error ? true : undefined}
-        onChange={(e) => editor.update((draft) => { draft.name = e.target.value; })}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
-        // A name left empty goes back to the last one that was saved.
-        onBlur={() => {
-          if (error && editor.validConfig) {
-            const { name } = editor.validConfig;
-            editor.update((draft) => { draft.name = name; });
-          }
-        }}
-      />
-    </label>
+    <>
+      {/* The hidden copy of the text in data-value gives the field its width, so it is as wide as the name. */}
+      <label className="name-field" data-value={config.name || " "}>
+        <span className="visually-hidden">Checkout name</span>
+        <input
+          type="text" value={config.name} maxLength={80} spellCheck={false} autoComplete="off" readOnly={readOnly}
+          aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
+          onChange={(e) => editor.update((draft) => { draft.name = e.target.value; })}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
+          // A name left empty goes back to the last one that was saved.
+          onBlur={() => {
+            if (error && editor.validConfig) {
+              const { name } = editor.validConfig;
+              editor.update((draft) => { draft.name = name; });
+            }
+          }}
+        />
+      </label>
+      {/* The only way to get a name wrong is to leave it empty, and the validator's own wording for that is not for people. */}
+      {error ? <p className="name-error" id={errorId}>{config.name.trim() ? error : "Enter a name"}</p> : null}
+    </>
   );
 }
 
@@ -262,11 +270,11 @@ function EditorPane({ editor }: { editor: CheckoutEditor }) {
 const BackToCheckouts = () => <a className="text-link" href="/" onClick={followLink}>Back to checkouts</a>;
 
 /** The builder's own frame: the bar across the top, then whatever fills the rest of the window. */
-function BuilderFrame({ title, bar, children }: { title: string; bar?: ReactNode; children: ReactNode }) {
+function BuilderFrame({ title, bar, gone, children }: { title: string; bar?: ReactNode; gone?: boolean; children: ReactNode }) {
   useGoogleFont("Inter");
   useEffect(() => { document.title = `${title} · NMI Checkout`; }, [title]);
   return (
-    <div className="merchant builder">
+    <div className="merchant builder" data-gone={gone ? "" : undefined}>
       <header className="builder-bar">
         <a className="builder-home" href="/" onClick={followLink} aria-label="Back to checkouts">
           <BackIcon />
@@ -312,15 +320,19 @@ export function BuilderPage({ id }: { id: string }) {
     );
   }
 
+  // Deleted somewhere else while it was open here. It stays on screen, but nothing in it can be changed.
+  const gone = editor.status.state === "gone";
+
   return (
     <BuilderFrame
       title={validConfig.name}
+      gone={gone}
       bar={(
         <>
           <span className="builder-rule" aria-hidden="true" />
-          <NameField editor={editor} />
+          <NameField editor={editor} readOnly={gone} />
           <SaveState state={editor.status.state} />
-          <div className="builder-actions">
+          <div className="builder-actions" inert={gone}>
             <ModeSwitch mode={config.mode} account={editor.account} onChange={(mode) => editor.update((draft) => { draft.mode = mode; })} />
             <Segmented label="Preview size" value={device} options={DEVICES} onChange={setDevice} />
             {/* Replaced by the sharing dialog later. Until then it opens the checkout itself, saved first. */}
@@ -331,7 +343,7 @@ export function BuilderPage({ id }: { id: string }) {
         </>
       )}
     >
-      <div className="builder-body">
+      <div className="builder-body" inert={gone}>
         <EditorPane editor={editor} />
         <Preview config={validConfig} id={id} device={device} />
       </div>

@@ -2,11 +2,17 @@ import type { CheckoutConfig, FieldError } from "../../shared/config";
 
 export type SaveResult =
   | { ok: true }
+  /** The server refused the config (422). */
   | { ok: false; errors: FieldError[] }
-  | { ok: false; network: true };
+  /** The request never got an answer. */
+  | { ok: false; network: true }
+  /** The checkout no longer exists (404). Nothing sent after this can succeed. */
+  | { ok: false; gone: true }
+  /** The server answered with some other failure. */
+  | { ok: false; server: true };
 
 export type SaveStatus = {
-  state: "saved" | "saving" | "unsaved" | "invalid" | "offline";
+  state: "saved" | "saving" | "unsaved" | "invalid" | "offline" | "error" | "gone";
   errors: FieldError[];
 };
 
@@ -16,8 +22,11 @@ type Options = {
   /** How long to wait after the last push before saving. */
   delayMs: number;
   onStatus: (status: SaveStatus) => void;
-  /** After a network failure, try again this often until a save gets through. Without it, the next push or flush retries. */
-  retryMs?: number;
+  /**
+   * After a network or server failure, how long to wait before each retry in turn. The last wait repeats, and a
+   * save that gets through starts the list over. Without it, the next push or flush retries.
+   */
+  retryMs?: readonly number[];
   /** The clock. Tests pass their own. */
   timers?: Timers;
 };
@@ -35,6 +44,10 @@ export function createSaveQueue(save: (config: CheckoutConfig) => Promise<SaveRe
   let timer: unknown = null;
   let inFlight: Promise<void> | null = null;
   let disposed = false;
+  // Set once the checkout turns out to be gone. Nothing is sent after that.
+  let stopped = false;
+  // Failed saves in a row, which decides how long the next retry waits.
+  let failures = 0;
 
   const report = (state: SaveStatus["state"], errors: FieldError[] = []) => {
     if (!disposed) opts.onStatus({ state, errors });
@@ -57,7 +70,7 @@ export function createSaveQueue(save: (config: CheckoutConfig) => Promise<SaveRe
 
   /** Sends the waiting config, unless a save is already running. A quiet start leaves the status as it is. */
   function start(quiet: boolean) {
-    if (disposed || inFlight || waiting === null) return;
+    if (disposed || stopped || inFlight || waiting === null) return;
     const config = waiting;
     waiting = null;
     if (!quiet) report("saving");
@@ -65,25 +78,33 @@ export function createSaveQueue(save: (config: CheckoutConfig) => Promise<SaveRe
     inFlight = attempt(config).then((result) => {
       inFlight = null;
       if (disposed) return;
-      if (!result.ok && "network" in result) {
+      if (!result.ok && "gone" in result) {
+        stopped = true;
+        waiting = null;
+        cancelTimer();
+        report("gone");
+      } else if (!result.ok && ("network" in result || "server" in result)) {
         // Nothing newer was pushed meanwhile, so this config is still the one to send.
         waiting ??= config;
-        report("offline");
-        if (opts.retryMs) startAfter(opts.retryMs, true);
+        report("network" in result ? "offline" : "error");
+        const waits = opts.retryMs;
+        if (waits?.length) startAfter(waits[Math.min(failures, waits.length - 1)]!, true);
+        failures++;
       } else if (waiting !== null) {
         // Something was pushed during the save. The status is already "saving" and stays there.
+        failures = 0;
         start(true);
-      } else if (result.ok) {
-        report("saved");
       } else {
-        report("invalid", result.errors);
+        failures = 0;
+        if (result.ok) report("saved");
+        else report("invalid", result.errors);
       }
     });
   }
 
   return {
     push(config: CheckoutConfig) {
-      if (disposed) return;
+      if (disposed || stopped) return;
       waiting = config;
       if (inFlight) return;
       report("unsaved");
@@ -92,7 +113,7 @@ export function createSaveQueue(save: (config: CheckoutConfig) => Promise<SaveRe
 
     /** Saves anything waiting now, and resolves once no save is running. */
     async flush() {
-      if (disposed) return;
+      if (disposed || stopped) return;
       cancelTimer();
       start(false);
       while (inFlight) await inFlight;

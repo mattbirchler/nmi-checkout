@@ -12,9 +12,16 @@ const json = (method: string, body: unknown): RequestInit => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
+/** The server answered, but not with success. A request that got no answer rejects with something else. */
+export class HttpError extends Error {
+  constructor(readonly status: number) {
+    super(`Request failed with status ${status}`);
+  }
+}
+
 /** A response the caller has no branch for. A failed request rejects the same way, so callers catch once. */
 async function expectOk(res: Response): Promise<Response> {
-  if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+  if (!res.ok) throw new HttpError(res.status);
   return res;
 }
 

@@ -25,7 +25,7 @@ const config = (name: string) => ({ name }) as CheckoutConfig;
 const OK: SaveResult = { ok: true };
 
 /** A queue whose saves stay in flight until the test answers them. */
-function harness(opts: { retryMs?: number } = {}) {
+function harness(opts: { retryMs?: number[] } = {}) {
   const timers = fakeTimers();
   const saves: { name: string; finish: (r: SaveResult) => void; fail: (e: Error) => void }[] = [];
   const states: SaveStatus[] = [];
@@ -194,7 +194,7 @@ test("the config that failed to send is kept, so flush sends it again", async ()
 });
 
 test("with retryMs set, a failed save is sent again without another push", async () => {
-  const h = harness({ retryMs: 3_000 });
+  const h = harness({ retryMs: [3_000] });
   h.queue.push(config("a"));
   h.timers.advance(400);
   h.saves[0]!.finish({ ok: false, network: true });
@@ -273,7 +273,7 @@ test("dispose cancels the timer and makes later pushes do nothing", async () => 
 });
 
 test("a save that finishes after dispose reports nothing and starts nothing", async () => {
-  const h = harness({ retryMs: 3_000 });
+  const h = harness({ retryMs: [3_000] });
   h.queue.push(config("a"));
   h.timers.advance(400);
   h.queue.push(config("b"));
@@ -297,4 +297,115 @@ test("without injected timers it runs on the real clock", async () => {
   expect(saved).toEqual(["ab"]);
   expect(states).toEqual(["unsaved", "unsaved", "saving", "saved"]);
   queue.dispose();
+});
+
+const BACKOFF = [4_000, 8_000, 16_000, 30_000];
+const GONE: SaveResult = { ok: false, gone: true };
+const SERVER: SaveResult = { ok: false, server: true };
+const NETWORK: SaveResult = { ok: false, network: true };
+
+test("a checkout that is gone stops the queue for good", async () => {
+  const h = harness({ retryMs: BACKOFF });
+  h.queue.push(config("a"));
+  h.timers.advance(400);
+  h.saves[0]!.finish(GONE);
+  await settle();
+  expect(h.last()).toEqual({ state: "gone", errors: [] });
+  expect(h.timers.waiting).toBe(0);
+
+  h.timers.advance(120_000);
+  expect(h.saves).toHaveLength(1);
+
+  const before = h.states.length;
+  h.queue.push(config("b"));
+  expect(h.timers.waiting).toBe(0);
+  h.timers.advance(120_000);
+  await h.queue.flush();
+  expect(h.saves).toHaveLength(1);
+  expect(h.states).toHaveLength(before);
+});
+
+test("a config pushed while the save that found the checkout gone was in flight is not sent", async () => {
+  const h = harness({ retryMs: BACKOFF });
+  h.queue.push(config("a"));
+  h.timers.advance(400);
+  h.queue.push(config("b"));
+  h.saves[0]!.finish(GONE);
+  await settle();
+  h.timers.advance(120_000);
+  expect(h.names()).toEqual(["a"]);
+  expect(h.last().state).toBe("gone");
+});
+
+for (const [what, failure, state] of [["a server failure", SERVER, "error"], ["a network failure", NETWORK, "offline"]] as const) {
+  test(`${what} retries at 4s, 8s, 16s, then every 30s, and recovers`, async () => {
+    const h = harness({ retryMs: BACKOFF });
+    h.queue.push(config("a"));
+    h.timers.advance(400);
+    h.saves[0]!.finish(failure);
+    await settle();
+    expect(h.last()).toEqual({ state, errors: [] });
+
+    let sent = 1;
+    for (const wait of [4_000, 8_000, 16_000, 30_000, 30_000]) {
+      h.timers.advance(wait - 1);
+      expect(h.saves).toHaveLength(sent);
+      h.timers.advance(1);
+      expect(h.saves).toHaveLength(++sent);
+      // A retry is quiet: the status holds until a save gets through.
+      expect(h.last().state).toBe(state);
+      h.saves[sent - 1]!.finish(failure);
+      await settle();
+      expect(h.last().state).toBe(state);
+    }
+
+    h.timers.advance(30_000);
+    expect(h.names()).toEqual(Array(7).fill("a"));
+    h.saves[6]!.finish(OK);
+    await settle();
+    expect(h.last()).toEqual({ state: "saved", errors: [] });
+    expect(h.timers.waiting).toBe(0);
+  });
+}
+
+test("the backoff starts over after a save gets through", async () => {
+  const h = harness({ retryMs: BACKOFF });
+  h.queue.push(config("a"));
+  h.timers.advance(400);
+  h.saves[0]!.finish(SERVER);
+  await settle();
+  h.timers.advance(4_000);
+  h.saves[1]!.finish(SERVER);
+  await settle();
+  h.timers.advance(8_000);
+  h.saves[2]!.finish(OK);
+  await settle();
+  expect(h.last().state).toBe("saved");
+
+  h.queue.push(config("b"));
+  h.timers.advance(400);
+  h.saves[3]!.finish(SERVER);
+  await settle();
+  h.timers.advance(3_999);
+  expect(h.saves).toHaveLength(4);
+  h.timers.advance(1);
+  expect(h.names()).toEqual(["a", "a", "a", "b", "b"]);
+});
+
+test("a push while backing off does not wait for the retry", async () => {
+  const h = harness({ retryMs: BACKOFF });
+  h.queue.push(config("a"));
+  h.timers.advance(400);
+  h.saves[0]!.finish(SERVER);
+  await settle();
+  h.timers.advance(4_000);
+  h.saves[1]!.finish(SERVER);
+  await settle();
+
+  // The next retry is 8s away. A push goes out after the usual delay instead.
+  h.queue.push(config("b"));
+  expect(h.last().state).toBe("unsaved");
+  h.timers.advance(400);
+  expect(h.names()).toEqual(["a", "a", "b"]);
+  expect(h.timers.waiting).toBe(0);
 });

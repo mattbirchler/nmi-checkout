@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseConfig, type CheckoutConfig, type FieldError } from "../../shared/config";
-import { merchantApi, type Account } from "./api";
+import { HttpError, merchantApi, type Account } from "./api";
 import { createSaveQueue, type SaveResult, type SaveStatus } from "./saveQueue";
 
 const SAVE_DELAY_MS = 400;
-const RETRY_MS = 4_000;
+/** How long to wait before each retry of a save that failed. The last wait repeats. */
+const RETRY_MS = [4_000, 8_000, 16_000, 30_000];
+/** A change is on this device only. Leaving now could lose it. */
+const AT_RISK: ReadonlySet<SaveStatus["state"]> = new Set(["unsaved", "saving", "offline", "error"]);
 const SAVED: SaveStatus = { state: "saved", errors: [] };
 
 type Loaded = { url: string };
@@ -27,6 +30,8 @@ export function useCheckoutEditor(id: string) {
   // Read by update(), so two updates in one tick build on each other without waiting for a render.
   const draft = useRef<CheckoutConfig | null>(null);
   const queue = useRef<ReturnType<typeof createSaveQueue> | null>(null);
+  // Set when a save finds the checkout deleted. Read by update(), which then changes nothing.
+  const gone = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -53,14 +58,19 @@ export function useCheckoutEditor(id: string) {
       try {
         const result = await merchantApi.patchCheckout(id, next);
         return result.ok ? { ok: true } : { ok: false, errors: result.errors };
-      } catch {
-        return { ok: false, network: true };
+      } catch (error) {
+        // An answer from the server is not a lost connection: a 404 will never succeed, anything else might later.
+        if (!(error instanceof HttpError)) return { ok: false, network: true };
+        return error.status === 404 ? { ok: false, gone: true } : { ok: false, server: true };
       }
     };
     const q = createSaveQueue(save, {
       delayMs: SAVE_DELAY_MS,
       retryMs: RETRY_MS,
-      onStatus: (s) => { if (mounted) setQueueStatus(s); },
+      onStatus: (s) => {
+        if (s.state === "gone") gone.current = true;
+        if (mounted) setQueueStatus(s);
+      },
     });
     queue.current = q;
 
@@ -82,7 +92,7 @@ export function useCheckoutEditor(id: string) {
   }, [id]);
 
   const update = useCallback((mutator: (draft: CheckoutConfig) => void) => {
-    if (!draft.current) return;
+    if (!draft.current || gone.current) return;
     const next = structuredClone(draft.current);
     mutator(next);
     draft.current = next;
@@ -101,7 +111,21 @@ export function useCheckoutEditor(id: string) {
 
   const flush = useCallback(async () => { await queue.current?.flush(); }, []);
 
-  const status: SaveStatus = localErrors ? { state: "invalid", errors: localErrors } : queueStatus;
+  // A deleted checkout outranks a half-typed value: there is nothing left to fix.
+  const status: SaveStatus = localErrors && queueStatus.state !== "gone" ? { state: "invalid", errors: localErrors } : queueStatus;
+
+  // While a change has not reached the server, the browser asks before the page is closed or reloaded.
+  const atRisk = AT_RISK.has(status.state);
+  useEffect(() => {
+    if (!atRisk) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      void queue.current?.flush();
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [atRisk]);
 
   const errorFor = (path: string): string | undefined =>
     status.state === "invalid" ? status.errors.find((e) => e.field === path)?.message : undefined;

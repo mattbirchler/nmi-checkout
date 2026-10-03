@@ -875,7 +875,7 @@
   border-radius: 50%;
   background: currentColor;
 }
-:where(.merchant) .save-state:is([data-state="unsaved"], [data-state="invalid"], [data-state="offline"]) .save-state-mark::before { content: ""; }
+:where(.merchant) .save-state:is([data-state="unsaved"], [data-state="invalid"], [data-state="offline"], [data-state="error"], [data-state="gone"]) .save-state-mark::before { content: ""; }
 :where(.merchant) .save-state[data-state="unsaved"] .save-state-mark::before {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px currentColor;
@@ -889,9 +889,33 @@
   background: transparent;
   animation: merchant-spin 700ms linear infinite;
 }
-:where(.merchant) .save-state[data-state="invalid"] { color: var(--m-danger); }
-:where(.merchant) .save-state[data-state="offline"] { color: #8A5300; }
-:where(.merchant) .save-state[data-state="offline"] .save-state-mark::before { background: #E2A100; }
+:where(.merchant) .save-state:is([data-state="invalid"], [data-state="gone"]) { color: var(--m-danger); }
+:where(.merchant) .save-state:is([data-state="offline"], [data-state="error"]) { color: #8A5300; }
+:where(.merchant) .save-state:is([data-state="offline"], [data-state="error"]) .save-state-mark::before { background: #E2A100; }
+
+:where(.merchant) .save-state-link {
+  margin-left: 6px;
+  border-radius: 4px;
+  color: var(--m-accent);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+:where(.merchant) .save-state-link:hover { text-decoration: underline; }
+:where(.merchant) .save-state-link:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+
+/* Why the name is highlighted. It sits with the field and the save state, so the controls on the right stay put. */
+:where(.merchant) .name-error {
+  flex: none;
+  color: var(--m-danger);
+  font-size: var(--m-text-ui);
+  white-space: nowrap;
+}
+
+/* A checkout deleted elsewhere stays on screen, but it reads as switched off. */
+:where(.merchant.builder)[data-gone] :is(.editor, .builder-actions, .name-field) { opacity: 0.5; }
 
 :where(.merchant) .builder-actions {
   flex: none;
