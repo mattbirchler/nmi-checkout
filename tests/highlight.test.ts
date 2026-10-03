@@ -69,29 +69,54 @@ test("a string holding quotes, comment marks and numbers stays one string", () =
 });
 
 test("comment lines are comments", () => {
-  const note = "Concept API. A production integration would also send your API key.";
-  expect(tokenize(toCurl(ORIGIN, {}), "shell")[0]).toEqual([{ kind: "comment", text: `# ${note}` }]);
-  expect(tokenize(toPython(ORIGIN, {}), "python")[0]).toEqual([{ kind: "comment", text: `# ${note}` }]);
-  expect(tokenize(toJavaScript(ORIGIN, {}), "javascript")[0]).toEqual([{ kind: "comment", text: `// ${note}` }]);
+  const note = ["Concept API.", "A production integration would also send your API key."];
+  const comments = (lines: Token[][]) => lines.filter((line) => line.some((t) => t.kind === "comment"));
+  expect(comments(tokenize(toCurl(ORIGIN, {}), "shell"))).toEqual(note.map((text) => [{ kind: "comment", text: `# ${text}` }]));
+  expect(comments(tokenize(toPython(ORIGIN, {}), "python"))).toEqual(note.map((text) => [{ kind: "comment", text: `# ${text}` }]));
+  expect(comments(tokenize(toJavaScript(ORIGIN, {}), "javascript"))).toEqual(note.map((text) => [{ kind: "comment", text: `// ${text}` }]));
 });
 
-test("curl: the command, its flags, the header and the JSON inside the quoted body", () => {
+test("curl: the command, its flags, the quoted URL, the header and the JSON inside the quoted body", () => {
   const lines = tokenize(toCurl(ORIGIN, { name: "it's", charge: { type: "fixed", amount: 2500 } }), "shell");
-  expect(kinds(lines[1]!)).toEqual([["keyword", "curl"], ["key", "-X"], ["plain", "POST"], ["plain", `${ORIGIN}/api/checkouts`], ["punct", "\\"]]);
-  expect(kinds(lines[2]!)).toEqual([["key", "-H"], ["string", '"Content-Type: application/json"'], ["punct", "\\"]]);
-  expect(kinds(lines[3]!)).toEqual([["key", "-d"], ["punct", "'"], ["punct", "{"]]);
+  // The URL is one string, port and all: only the word after -d is a body.
+  expect(kinds(lineWith(lines, "curl "))).toEqual([["keyword", "curl"], ["key", "-X"], ["plain", "POST"], ["string", `'${ORIGIN}/api/checkouts'`], ["punct", "\\"]]);
+  expect(kinds(lineWith(lines, "-H "))).toEqual([["key", "-H"], ["string", '"Content-Type: application/json"'], ["punct", "\\"]]);
+  expect(kinds(lineWith(lines, "-d "))).toEqual([["key", "-d"], ["punct", "'"], ["punct", "{"]]);
   // The shell's escaped quote sits inside the JSON string and does not end the body.
-  expect(kinds(lines[4]!)).toEqual([["key", '"name"'], ["punct", ":"], ["string", `"it'\\''s"`], ["punct", ","]]);
+  expect(kinds(lineWith(lines, '"name"'))).toEqual([["key", '"name"'], ["punct", ":"], ["string", `"it'\\''s"`], ["punct", ","]]);
   expect(kinds(lineWith(lines, "amount"))).toEqual([["key", '"amount"'], ["punct", ":"], ["number", "2500"]]);
   expect(kinds(lines.at(-1)!)).toEqual([["punct", "}"], ["punct", "'"]]);
 });
 
+test("shell: a single-quoted word is one string, and only the word after -d or --data is a JSON body", () => {
+  const one = (code: string) => kinds(tokenize(code, "shell")[0]!);
+  expect(one(`curl 'http://h:3000/a?b=1' -H 'X-Note: it'\\''s 12' \\`)).toEqual([
+    ["keyword", "curl"], ["string", "'http://h:3000/a?b=1'"], ["key", "-H"], ["string", `'X-Note: it'\\''s 12'`], ["punct", "\\"],
+  ]);
+  for (const flag of ["-d", "--data"]) {
+    expect(one(`curl ${flag} '{"a": 1}' 'http://h:3000'`)).toEqual([
+      ["keyword", "curl"], ["key", flag], ["punct", "'"], ["punct", "{"], ["key", '"a"'], ["punct", ":"], ["number", "1"], ["punct", "}"], ["punct", "'"],
+      ["string", "'http://h:3000'"],
+    ]);
+  }
+  // Never closed: the rest of the line, and the line only.
+  expect(tokenize("curl 'http://h\n-X POST", "shell").map(kinds)).toEqual([
+    [["keyword", "curl"], ["string", "'http://h"]],
+    [["key", "-X"], ["plain", "POST"]],
+  ]);
+});
+
 test("JavaScript: keywords, bare and quoted keys, strings and values", () => {
   const lines = tokenize(toJavaScript(ORIGIN, { name: "x", on: true, off: false, none: null, n: 12 }), "javascript");
-  expect(kinds(lines[1]!).slice(0, 4)).toEqual([["keyword", "const"], ["plain", "res"], ["punct", "="], ["keyword", "await"]]);
-  expect(kinds(lines[1]!)).toContainEqual(["string", `"${ORIGIN}/api/checkouts"`]);
-  expect(kinds(lines[2]!)).toEqual([["key", "method"], ["punct", ":"], ["string", '"POST"'], ["punct", ","]]);
-  expect(kinds(lines[3]!)).toContainEqual(["key", '"Content-Type"']);
+  expect(kinds(lineWith(lines, "const payload"))).toEqual([["keyword", "const"], ["plain", "payload"], ["punct", "="], ["punct", "{"]]);
+  expect(kinds(lineWith(lines, '"name"'))).toEqual([["key", '"name"'], ["punct", ":"], ["string", '"x"'], ["punct", ","]]);
+  expect(kinds(lineWith(lines, "const res")).slice(0, 4)).toEqual([["keyword", "const"], ["plain", "res"], ["punct", "="], ["keyword", "await"]]);
+  expect(kinds(lineWith(lines, "const res"))).toContainEqual(["string", `"${ORIGIN}/api/checkouts"`]);
+  expect(kinds(lineWith(lines, "method"))).toEqual([["key", "method"], ["punct", ":"], ["string", '"POST"'], ["punct", ","]]);
+  expect(kinds(lineWith(lines, "headers"))).toContainEqual(["key", '"Content-Type"']);
+  expect(kinds(lineWith(lines, "body:"))).toEqual([
+    ["key", "body"], ["punct", ":"], ["plain", "JSON"], ["punct", "."], ["plain", "stringify"], ["punct", "("], ["plain", "payload"], ["punct", ")"], ["punct", ","],
+  ]);
   expect(kinds(lineWith(lines, '"on"'))).toContainEqual(["keyword", "true"]);
   expect(kinds(lineWith(lines, '"off"'))).toContainEqual(["keyword", "false"]);
   expect(kinds(lineWith(lines, '"none"'))).toContainEqual(["keyword", "null"]);
@@ -99,14 +124,23 @@ test("JavaScript: keywords, bare and quoted keys, strings and values", () => {
 });
 
 test("Python: import, True, False and None are keywords, and dict keys are keys", () => {
-  const lines = tokenize(toPython(ORIGIN, { name: "x", on: true, off: false, none: null, n: 12 }), "python");
-  expect(kinds(lines[1]!)).toEqual([["keyword", "import"], ["plain", "requests"]]);
-  expect(lines[2]).toEqual([]);
+  const code = toPython(ORIGIN, { name: "x", on: true, off: false, none: null, n: 12 });
+  const lines = tokenize(code, "python");
+  expect(kinds(lineWith(lines, "import"))).toEqual([["keyword", "import"], ["plain", "requests"]]);
+  // A blank line is a line with no tokens.
+  const blank = code.split("\n").flatMap((text, i) => (text === "" ? [i] : []));
+  expect(blank.length).toBeGreaterThan(0);
+  for (const i of blank) expect(lines[i]).toEqual([]);
+  expect(kinds(lineWith(lines, "payload = "))).toEqual([["plain", "payload"], ["punct", "="], ["punct", "{"]]);
   expect(kinds(lineWith(lines, '"name"'))).toEqual([["key", '"name"'], ["punct", ":"], ["string", '"x"'], ["punct", ","]]);
   expect(kinds(lineWith(lines, '"on"'))).toContainEqual(["keyword", "True"]);
   expect(kinds(lineWith(lines, '"off"'))).toContainEqual(["keyword", "False"]);
   expect(kinds(lineWith(lines, '"none"'))).toContainEqual(["keyword", "None"]);
   expect(kinds(lineWith(lines, '"n"'))).toContainEqual(["number", "12"]);
+  expect(kinds(lineWith(lines, "requests.post"))).toEqual([
+    ["plain", "response"], ["punct", "="], ["plain", "requests"], ["punct", "."], ["plain", "post"], ["punct", "("],
+    ["string", `"${ORIGIN}/api/checkouts"`], ["punct", ","], ["plain", "json"], ["punct", "="], ["plain", "payload"], ["punct", ")"],
+  ]);
   // The subscript at the end is a string, not a key.
-  expect(kinds(lines.at(-1)!)).toContainEqual(["string", '"url"']);
+  expect(kinds(lineWith(lines, "print"))).toContainEqual(["string", '"url"']);
 });

@@ -1,4 +1,6 @@
-const NOTE = "Concept API. A production integration would also send your API key.";
+/** Opens every snippet. Two short lines, so neither runs past the edge of a narrow code block. */
+const NOTE = ["Concept API.", "A production integration would also send your API key."];
+const note = (mark: string) => NOTE.map((line) => `${mark} ${line}`);
 
 const endpoint = (origin: string) => `${origin}/api/checkouts`;
 
@@ -14,7 +16,7 @@ export function toJson(body: unknown): string {
 export function toCurl(origin: string, body: unknown): string {
   const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
   return [
-    `# ${NOTE}`,
+    ...note("#"),
     `curl -X POST ${quote(endpoint(origin))} \\`,
     `  -H "Content-Type: application/json" \\`,
     `  -d ${quote(toJson(body))}`,
@@ -38,7 +40,7 @@ function jsLiteral(body: unknown): string {
 
 export function toJavaScript(origin: string, body: unknown): string {
   return [
-    `// ${NOTE}`,
+    ...note("//"),
     `const payload = ${jsLiteral(body)};`,
     ``,
     `const res = await fetch(${JSON.stringify(endpoint(origin))}, {`,
@@ -98,7 +100,7 @@ function pyLiteral(value: unknown, depth = 0): string {
 
 export function toPython(origin: string, body: unknown): string {
   return [
-    `# ${NOTE}`,
+    ...note("#"),
     `import requests`,
     ``,
     `payload = ${pyLiteral(body)}`,

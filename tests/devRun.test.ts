@@ -47,3 +47,19 @@ test("a draft that is not valid is sent as it is, so the API answers with its ow
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.errors.map((e) => e.field)).toEqual(["name"]);
 });
+
+test("the cut never splits a character: an emoji at the limit goes whole", () => {
+  const sent = (name: string) => {
+    const out = (runBody(config({ name, charge: { type: "fixed", amount: 100 } })) as { name: string }).name;
+    expect(out.length).toBeLessThanOrEqual(80);
+    expect(out.isWellFormed()).toBe(true);
+    expect(config({ name: out, charge: { type: "fixed", amount: 100 } }).name).toBe(out);
+    return out;
+  };
+  // 73 letters and an emoji is 75 UTF-16 units: one too many for the 74 the suffix leaves, so the emoji goes.
+  expect(sent(`${"n".repeat(73)}\u{1F600}xyz`)).toBe(`${"n".repeat(73)} (API)`);
+  // At 72 letters it fits exactly.
+  expect(sent(`${"n".repeat(72)}\u{1F600}xyz`)).toBe(`${"n".repeat(72)}\u{1F600} (API)`);
+  // A flag is two code points and one character. It is kept or dropped as one.
+  expect(sent(`${"n".repeat(71)}\u{1F1E9}\u{1F1EA}xyz`)).toBe(`${"n".repeat(71)} (API)`);
+});

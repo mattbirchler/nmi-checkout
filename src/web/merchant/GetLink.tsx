@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { copyText } from "./copyText";
 import { Dialog } from "./Dialog";
 import { qrSvg } from "./qr";
 import type { SaveStatus } from "./saveQueue";
@@ -89,20 +90,16 @@ export function GetLink({ editor, url, onFix }: Props) {
   async function copy() {
     // Saved again first, so the link never goes out ahead of a change.
     if (linkProblem(await editor.flush())) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied("yes");
-    } catch {
-      // No clipboard here. The link is selected instead, ready for the merchant's own copy.
-      const range = document.createRange();
-      if (linkBox.current) {
-        range.selectNodeContents(linkBox.current);
-        const selection = getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-      setCopied("failed");
+    if (await copyText(url)) return setCopied("yes");
+    // It could not be copied. The link is selected instead, ready for the merchant's own copy.
+    const range = document.createRange();
+    if (linkBox.current) {
+      range.selectNodeContents(linkBox.current);
+      const selection = getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
     }
+    setCopied("failed");
   }
 
   async function retry() {
@@ -162,10 +159,11 @@ export function GetLink({ editor, url, onFix }: Props) {
                 {cut < 0 ? null : <span className="share-url-path">{shown.slice(cut)}</span>}
                 </span>
               </p>
-              <button type="button" className="button button-primary share-copy" data-autofocus data-copied={copied === "yes" ? "" : undefined} onClick={copy}>
-                {/* Both labels share one cell, so the button is as wide as the longer and does not move when they swap. */}
-                <span className="share-copy-label" aria-hidden={copied === "yes"}><CopyIcon />Copy link</span>
+              <button type="button" className="button button-primary share-copy" data-autofocus data-copied={copied === "yes" ? "" : undefined} data-failed={copied === "failed" ? "" : undefined} onClick={copy}>
+                {/* The labels share one cell, so the button is as wide as the longest and does not move when they swap. */}
+                <span className="share-copy-label" aria-hidden={copied !== "no"}><CopyIcon />Copy link</span>
                 <span className="share-copy-label" aria-hidden={copied !== "yes"}><CheckIcon />Copied</span>
+                <span className="share-copy-label" aria-hidden={copied !== "failed"}><CloseIcon />Couldn't copy</span>
               </button>
             </div>
             <p className="visually-hidden" role="status">

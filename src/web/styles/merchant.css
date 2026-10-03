@@ -860,6 +860,8 @@
 }
 :where(.merchant) .share-copy[data-copied],
 :where(.merchant) .share-copy[data-copied]:hover { background: var(--m-live); box-shadow: none; }
+:where(.merchant) .share-copy[data-failed],
+:where(.merchant) .share-copy[data-failed]:hover { background: var(--m-danger); box-shadow: none; }
 :where(.merchant) .share-copy-label {
   grid-area: 1 / 1;
   display: inline-flex;
@@ -2281,8 +2283,10 @@
   color: #FFFFFF;
 }
 :where(.merchant) .dev-copy:focus-visible { box-shadow: 0 0 0 2px var(--dev-accent); }
-:where(.merchant) .dev-copy[data-copied],
-:where(.merchant) .dev-copy[data-copied]:hover { color: #6FD99A; }
+:where(.merchant) .dev-copy[data-copied="yes"],
+:where(.merchant) .dev-copy[data-copied="yes"]:hover { color: #6FD99A; }
+:where(.merchant) .dev-copy[data-copied="failed"],
+:where(.merchant) .dev-copy[data-copied="failed"]:hover { color: #FF9A8F; }
 :where(.merchant) .dev-copy-label {
   grid-area: 1 / 1;
   display: inline-flex;
@@ -2300,7 +2304,28 @@
   height: 14px;
 }
 :where(.merchant) .dev-copy-link { display: inline-grid; }
-:where(.merchant) .dev-copy-link[data-copied] { color: var(--m-live-ink); }
+:where(.merchant) .dev-copy-link[data-copied="yes"] { color: var(--m-live-ink); }
+:where(.merchant) .dev-copy-link[data-copied="failed"] { color: var(--m-danger); }
+
+/* Holds the scrolling code and, over its right edge, the cue that a line runs on. */
+:where(.merchant) .dev-code-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+:where(.merchant) .dev-code-body::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 48px;
+  border-radius: 0 0 var(--m-radius) 0;
+  background: linear-gradient(to right, rgb(15 19 25 / 0), var(--dev-surface) 85%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--ease-out);
+}
+:where(.merchant) .dev-code-body[data-more]::after { opacity: 1; }
 
 /* Scrolls both ways: sideways for a long line, which is never wrapped, and down for a long request. */
 :where(.merchant) .dev-code-scroll {
@@ -2418,19 +2443,37 @@
 /* What the vault ID leads to: a card, no card, or a look still under way. */
 :where(.merchant) .dev-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 10px;
   margin-top: -2px;
   color: var(--m-muted);
   font-size: var(--m-text-ui);
   line-height: 18px;
 }
-:where(.merchant) .dev-card:empty { display: none; }
+:where(.merchant) .dev-card-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 :where(.merchant) .dev-card[data-state="found"] {
   color: var(--m-live-ink);
   font-weight: var(--weight-medium);
 }
-:where(.merchant) .dev-card svg { flex: none; }
+:where(.merchant) .dev-card-text svg { flex: none; }
+:where(.merchant) .dev-card-retry {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--m-accent);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  outline: none;
+}
+:where(.merchant) .dev-card-retry:hover { text-decoration: underline; }
+:where(.merchant) .dev-card-retry:focus-visible { box-shadow: var(--m-focus-ring); }
 
 :where(.merchant) .dev-spinner {
   flex: none;
@@ -2460,7 +2503,6 @@
   /* Air under it when it is scrolled to. */
   scroll-margin-bottom: 20px;
 }
-:where(.merchant) .dev-response:not(:has(> :not(:empty))) { display: none; }
 :where(.merchant) .dev-status {
   display: flex;
   align-items: center;
@@ -2470,7 +2512,6 @@
   font-size: var(--m-text-ui);
   line-height: 18px;
 }
-:where(.merchant) .dev-status:empty { display: none; }
 :where(.merchant) .dev-status[data-ok] {
   font-family: var(--dev-mono);
   font-size: 12.5px;
@@ -2493,7 +2534,8 @@
 :where(.merchant) .dev-created .button { text-decoration: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.merchant) :is(.dev-lang, .dev-copy, .dev-copy-label) { transition: none; }
+  :where(.merchant) :is(.dev-lang, .dev-copy, .dev-copy-label),
+  :where(.merchant) .dev-code-body::after { transition: none; }
   /* The mark shows and then goes, without the fade between. */
   :where(.merchant) .dev-line[data-changed]::after,
   :where(.merchant) .dev-line[data-changed] .dev-line-number::after { animation: none; }

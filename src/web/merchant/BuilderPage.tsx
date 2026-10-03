@@ -178,9 +178,12 @@ const SECTION_OPEN_MS = 220;
 const TABS = [{ key: "editor", label: "Editor" }, { key: "developers", label: "Developers" }] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
-function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup }: {
+/** Where each tab's pane was scrolled to when it was last left. */
+type PaneScroll = Record<TabKey, number>;
+
+function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup, scrolled }: {
   editor: CheckoutEditor; tab: TabKey; onTab: (tab: TabKey) => void; openSection: SectionId; onOpen: (id: SectionId) => void;
-  lookup: SavedCardLookup;
+  lookup: SavedCardLookup; scrolled: { current: PaneScroll };
 }) {
   // The headers describe the checkout as it is saved. A half-typed value is not a charge that can be described.
   const config = editor.validConfig!;
@@ -191,17 +194,10 @@ function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup }: {
 
   // Both tabs stay mounted and only one is shown. Each is put back where it was scrolled to when it was left,
   // which a hidden element does not promise to remember on its own.
-  const scrolled = useRef<Record<TabKey, number>>({ editor: 0, developers: 0 });
-  const paneOf = (key: TabKey) => (key === "editor" ? scroller : devScroller).current;
-  function show(next: TabKey) {
-    if (next === tab) return;
-    scrolled.current[tab] = paneOf(tab)?.scrollTop ?? 0;
-    onTab(next);
-  }
   useLayoutEffect(() => {
-    const pane = paneOf(tab);
+    const pane = (tab === "editor" ? scroller : devScroller).current;
     if (pane) pane.scrollTop = scrolled.current[tab];
-  }, [tab]);
+  }, [tab, scrolled]);
 
   // Sections changing height under a pane that was scrolled leave it wherever the arithmetic lands: the open
   // section's header out of sight above, or some header cut through by the pane's top edge. Once the sections
@@ -229,7 +225,7 @@ function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup }: {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
     const next: TabKey = tab === "editor" ? "developers" : "editor";
-    show(next);
+    onTab(next);
     tabs.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   }
 
@@ -241,14 +237,14 @@ function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup }: {
             key={t.key} type="button" role="tab" className="editor-tab" data-tab={t.key}
             id={`${ids}-tab-${t.key}`} aria-controls={`${ids}-panel-${t.key}`}
             aria-selected={tab === t.key} tabIndex={tab === t.key ? 0 : -1}
-            onClick={() => show(t.key)}
+            onClick={() => onTab(t.key)}
           >
             {t.label}
           </button>
         ))}
       </div>
 
-      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-editor`} aria-labelledby={`${ids}-tab-editor`} hidden={tab !== "editor"} ref={scroller}>
+      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-editor`} aria-labelledby={`${ids}-tab-editor`} data-pane="editor" hidden={tab !== "editor"} ref={scroller}>
         {SECTIONS.map((s) => (
           <Section
             key={s.id} id={s.id} title={s.title} summary={s.summary(config)}
@@ -258,7 +254,7 @@ function EditorPane({ editor, tab, onTab, openSection, onOpen, lookup }: {
           </Section>
         ))}
       </div>
-      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-developers`} aria-labelledby={`${ids}-tab-developers`} hidden={tab !== "developers"} ref={devScroller}>
+      <div className="editor-scroll" role="tabpanel" id={`${ids}-panel-developers`} aria-labelledby={`${ids}-tab-developers`} data-pane="developers" hidden={tab !== "developers"} ref={devScroller}>
         <DevelopersPanel editor={editor} active={tab === "developers"} lookup={lookup} />
       </div>
     </aside>
@@ -367,11 +363,19 @@ export function BuilderPage({ id }: { id: string }) {
   const { config, validConfig, url } = editor;
   const leave = useLeaveGuard(editor);
 
+  // Every change of tab comes through here, so the pane being left always has its scroll position noted.
+  const paneScroll = useRef<PaneScroll>({ editor: 0, developers: 0 });
+  function showTab(next: TabKey) {
+    if (next === tab) return;
+    paneScroll.current[tab] = frame.current?.querySelector(`.editor-scroll[data-pane="${tab}"]`)?.scrollTop ?? 0;
+    setTab(next);
+  }
+
   function fixFirst() {
     const place = placeOfError(editor.status.errors[0]?.field ?? "");
     if (place !== "name") {
       // The field is in the editor, whichever tab is showing and whichever section is open.
-      setTab("editor");
+      showTab("editor");
       setOpenSection(place);
     }
     setFixing({ place });
@@ -459,7 +463,7 @@ export function BuilderPage({ id }: { id: string }) {
       )}
     >
       <div className="builder-body" inert={gone} data-tab={tab}>
-        <EditorPane editor={editor} tab={tab} onTab={setTab} openSection={openSection} onOpen={setOpenSection} lookup={lookup} />
+        <EditorPane editor={editor} tab={tab} onTab={showTab} openSection={openSection} onOpen={setOpenSection} lookup={lookup} scrolled={paneScroll} />
         <Preview config={validConfig} id={id} device={device} savedCard={lookup.state === "found" ? lookup.card : null} />
       </div>
       {leave.dialog}

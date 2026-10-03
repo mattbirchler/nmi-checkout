@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { CheckoutConfig } from "../../../shared/config";
 import type { SavedCard } from "../../../shared/public";
 import { cardBrandName } from "../../checkout/CardBrand";
@@ -23,56 +23,93 @@ const CardMissingIcon = () => <svg {...icon}><circle cx="8" cy="8" r="5.75" {...
 
 /** How long after the checkout is saved the card is looked up. The lookup reads the saved checkout, not what is typed. */
 const LOOKUP_DELAY_MS = 500;
+/** How long to wait before each further try of a lookup that got no answer. After the last, the merchant is asked. */
+const LOOKUP_RETRY_MS = [3_000, 10_000];
 
 export type SavedCardLookup =
-  | { state: "none" | "checking" | "missing" | "failed" }
+  | { state: "none" | "checking" | "missing" }
+  /** The ID has not reached the server, so there is nothing to look up yet: a field needs fixing, or the save is not getting through. */
+  | { state: "waiting"; reason: "invalid" | "unsaved" }
+  | { state: "failed"; retry: () => void }
   | { state: "found"; card: SavedCard };
 
 /**
  * The card saved under the checkout's Customer Vault ID, looked up once the ID has been saved and typing has
- * paused. An answer for an ID that has since changed is dropped. Only the card comes back: the ID is never
- * sent to the browser, so the preview cannot hold it.
+ * paused. An answer for an ID that has since changed is dropped, and a lookup that gets no answer is tried
+ * again twice before the merchant is asked to. Only the card comes back: the ID is never sent to the browser
+ * by this route, so the preview cannot hold it.
  */
 export function useSavedCardLookup(id: string, editor: CheckoutEditor): SavedCardLookup {
   const config = editor.validConfig;
   const vaultId = config?.customer.vaultId ?? null;
   // The gateway account differs by mode, so the same ID is a different question in each.
   const key = config && vaultId ? `${id}\n${config.mode}\n${vaultId}` : null;
-  const saved = editor.status.state === "saved";
-  const [answer, setAnswer] = useState<{ key: string; card: SavedCard | null | "failed" } | null>(null);
+  const save = editor.status.state;
+  const [answer, setAnswer] = useState<{ key: string; card: SavedCard | null } | null>(null);
+  // Lookups for this key that got no answer, one after another.
+  const [failures, setFailures] = useState<{ key: string; count: number } | null>(null);
   const answered = key !== null && answer?.key === key;
+  const failed = key !== null && failures?.key === key ? failures.count : 0;
+  const gaveUp = failed > LOOKUP_RETRY_MS.length;
 
   useEffect(() => {
-    if (!key || !saved || answered) return;
+    if (!key || save !== "saved" || answered || gaveUp) return;
     let current = true;
     const timer = setTimeout(() => {
       merchantApi.getSavedCard(id).then(
         (card) => { if (current) setAnswer({ key, card }); },
-        () => { if (current) setAnswer({ key, card: "failed" }); },
+        () => { if (current) setFailures({ key, count: failed + 1 }); },
       );
-    }, LOOKUP_DELAY_MS);
+    }, failed === 0 ? LOOKUP_DELAY_MS : LOOKUP_RETRY_MS[failed - 1]);
     return () => { current = false; clearTimeout(timer); };
-  }, [id, key, saved, answered]);
+  }, [id, key, save, answered, failed, gaveUp]);
+
+  const retry = useCallback(() => setFailures(null), []);
 
   return useMemo((): SavedCardLookup => {
     if (!key) return { state: "none" };
-    if (!answered || !answer) return { state: "checking" };
-    if (answer.card === "failed") return { state: "failed" };
-    return answer.card ? { state: "found", card: answer.card } : { state: "missing" };
-  }, [key, answered, answer]);
+    if (answered && answer) return answer.card ? { state: "found", card: answer.card } : { state: "missing" };
+    if (gaveUp) return { state: "failed", retry };
+    // Nothing is looked up until the ID is saved. When the save is held up, a spinner would turn for ever.
+    if (save === "invalid") return { state: "waiting", reason: "invalid" };
+    if (save === "offline" || save === "error") return { state: "waiting", reason: "unsaved" };
+    return { state: "checking" };
+  }, [key, answered, answer, gaveUp, retry, save]);
+}
+
+/** What the vault ID leads to, in words. Null when there is nothing to say. */
+function cardStatusText(lookup: SavedCardLookup, pending: boolean): string | null {
+  // What is typed has not been saved, because something in the editor is not valid. Any answer on hand is for the ID before it.
+  if (pending || (lookup.state === "waiting" && lookup.reason === "invalid")) return "Fix the highlighted fields to check this ID";
+  switch (lookup.state) {
+    case "none": return null;
+    case "checking": return "Checking for a saved card";
+    case "waiting": return "This ID will be checked once your changes have saved";
+    case "found": return `${cardBrandName(lookup.card.brand)} ending in ${lookup.card.last4} will be offered`;
+    case "missing": return "No saved card found for that ID";
+    case "failed": return "Couldn't check that ID";
+  }
 }
 
 function CardStatus({ lookup, pending }: { lookup: SavedCardLookup; pending: boolean }) {
-  // What is typed has not been saved, because something else in the editor is not valid. The answer on hand is for the ID before it.
-  if (pending) return <p className="dev-card" role="status" data-state="missing"><CardMissingIcon />Fix the highlighted fields to check this ID</p>;
+  const text = cardStatusText(lookup, pending);
+  const state = pending ? "waiting" : lookup.state;
   return (
-    <p className="dev-card" role="status" data-state={lookup.state}>
-      {lookup.state === "checking" ? <><span className="dev-spinner" aria-hidden="true" />Checking for a saved card</>
-        : lookup.state === "found" ? <><CardFoundIcon />{cardBrandName(lookup.card.brand)} ending in {lookup.card.last4} will be offered</>
-        : lookup.state === "missing" ? <><CardMissingIcon />No saved card found for that ID</>
-        : lookup.state === "failed" ? <><CardMissingIcon />Couldn't check that ID. Try again in a moment.</>
-        : null}
-    </p>
+    <>
+      {/* Always in the page, so a screen reader hears the line when it arrives. What is seen is the same words. */}
+      <p className="visually-hidden" role="status">{text ?? ""}</p>
+      {text ? (
+        <div className="dev-card" data-state={state}>
+          <span className="dev-card-text" aria-hidden="true">
+            {state === "checking" ? <span className="dev-spinner" /> : state === "found" ? <CardFoundIcon /> : <CardMissingIcon />}
+            {text}
+          </span>
+          {!pending && lookup.state === "failed"
+            ? <button type="button" className="dev-card-retry" onClick={lookup.retry}>Try again</button>
+            : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -93,6 +130,23 @@ const NAME_MAX = 80;
 const API_SUFFIX = " (API)";
 
 /**
+ * The start of `text`, at most `max` long by the schema's count (UTF-16 units), ending between two characters
+ * as a person sees them: an emoji or a flag is kept whole or left out, never cut in two.
+ */
+function cutTo(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const characters = typeof Intl.Segmenter === "function"
+    ? Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text), (s) => s.segment)
+    : Array.from(text);
+  let out = "";
+  for (const character of characters) {
+    if (out.length + character.length > max) break;
+    out += character;
+  }
+  return out;
+}
+
+/**
  * What "Run request" posts: the request on screen, with the name marked so the new checkout can be told from
  * the one being edited. A draft that is not valid is sent all the same, whole if it cannot be reduced, so
  * the answer is the API's own.
@@ -100,7 +154,7 @@ const API_SUFFIX = " (API)";
 export function runBody(draft: CheckoutConfig): unknown {
   const base = draft.name.trim();
   // A long name gives up its end to the suffix. An empty one stays empty: that is an error the API should report.
-  const name = base ? base.slice(0, NAME_MAX - API_SUFFIX.length).trimEnd() + API_SUFFIX : draft.name;
+  const name = base ? cutTo(base, NAME_MAX - API_SUFFIX.length).trimEnd() + API_SUFFIX : draft.name;
   try {
     return { ...minimalBody(draft), name };
   } catch {
@@ -149,7 +203,8 @@ export function DevelopersPanel({ editor, active, lookup }: Props) {
     if (!active || seen.current === body) return;
     const lines = changedLines(snippet.write(origin, seen.current), code);
     seen.current = body;
-    setFlash(lines.length ? { id: ++flashes.current, lines } : null);
+    // An edit that leaves the request as it was marks nothing, and leaves a mark that is still fading alone.
+    if (lines.length) setFlash({ id: ++flashes.current, lines });
     // Only a change to the request marks lines. Another language rewrites every line and marks none.
   }, [active, body]);
   // The mark is taken off when its fade is over, so nothing stays highlighted, moving or not.
@@ -181,13 +236,18 @@ export function DevelopersPanel({ editor, active, lookup }: Props) {
 
   const [run, setRun] = useState<Run>({ state: "idle" });
   const running = run.state === "running";
+  // Set and cleared outside of rendering, so two presses in one tick cannot both get through.
+  const sending = useRef(false);
   async function send() {
-    if (running) return;
+    if (sending.current) return;
+    sending.current = true;
     setRun({ state: "running" });
     try {
       setRun({ state: "done", response: await merchantApi.runCreate(runBody(draft)) });
     } catch {
       setRun({ state: "unreachable" });
+    } finally {
+      sending.current = false;
     }
   }
   // The answer arrives under the button, which may be at the foot of the pane. It is brought into view.
@@ -200,6 +260,13 @@ export function DevelopersPanel({ editor, active, lookup }: Props) {
   const response = run.state === "done" ? run.response : null;
   const url = response ? createdUrl(response) : null;
   const ok = response !== null && response.status >= 200 && response.status < 300;
+  const statusLine = response ? `${response.status} ${response.statusText}`.trim() : null;
+  const note = !response ? null
+    : url ? "This created a new checkout. It appears in your list."
+    : response.status === 422 ? "Nothing was created. The response says what to fix."
+    : !ok ? "Nothing was created. The server returned an error."
+    : null;
+  const UNREACHABLE = "The request didn't get an answer. Check your connection and run it again.";
 
   return (
     <div className="dev">
@@ -229,13 +296,16 @@ export function DevelopersPanel({ editor, active, lookup }: Props) {
 
       <section className="dev-section" aria-labelledby={`${ids}-customer`}>
         <h2 className="dev-heading" id={`${ids}-customer`}>Returning customer</h2>
-        <TextField
-          label="Customer Vault ID" value={typedVaultId} maxLength={64}
-          error={editor.errorFor("customer.vaultId")}
-          hint="Pass a customer's vault ID and their saved card is offered at checkout."
-          // Empty means there is no returning customer, which the configuration writes as null.
-          onChange={(value) => editor.update((next) => { next.customer.vaultId = value.trim() === "" ? null : value; })}
-        />
+        {/* Spaces around a pasted ID are not part of it. They are taken off what is shown when the field is left. */}
+        <div onBlur={() => { if (typedVaultId !== typedVaultId.trim()) editor.update((next) => { next.customer.vaultId = typedVaultId.trim() || null; }); }}>
+          <TextField
+            label="Customer Vault ID" value={typedVaultId} maxLength={64}
+            error={editor.errorFor("customer.vaultId")}
+            hint="Pass a customer's vault ID and their saved card is offered at checkout."
+            // Empty means there is no returning customer, which the configuration writes as null.
+            onChange={(value) => editor.update((next) => { next.customer.vaultId = value.trim() === "" ? null : value; })}
+          />
+        </div>
         <CardStatus lookup={lookup} pending={typedVaultId.trim() !== (config.customer.vaultId ?? "")} />
       </section>
 
@@ -247,33 +317,30 @@ export function DevelopersPanel({ editor, active, lookup }: Props) {
           {running ? <><span className="dev-spinner" aria-hidden="true" />Running</> : <><PlayIcon />Run request</>}
         </button>
 
-        <div className="dev-response" ref={answer}>
-          {/* Always here, so a screen reader hears the status when it arrives. */}
-          <p className="dev-status" role="status" data-ok={response ? ok : undefined}>
-            {response ? <><span className="dev-status-dot" aria-hidden="true" />{response.status} {response.statusText}</>
-              : run.state === "unreachable" ? "The request didn't get an answer. Check your connection and run it again."
-              : null}
-          </p>
-          {response ? (
-            <>
+        {/* Always in the page, so a screen reader hears the answer when it arrives. */}
+        <p className="visually-hidden" role="status">
+          {statusLine ? `${statusLine}. ${note ?? ""}` : run.state === "unreachable" ? UNREACHABLE : ""}
+        </p>
+        {response || run.state === "unreachable" ? (
+          <div className="dev-response" ref={answer}>
+            {statusLine
+              ? <p className="dev-status" data-ok={ok} aria-hidden="true"><span className="dev-status-dot" />{statusLine}</p>
+              : <p className="dev-status" aria-hidden="true">{UNREACHABLE}</p>}
+            {response ? (
               <CodeBlock
                 code={toJson(response.body)} language="json" size="response" label="Response body"
                 header={<span className="dev-code-title">Response</span>}
               />
-              {url ? (
-                <>
-                  <div className="dev-created">
-                    <a className="button button-small" href={url} target="_blank" rel="noopener">Open checkout<OpenIcon /></a>
-                    <CopyButton text={url} label="Copy link" className="button button-small dev-copy-link" />
-                  </div>
-                  <p className="dev-note">This created a new checkout. It appears in your list.</p>
-                </>
-              ) : !ok ? (
-                <p className="dev-note">Nothing was created. The response says what to fix.</p>
-              ) : null}
-            </>
-          ) : null}
-        </div>
+            ) : null}
+            {url ? (
+              <div className="dev-created">
+                <a className="button button-small" href={url} target="_blank" rel="noopener">Open checkout<OpenIcon /></a>
+                <CopyButton text={url} label="Copy link" className="button button-small dev-copy-link" />
+              </div>
+            ) : null}
+            {note ? <p className="dev-note">{note}</p> : null}
+          </div>
+        ) : null}
       </section>
     </div>
   );

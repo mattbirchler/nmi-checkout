@@ -65,14 +65,31 @@ function scanCode(line: string, from: number, language: CodeLanguage, out: Token
   return i;
 }
 
+/** Where a single-quoted shell word that opens at `from` ends. The shell writes a quote inside one as '\'', which is still the same word. */
+function shellQuoteEnd(line: string, from: number): number {
+  let i = from + 1;
+  while (i < line.length) {
+    if (line[i] !== "'") i++;
+    else if (line.startsWith("'\\''", i)) i += 4;
+    else return i + 1;
+  }
+  return line.length;
+}
+
+/** The flags whose next word is the request body. */
+const DATA_FLAGS: ReadonlySet<string> = new Set(["-d", "--data"]);
+
 /**
-  A curl command. Outside the body it is words: the command, flags, quoted headers, the line-continuing
-  backslash. Once a single quote opens the body, what follows is JSON until the quote that closes it, however
-  many lines later. An apostrophe in the JSON is written '\'' by the shell, and always sits inside a JSON
-  string, where the scan reads it as part of the string, so it never looks like the end of the body.
+  A curl command. It is words: the command, flags, quoted strings (the URL, a header), the line-continuing
+  backslash. The one word that is not a plain string is the quoted word after -d or --data: that is the JSON
+  body, colored as JSON until the quote that closes it, however many lines later. An apostrophe in the JSON
+  is written '\'' by the shell, and always sits inside a JSON string, where the scan reads it as part of the
+  string, so it never looks like the end of the body.
 */
 function shell(lines: string[]): Token[][] {
   let inBody = false;
+  // The last word was -d or --data, so a quote that opens now opens the body.
+  let bodyNext = false;
   return lines.map((line) => {
     const out: Token[] = [];
     let i = 0;
@@ -85,13 +102,20 @@ function shell(lines: string[]): Token[][] {
       }
       const ch = line[i]!;
       let text: string | null;
-      if ((text = match(SPACE, line, i))) out.push({ text, kind: "plain" });
-      else if (ch === "'") { out.push({ text: (text = ch), kind: "punct" }); inBody = true; }
+      if ((text = match(SPACE, line, i))) {
+        out.push({ text, kind: "plain" });
+        i += text.length;
+        continue;
+      }
+      if (ch === "'" && bodyNext) { out.push({ text: (text = ch), kind: "punct" }); inBody = true; }
+      else if (ch === "'") out.push({ text: (text = line.slice(i, shellQuoteEnd(line, i))), kind: "string" });
       else if (ch === '"') out.push({ text: (text = line.slice(i, stringEnd(line, i))), kind: "string" });
       else {
         text = match(SHELL_WORD, line, i) ?? ch;
         out.push({ text, kind: text === "\\" ? "punct" : text === "curl" ? "keyword" : text.startsWith("-") ? "key" : "plain" });
       }
+      // A line-continuing backslash is not a word: -d followed by a line break still takes the next word.
+      if (text !== "\\") bodyNext = DATA_FLAGS.has(text);
       i += text.length;
     }
     return out;

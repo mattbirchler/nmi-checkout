@@ -8,7 +8,9 @@ import { minimalBody } from "../src/web/merchant/dev/request";
 import { toCurl, toJavaScript, toJson, toPython } from "../src/web/merchant/dev/snippets";
 
 const ORIGIN = "http://localhost:3000";
-const COMMENT = "Concept API. A production integration would also send your API key.";
+/** The note that opens every snippet, on two short lines so neither is cut off in a narrow code block. */
+const NOTE = ["Concept API.", "A production integration would also send your API key."];
+const note = (mark: string) => NOTE.map((line) => `${mark} ${line}`);
 
 const NASTY = "it's \"quoted\" back\\slash\nnew line $HOME `tick` </script> café 😀 a\u2028b\u2029c tab\t\r\u0001 \\n 'end'";
 
@@ -50,9 +52,11 @@ test("every snippet starts with the concept API comment and posts to origin/api/
   const curl = toCurl(ORIGIN, body);
   const js = toJavaScript(ORIGIN, body);
   const py = toPython(ORIGIN, body);
-  expect(curl.split("\n")[0]).toBe(`# ${COMMENT}`);
-  expect(js.split("\n")[0]).toBe(`// ${COMMENT}`);
-  expect(py.split("\n")[0]).toBe(`# ${COMMENT}`);
+  expect(curl.split("\n").slice(0, 2)).toEqual(note("#"));
+  expect(js.split("\n").slice(0, 2)).toEqual(note("//"));
+  expect(py.split("\n").slice(0, 2)).toEqual(note("#"));
+  // Short enough not to be the line that is cut off in the builder's code block.
+  for (const line of note("//")) expect(line.length).toBeLessThanOrEqual(60);
   for (const s of [curl, js, py]) expect(s).toContain(`${ORIGIN}/api/checkouts`);
 });
 
@@ -91,7 +95,7 @@ test("Python payload lines equal toJson lines once True/False/None are mapped ba
 test("JavaScript and Python lay out the snippet as a payload variable then the request", () => {
   const body = { name: "x" };
   expect(toJavaScript(ORIGIN, body)).toBe([
-    `// ${COMMENT}`,
+    ...note("//"),
     `const payload = {`,
     `  "name": "x"`,
     `};`,
@@ -105,7 +109,7 @@ test("JavaScript and Python lay out the snippet as a payload variable then the r
     `console.log(checkout.url);`,
   ].join("\n"));
   expect(toPython(ORIGIN, body)).toBe([
-    `# ${COMMENT}`,
+    ...note("#"),
     `import requests`,
     ``,
     `payload = {`,
