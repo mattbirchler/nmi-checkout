@@ -31,6 +31,8 @@ export function toPublicCheckout(
 export type PayResponse =
   | { status: "paid"; paymentId: string; receiptUrl: string }
   | { status: "declined" | "error" | "unknown" | "in_progress"; message: string }
+  /** Nothing was charged: the surcharge differs from the one the page showed. `total` includes `surcharge`, both in cents. */
+  | { status: "surcharge_changed"; surcharge: number; percent: number | null; total: number; message: string }
   | { status: "invalid"; errors: FieldError[] };
 
 /** Built from what was stored when the payment was made, so editing the checkout later does not change it. */
@@ -39,6 +41,7 @@ export type Receipt = {
   /** The checkout the payment was made on. */
   checkoutId: string;
   mode: CheckoutConfig["mode"];
+  /** What was charged, in cents: subtotal, tax, shipping and surcharge together. */
   amount: number;
   cardBrand: string | null;
   cardLast4: string | null;
@@ -51,5 +54,9 @@ export type Receipt = {
   subtotal: number;
   tax: number;
   shipping: number;
+  /** In cents. Zero when the payment carried no surcharge. */
+  surcharge: number;
+  /** The rate the surcharge was quoted at, as 2.49 for 2.49%. Null when there was none. */
+  surchargePercent: number | null;
   subscription: { interval: "week" | "month" | "year"; nextBillingDate: string | null; setupFailed: boolean } | null;
 };

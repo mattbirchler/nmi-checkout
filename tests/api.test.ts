@@ -310,3 +310,171 @@ test("public view still loads, without a surcharge, when the account lookup fail
     s.stop();
   }
 });
+
+// ---- saved card surcharge quotes -------------------------------------------------------------------------------
+
+const BILLING = { address1: "1 Market St", city: "San Francisco", state: "CA", zip: "94105" };
+const savedSurchargeOn = { ...surchargeOn, customer: { vaultId: "vault_ok" } };
+const NO_QUOTE = { surcharge: 0, percent: null, reason: "unavailable" };
+const surchargeQuote = async (id: string, body: unknown = { billing: BILLING }) => {
+  const res = await fetch(`${s.url}/api/checkouts/${id}/surcharge-quote`, json("POST", body));
+  return { res, text: await res.text() };
+};
+
+test("surcharge quote route quotes the saved card on its vault BIN, and returns no BIN, vault id, request id or key", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(savedSurchargeOn);
+  const { res, text } = await surchargeQuote(data.id);
+  expect(res.status).toBe(200);
+  expect(JSON.parse(text)).toEqual({ surcharge: 75, percent: 3, reason: "merchant_cap" });
+  expect(surcharge.quoteCalls).toEqual([{
+    v4Key: STUB_LIVE_KEYS.v4Key,
+    input: { amount: 2500, bin: "411111", address: { street: "1 Market St", city: "San Francisco", state: "CA", zip: "94105" } },
+  }]);
+  for (const secret of ["411111", "vault_ok", "req_stub", ...ALL_KEYS]) expect(text).not.toContain(secret);
+});
+
+test("surcharge quote route can be called repeatedly and stores and charges nothing", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(savedSurchargeOn);
+  const first = await surchargeQuote(data.id);
+  const second = await surchargeQuote(data.id);
+  expect(second.text).toBe(first.text);
+  expect(surcharge.quoteCalls).toHaveLength(2);
+  expect(s.calls).toHaveLength(0);
+  expect((await (await fetch(`${s.url}/api/checkouts/${data.id}`)).json() as any).config).toEqual(data.config);
+});
+
+test("surcharge quote route reports a refused card with the gateway's reason", async () => {
+  const surcharge = stubSurcharge({
+    quote: async () => ({ allowed: false, amount: 0, percent: null, reason: "non_credit_card", requestId: "req_debit" }),
+  });
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(savedSurchargeOn);
+  const { text } = await surchargeQuote(data.id);
+  expect(JSON.parse(text)).toEqual({ surcharge: 0, percent: null, reason: "non_credit_card" });
+  expect(text).not.toContain("req_debit");
+});
+
+test("surcharge quote route works out a rate when the quote has none", async () => {
+  const surcharge = stubSurcharge({
+    quote: async () => ({ allowed: true, amount: 62, percent: null, reason: "merchant_cap", requestId: "req_stub" }),
+  });
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(savedSurchargeOn);
+  expect(JSON.parse((await surchargeQuote(data.id)).text)).toEqual({ surcharge: 62, percent: 2.48, reason: "merchant_cap" });
+});
+
+test("surcharge quote route is zero and unavailable wherever surcharging does not apply, without quoting", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const saved = { customer: { vaultId: "vault_ok" } };
+  const bodies = [
+    { ...fixed, fields: { billingAddress: "required" }, ...saved },
+    { ...surchargeOn, surcharge: { enabled: false }, ...saved },
+    { name: "Plan", mode: "live", charge: { type: "subscription", amount: 1900, interval: "month" }, ...saved },
+    surchargeOn,
+    { ...surchargeOn, customer: { vaultId: "vault_deleted" } },
+  ];
+  for (const body of bodies) {
+    const { data } = await create(body);
+    const { res, text } = await surchargeQuote(data.id);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(text)).toEqual(NO_QUOTE);
+  }
+  expect(surcharge.quoteCalls).toEqual([]);
+});
+
+test("surcharge quote route is unavailable when the account has surcharging off or cannot be read", async () => {
+  const accounts = [
+    stubSurcharge({ getAccount: async () => ({ enabled: false, percent: 3, displayPercent: "3.00" }) }),
+    stubSurcharge({ getAccount: async () => null }),
+  ];
+  for (const surcharge of accounts) {
+    s = startTestServer({ keysFor: bothModes, surcharge });
+    const { data } = await create(savedSurchargeOn);
+    expect(JSON.parse((await surchargeQuote(data.id)).text)).toEqual(NO_QUOTE);
+    expect(surcharge.quoteCalls).toEqual([]);
+    s.stop();
+  }
+});
+
+test("surcharge quote route is unavailable when the vault record has no BIN", async () => {
+  const gateway = stubGateway();
+  gateway.getVaultCustomer = async () => ({ brand: "visa", last4: "1111", exp: "1029", bin: null });
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge, gateway });
+  const { data } = await create(savedSurchargeOn);
+  expect(JSON.parse((await surchargeQuote(data.id)).text)).toEqual(NO_QUOTE);
+  expect(surcharge.quoteCalls).toEqual([]);
+});
+
+test("surcharge quote route is unavailable when the quote or the vault lookup fails, and logs no key or vault id", async () => {
+  const gateway = stubGateway();
+  gateway.getVaultCustomer = async (key: string) => { throw new Error(`gateway down for ${key}`); };
+  const cases = [
+    { surcharge: stubSurcharge({ quote: async (key) => { throw new Error(`down for ${key}`); } }), gateway: stubGateway(), logs: 0 },
+    { surcharge: stubSurcharge(), gateway, logs: 1 },
+  ];
+  for (const c of cases) {
+    s = startTestServer({ keysFor: bothModes, surcharge: c.surcharge, gateway: c.gateway });
+    const { data } = await create(savedSurchargeOn);
+    const logged: string[] = [];
+    const error = spyOn(console, "error").mockImplementation((...args: unknown[]) => { logged.push(args.join(" ")); });
+    try {
+      const { res, text } = await surchargeQuote(data.id);
+      expect(res.status).toBe(200);
+      expect(JSON.parse(text)).toEqual(NO_QUOTE);
+      expect(logged).toHaveLength(c.logs);
+      for (const line of logged) for (const secret of [...ALL_KEYS, "vault_ok"]) expect(line).not.toContain(secret);
+    } finally {
+      error.mockRestore();
+    }
+    s.stop();
+  }
+});
+
+test("surcharge quote route quotes a custom amount the server has validated", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create({ ...savedSurchargeOn, charge: { type: "custom", minimum: 500 } });
+  const ok = await surchargeQuote(data.id, { billing: BILLING, customAmount: 1234 });
+  expect(JSON.parse(ok.text)).toEqual({ surcharge: 37, percent: 3, reason: "merchant_cap" });
+  expect(surcharge.quoteCalls[0]!.input.amount).toBe(1234);
+  for (const customAmount of [499, 12.5, undefined]) {
+    const bad = await surchargeQuote(data.id, { billing: BILLING, customAmount });
+    expect(bad.res.status).toBe(422);
+    expect(JSON.parse(bad.text).errors[0].field).toBe("customAmount");
+  }
+  expect(surcharge.quoteCalls).toHaveLength(1);
+});
+
+test("surcharge quote route validates the address, the JSON and the checkout", async () => {
+  const surcharge = stubSurcharge();
+  s = startTestServer({ keysFor: bothModes, surcharge });
+  const { data } = await create(savedSurchargeOn);
+  const missing = await surchargeQuote(data.id, { billing: { ...BILLING, state: " ", zip: "" } });
+  expect(missing.res.status).toBe(422);
+  expect(JSON.parse(missing.text)).toEqual({ errors: [
+    { field: "billing.state", message: "Choose a state" }, { field: "billing.zip", message: "Enter a ZIP code" },
+  ] });
+  for (const body of [{}, { billing: "CA" }, { billing: { ...BILLING, city: 5 } }, { billing: BILLING, customAmount: "12" }, []]) {
+    expect((await surchargeQuote(data.id, body)).res.status).toBe(422);
+  }
+  const bad = await fetch(`${s.url}/api/checkouts/${data.id}/surcharge-quote`, { method: "POST", body: "{nope" });
+  expect(bad.status).toBe(400);
+  expect((await surchargeQuote("co_missing")).res.status).toBe(404);
+  expect(surcharge.quoteCalls).toEqual([]);
+});
+
+test("the phase 3 saved card route and the public view still hide the BIN on a surcharging checkout", async () => {
+  s = startTestServer({ keysFor: bothModes });
+  const { data } = await create(savedSurchargeOn);
+  for (const path of ["saved-card", "public"]) {
+    const text = await (await fetch(`${s.url}/api/checkouts/${data.id}/${path}`)).text();
+    expect(text).toContain('"last4":"1111"');
+    for (const secret of ["411111", "vault_ok", "bin"]) expect(text).not.toContain(secret);
+  }
+});

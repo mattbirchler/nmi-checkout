@@ -8,9 +8,14 @@ export type PaymentStatus = "pending" | "paid" | "failed" | "unknown";
 export type ReceiptSnapshot = {
   headline: string; thankYou: string; branding: CheckoutConfig["branding"]; mode: CheckoutConfig["mode"];
   interval: "week" | "month" | "year" | null;
+  /** In cents, and zero on a snapshot stored before surcharging. The percent is the quoted rate, as 2.49 for 2.49%. */
+  surcharge: number; surchargePercent: number | null;
 };
 export type PaymentRow = {
+  /** `amount` is what was charged, in cents, including `surcharge`. */
   id: string; checkoutId: string; attemptId: string; status: PaymentStatus; amount: number;
+  /** `surchargeRequestId` is the gateway's id for the eligibility check behind this payment, kept for tracing only. */
+  surcharge: number; surchargeRequestId: string | null;
   /** Null on rows written before receipts were snapshotted. */
   totals: Totals | null; snapshot: ReceiptSnapshot | null;
   /** For a failed payment: whether the gateway declined it or reported an error. */
@@ -19,8 +24,9 @@ export type PaymentRow = {
   cardBrand: string | null; cardLast4: string | null; message: string | null;
   nextBillingDate: string | null; customerVaultId: string | null; createdAt: string;
 };
-type PaymentPatch = Partial<Omit<PaymentRow, "id" | "checkoutId" | "attemptId" | "createdAt" | "totals" | "snapshot">>;
-export type NewPayment = Pick<PaymentRow, "id" | "checkoutId" | "attemptId" | "amount" | "cardBrand" | "cardLast4" | "totals" | "snapshot">;
+type PaymentPatch = Partial<Omit<PaymentRow, "id" | "checkoutId" | "attemptId" | "createdAt" | "totals" | "snapshot" | "surcharge" | "surchargeRequestId">>;
+export type NewPayment = Pick<PaymentRow, "id" | "checkoutId" | "attemptId" | "amount" | "cardBrand" | "cardLast4" | "totals" | "snapshot">
+  & Partial<Pick<PaymentRow, "surcharge" | "surchargeRequestId">>;
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 export function newId(prefix: "co" | "pay" | "cv"): string {
@@ -35,11 +41,12 @@ const COLUMNS: Record<keyof PaymentPatch, string> = {
   nextBillingDate: "next_billing_date", customerVaultId: "customer_vault_id", failureKind: "failure_kind",
 };
 
-/** Nullable columns added after the first release. A database file created earlier is brought up to date at startup. */
+/** Columns added after the first release, each nullable or with a default. A database file created earlier is brought up to date at startup. */
 const ADDED_COLUMNS: Record<string, Record<string, string>> = {
   checkouts: {},
   payments: {
     customer_vault_id: "TEXT", totals: "TEXT", snapshot: "TEXT", failure_kind: "TEXT",
+    surcharge: "INTEGER NOT NULL DEFAULT 0", surcharge_request_id: "TEXT",
   },
 };
 
@@ -62,6 +69,7 @@ export function createDb(source: string | Database) {
     transaction_id TEXT, subscription_id TEXT, subscription_error TEXT,
     card_brand TEXT, card_last4 TEXT, message TEXT, next_billing_date TEXT, customer_vault_id TEXT,
     totals TEXT, snapshot TEXT, failure_kind TEXT,
+    surcharge INTEGER NOT NULL DEFAULT 0, surcharge_request_id TEXT,
     created_at TEXT NOT NULL)`);
   // Facts about the database itself, such as whether the samples have been added.
   db.run("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
@@ -75,8 +83,10 @@ export function createDb(source: string | Database) {
     transactionId: r.transaction_id, subscriptionId: r.subscription_id,
     subscriptionError: r.subscription_error, cardBrand: r.card_brand, cardLast4: r.card_last4,
     message: r.message, nextBillingDate: r.next_billing_date, customerVaultId: r.customer_vault_id, createdAt: r.created_at,
-    totals: r.totals ? JSON.parse(r.totals) : null, snapshot: r.snapshot ? JSON.parse(r.snapshot) : null,
-    failureKind: r.failure_kind,
+    totals: r.totals ? JSON.parse(r.totals) : null,
+    // A snapshot stored before surcharging has no surcharge fields.
+    snapshot: r.snapshot ? { surcharge: 0, surchargePercent: null, ...JSON.parse(r.snapshot) } : null,
+    failureKind: r.failure_kind, surcharge: r.surcharge ?? 0, surchargeRequestId: r.surcharge_request_id ?? null,
   });
   const now = () => new Date().toISOString();
 
@@ -113,10 +123,11 @@ export function createDb(source: string | Database) {
     /** False when this attempt already has a payment. Any other constraint failure throws. */
     insertPayment(p: NewPayment): boolean {
       const r = db.query(`INSERT INTO payments
-        (id, checkout_id, attempt_id, amount, card_brand, card_last4, totals, snapshot, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(attempt_id) DO NOTHING`)
+        (id, checkout_id, attempt_id, amount, card_brand, card_last4, totals, snapshot, surcharge, surcharge_request_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(attempt_id) DO NOTHING`)
         .run(p.id, p.checkoutId, p.attemptId, p.amount, p.cardBrand, p.cardLast4,
-          p.totals ? JSON.stringify(p.totals) : null, p.snapshot ? JSON.stringify(p.snapshot) : null, now());
+          p.totals ? JSON.stringify(p.totals) : null, p.snapshot ? JSON.stringify(p.snapshot) : null,
+          p.surcharge ?? 0, p.surchargeRequestId ?? null, now());
       return r.changes > 0;
     },
     getPayment(id: string): PaymentRow | null {

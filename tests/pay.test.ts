@@ -1,6 +1,8 @@
 import { test, expect, afterEach, beforeEach } from "bun:test";
-import { startTestServer, stubGateway, json, STUB_KEYS } from "./helpers";
+import { startTestServer, stubGateway, stubSurcharge, json, STUB_KEYS, STUB_LIVE_KEYS } from "./helpers";
 import { GatewayUnreachable } from "../src/server/gateway";
+import { serverSurcharge } from "../src/server/pay";
+import { createSurchargeClient, type SurchargeClient, type SurchargeQuote } from "../src/server/surcharge";
 
 let s: ReturnType<typeof startTestServer>;
 // Approved sales log their transaction id. Tests that care capture it themselves.
@@ -261,8 +263,9 @@ test("receipt has display data and no internal ids", async () => {
   });
   expect(Object.keys(receipt).sort()).toEqual([
     "amount", "branding", "cardBrand", "cardLast4", "checkoutId", "headline", "lines", "mode", "paidAt",
-    "paymentId", "shipping", "subscription", "subtotal", "tax", "thankYou", "transactionId",
+    "paymentId", "shipping", "subscription", "subtotal", "surcharge", "surchargePercent", "tax", "thankYou", "transactionId",
   ]);
+  expect(receipt).toMatchObject({ surcharge: 0, surchargePercent: null });
   const attemptId = s.db.getPayment(r.data.paymentId)!.attemptId;
   for (const secret of [attemptId, STUB_KEYS.securityKey, STUB_KEYS.v4Key, STUB_KEYS.tokenizationKey, "vault", "cv_"])
     expect(text).not.toContain(secret);
@@ -440,4 +443,324 @@ test("a receipt outlives its checkout: pay, delete the checkout, the receipt is 
   });
   expect(receipt.data.branding.color).toBe("#1F4D3A");
   expect(receipt.data.lines).toHaveLength(1);
+});
+
+// ---- surcharging ---------------------------------------------------------------------------------------------
+
+const CHANGED = "The total changed. Review it and confirm your payment.";
+const ADDRESS = { address1: "1 Market St", city: "San Francisco", state: "CA", zip: "94105", country: "US" };
+const CREDIT_BIN = "45463411";
+const DEBIT_BIN = "45397850";
+const bothModes = (mode: "test" | "live") => (mode === "live" ? STUB_LIVE_KEYS : STUB_KEYS);
+const ALL_KEYS = [...Object.values(STUB_KEYS), ...Object.values(STUB_LIVE_KEYS)];
+/** A live checkout for $25.00 with surcharging on. The stub quotes every card 3%, rounded down: 75 cents here. */
+const surchargeOn = (extra: object = {}) => ({
+  mode: "live", charge: { type: "fixed", amount: 2500 }, fields: { billingAddress: "required" },
+  surcharge: { enabled: true }, ...extra,
+});
+const withCard = (extra: object = {}) => base({ billing: ADDRESS, bin: CREDIT_BIN, ...extra });
+const quoteOf = (q: Partial<SurchargeQuote>): SurchargeClient["quote"] => async () =>
+  ({ allowed: true, amount: 0, percent: null, reason: "merchant_cap", requestId: "req_stub", ...q });
+const refused: SurchargeClient["quote"] = async () =>
+  ({ allowed: false, amount: 0, percent: null, reason: "non_credit_card", requestId: "req_debit" });
+const unavailable: SurchargeClient["quote"] = async () =>
+  ({ allowed: false, amount: 0, percent: null, reason: "unavailable", requestId: null });
+function liveServer(overrides: Partial<SurchargeClient> = {}, gateway = stubGateway()) {
+  const surcharge = stubSurcharge(overrides);
+  s = startTestServer({ keysFor: bothModes, surcharge, gateway });
+  return surcharge;
+}
+
+test("a matching credit quote charges the base plus the surcharge and sends the surcharge to the gateway", async () => {
+  const surcharge = liveServer();
+  const id = await checkout(surchargeOn());
+  const body = withCard({ surcharge: 75 });
+  const { value: r, logs } = await captureLogs(() => pay(id, body));
+  expect(r.status).toBe(200);
+  expect(r.data.status).toBe("paid");
+  expect(s.calls).toHaveLength(1);
+  expect(s.calls[0]).toMatchObject({ type: "sale", amount: "25.75", surcharge: "0.75", payment_token: "tok_1" });
+  expect(surcharge.quoteCalls).toEqual([{
+    v4Key: STUB_LIVE_KEYS.v4Key,
+    input: { amount: 2500, bin: CREDIT_BIN, address: { street: "1 Market St", city: "San Francisco", state: "CA", zip: "94105" } },
+  }]);
+  expect(s.db.getPayment(r.data.paymentId)).toMatchObject({ status: "paid", amount: 2575, surcharge: 75, surchargeRequestId: "req_stub" });
+  const surchargeLogs = logs.filter((l) => l.includes("surcharge"));
+  expect(surchargeLogs).toEqual([`[pay] ${r.data.paymentId} surcharge 75 cents (3%) eligibility request req_stub`]);
+  for (const line of logs) for (const secret of [...ALL_KEYS, CREDIT_BIN]) expect(line).not.toContain(secret);
+});
+
+test("a surcharged receipt adds up, and neither it nor the pay response carries the eligibility request id", async () => {
+  liveServer();
+  const id = await checkout(surchargeOn({
+    charge: { type: "items", items: [{ name: "Mug", unitAmount: 1200, quantity: 2 }], tax: 198, shipping: 500 },
+  }));
+  // The surcharge is on the whole total: 3% of 3098 is 92.94, so 92 cents.
+  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", withCard({ surcharge: 92 })));
+  const payText = await res.text();
+  expect(res.status).toBe(200);
+  const paymentId = JSON.parse(payText).paymentId as string;
+  expect(s.calls[0]).toMatchObject({ amount: "31.90", surcharge: "0.92", tax: "1.98", shipping: "5.00" });
+  const receiptText = await (await fetch(`${s.url}/api/payments/${paymentId}/receipt`)).text();
+  const receipt = JSON.parse(receiptText);
+  expect(receipt).toMatchObject({ amount: 3190, subtotal: 2400, tax: 198, shipping: 500, surcharge: 92, surchargePercent: 3 });
+  expect(receipt.subtotal + receipt.tax + receipt.shipping + receipt.surcharge).toBe(receipt.amount);
+  for (const secret of ["req_stub", CREDIT_BIN, ...ALL_KEYS]) {
+    expect(payText).not.toContain(secret);
+    expect(receiptText).not.toContain(secret);
+  }
+});
+
+test("a debit quote with a displayed surcharge of zero charges the base and sends no surcharge", async () => {
+  const surcharge = liveServer({ quote: refused });
+  const id = await checkout(surchargeOn());
+  const r = await pay(id, withCard({ bin: DEBIT_BIN }));
+  expect(r.status).toBe(200);
+  expect(surcharge.quoteCalls).toHaveLength(1);
+  expect(s.calls[0]!.amount).toBe("25.00");
+  expect(s.calls[0]).not.toHaveProperty("surcharge");
+  expect(s.db.getPayment(r.data.paymentId)).toMatchObject({ amount: 2500, surcharge: 0, surchargeRequestId: "req_debit" });
+  expect((await receiptOf(r.data.paymentId)).data).toMatchObject({ amount: 2500, surcharge: 0, surchargePercent: null });
+});
+
+test("a surcharge that differs from the server's is not charged: 409, no gateway call, no row", async () => {
+  liveServer();
+  const id = await checkout(surchargeOn());
+  // Too low (including a browser that claims no surcharge on a credit card) and too high.
+  for (const shown of [0, undefined, 74, 76, 62]) {
+    const body = withCard(shown === undefined ? {} : { surcharge: shown });
+    const r = await pay(id, body);
+    expect(r.status).toBe(409);
+    expect(r.data).toEqual({ status: "surcharge_changed", surcharge: 75, percent: 3, total: 2575, message: CHANGED });
+    expect(s.db.getPaymentByAttempt(body.attemptId)).toBeNull();
+  }
+  expect(s.calls).toHaveLength(0);
+});
+
+test("a debit card shown a surcharge is told the total is the base amount", async () => {
+  liveServer({ quote: refused });
+  const id = await checkout(surchargeOn());
+  const r = await pay(id, withCard({ bin: DEBIT_BIN, surcharge: 75 }));
+  expect(r.status).toBe(409);
+  expect(r.data).toEqual({ status: "surcharge_changed", surcharge: 0, percent: null, total: 2500, message: CHANGED });
+  expect(s.calls).toHaveLength(0);
+});
+
+test("after a changed surcharge the same attempt can be resubmitted, and is checked again each time", async () => {
+  const surcharge = liveServer();
+  const id = await checkout(surchargeOn());
+  const attemptId = attempt();
+  const first = await pay(id, withCard({ attemptId, surcharge: 62 }));
+  expect(first.status).toBe(409);
+  // Replaying the stale figure is evaluated afresh, not answered from memory.
+  const again = await pay(id, withCard({ attemptId, surcharge: 62 }));
+  expect(again).toEqual(first);
+  expect(surcharge.quoteCalls).toHaveLength(2);
+  expect(s.calls).toHaveLength(0);
+  const confirmed = await pay(id, withCard({ attemptId, surcharge: first.data.surcharge }));
+  expect(confirmed.status).toBe(200);
+  expect(s.calls).toHaveLength(1);
+  expect(s.calls[0]).toMatchObject({ amount: "25.75", surcharge: "0.75" });
+  expect(s.db.getPaymentByAttempt(attemptId)).toMatchObject({ status: "paid", amount: 2575, surcharge: 75 });
+});
+
+test("replaying a paid surcharged attempt returns the same receipt without quoting or charging again", async () => {
+  const surcharge = liveServer();
+  const id = await checkout(surchargeOn());
+  const body = withCard({ surcharge: 75 });
+  const first = await pay(id, body);
+  const receipt = await receiptOf(first.data.paymentId);
+  // Even with a figure that would no longer match.
+  for (const again of [body, { ...body, surcharge: 0 }]) expect(await pay(id, again)).toEqual(first);
+  expect(await receiptOf(first.data.paymentId)).toEqual(receipt);
+  expect(s.calls).toHaveLength(1);
+  expect(surcharge.quoteCalls).toHaveLength(1);
+});
+
+test("a surcharge check that fails means no surcharge, and never a failed payment", async () => {
+  const failing: SurchargeClient["quote"][] = [unavailable, async (key) => { throw new Error(`down for ${key}`); }];
+  for (const quote of failing) {
+    liveServer({ quote });
+    const id = await checkout(surchargeOn());
+    const shown = await pay(id, withCard({ surcharge: 75 }));
+    expect(shown.status).toBe(409);
+    expect(shown.data).toEqual({ status: "surcharge_changed", surcharge: 0, percent: null, total: 2500, message: CHANGED });
+    expect(s.calls).toHaveLength(0);
+    const zero = await pay(id, withCard());
+    expect(zero.status).toBe(200);
+    expect(s.calls[0]!.amount).toBe("25.00");
+    expect(s.calls[0]).not.toHaveProperty("surcharge");
+    expect(s.db.getPayment(zero.data.paymentId)).toMatchObject({ amount: 2500, surcharge: 0, surchargeRequestId: null });
+    s.stop();
+  }
+});
+
+test("a new card without a BIN cannot be quoted, so it carries no surcharge", async () => {
+  const surcharge = liveServer();
+  const id = await checkout(surchargeOn());
+  const shown = await pay(id, base({ billing: ADDRESS, surcharge: 75 }));
+  expect(shown.status).toBe(409);
+  expect(shown.data).toMatchObject({ status: "surcharge_changed", surcharge: 0, total: 2500 });
+  const zero = await pay(id, base({ billing: ADDRESS }));
+  expect(zero.status).toBe(200);
+  expect(s.calls).toHaveLength(1);
+  expect(s.calls[0]!.amount).toBe("25.00");
+  expect(surcharge.quoteCalls).toHaveLength(0);
+});
+
+test("where surcharging does not apply, nothing is quoted and a submitted surcharge is refused, not charged or dropped", async () => {
+  const notEnabled = stubSurcharge({ getAccount: async () => ({ enabled: false, percent: 3, displayPercent: "3.00" }) });
+  const lookupFails = stubSurcharge({ getAccount: async () => null });
+  const cases: { surcharge: ReturnType<typeof stubSurcharge>; config: object; amount: string; asksAccount: boolean }[] = [
+    { surcharge: stubSurcharge(), config: { charge: { type: "fixed", amount: 2500 }, fields: { billingAddress: "required" } }, amount: "25.00", asksAccount: false },
+    { surcharge: stubSurcharge(), config: { charge: { type: "subscription", amount: 1900, interval: "month", payments: 1 }, fields: { billingAddress: "required" } }, amount: "19.00", asksAccount: false },
+    { surcharge: stubSurcharge(), config: { mode: "live", charge: { type: "subscription", amount: 1900, interval: "month", payments: 1 }, fields: { billingAddress: "required" } }, amount: "19.00", asksAccount: false },
+    { surcharge: stubSurcharge(), config: surchargeOn({ surcharge: { enabled: false } }), amount: "25.00", asksAccount: false },
+    { surcharge: notEnabled, config: surchargeOn(), amount: "25.00", asksAccount: true },
+    { surcharge: lookupFails, config: surchargeOn(), amount: "25.00", asksAccount: true },
+  ];
+  for (const c of cases) {
+    s = startTestServer({ keysFor: bothModes, surcharge: c.surcharge });
+    const id = await checkout(c.config);
+    const attemptId = attempt();
+    const shown = await pay(id, withCard({ attemptId, surcharge: 75 }));
+    expect(shown.status).toBe(409);
+    expect(shown.data).toMatchObject({ status: "surcharge_changed", surcharge: 0, percent: null, message: CHANGED });
+    expect(s.calls).toHaveLength(0);
+    expect(s.db.getPaymentByAttempt(attemptId)).toBeNull();
+    const zero = await pay(id, withCard({ attemptId }));
+    expect(zero.status).toBe(200);
+    expect(s.calls).toHaveLength(1);
+    expect(s.calls[0]!.amount).toBe(c.amount);
+    expect(s.calls[0]).not.toHaveProperty("surcharge");
+    expect(c.surcharge.quoteCalls).toHaveLength(0);
+    expect(c.surcharge.accountCalls.length > 0).toBe(c.asksAccount);
+    s.stop();
+  }
+});
+
+test("a saved card is quoted on the vault's BIN, and a BIN in the body is ignored", async () => {
+  const surcharge = liveServer();
+  const id = await checkout(surchargeOn({ customer: { vaultId: "vault_ok" } }));
+  const body = { attemptId: attempt(), useSavedCard: true, name: "Ada Lovelace", email: "ada@example.com", billing: ADDRESS, bin: CREDIT_BIN, surcharge: 75 };
+  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", body));
+  const text = await res.text();
+  expect(res.status).toBe(200);
+  expect(surcharge.quoteCalls).toHaveLength(1);
+  expect(surcharge.quoteCalls[0]!.input).toMatchObject({ amount: 2500, bin: "411111" });
+  expect(s.calls[0]).toMatchObject({ amount: "25.75", surcharge: "0.75", customer_vault_id: "vault_ok" });
+  expect(s.calls[0]).not.toHaveProperty("payment_token");
+  for (const secret of ["411111", "vault_ok", "req_stub"]) expect(text).not.toContain(secret);
+});
+
+test("a saved card whose vault record has no BIN carries no surcharge", async () => {
+  const gateway = stubGateway();
+  gateway.getVaultCustomer = async () => ({ brand: "visa", last4: "1111", exp: "1029", bin: null });
+  const surcharge = liveServer({}, gateway);
+  const id = await checkout(surchargeOn({ customer: { vaultId: "vault_ok" } }));
+  const saved = { useSavedCard: true, name: "Ada Lovelace", email: "ada@example.com", billing: ADDRESS, bin: CREDIT_BIN };
+  expect((await pay(id, { attemptId: attempt(), ...saved, surcharge: 75 })).data).toMatchObject({ status: "surcharge_changed", surcharge: 0, total: 2500 });
+  expect((await pay(id, { attemptId: attempt(), ...saved })).status).toBe(200);
+  expect(gateway.calls).toHaveLength(1);
+  expect(gateway.calls[0]!.amount).toBe("25.00");
+  expect(surcharge.quoteCalls).toHaveLength(0);
+});
+
+test("a custom amount is quoted on the amount the server validated", async () => {
+  const surcharge = liveServer();
+  const id = await checkout(surchargeOn({ charge: { type: "custom", minimum: 500 } }));
+  // Below the minimum: refused before any quote.
+  expect((await pay(id, withCard({ customAmount: 499, surcharge: 14 }))).status).toBe(422);
+  expect(surcharge.quoteCalls).toHaveLength(0);
+  // 3% of 1234 is 37.02, so 37 cents.
+  const r = await pay(id, withCard({ customAmount: 1234, surcharge: 37 }));
+  expect(r.status).toBe(200);
+  expect(surcharge.quoteCalls[0]!.input.amount).toBe(1234);
+  expect(s.calls[0]).toMatchObject({ amount: "12.71", surcharge: "0.37" });
+});
+
+test("an invalid submission is reported before any surcharge is checked", async () => {
+  const surcharge = liveServer();
+  const id = await checkout(surchargeOn());
+  const r = await pay(id, base({ bin: CREDIT_BIN, surcharge: 75 }));
+  expect(r.status).toBe(422);
+  expect(r.data.errors.map((e: any) => e.field)).toContain("billing.address1");
+  expect(surcharge.quoteCalls).toHaveLength(0);
+});
+
+test("a declined surcharged sale is replayed as the decline", async () => {
+  const gateway = stubGateway([{ status: "declined", code: "202", text: "DECLINE" }]);
+  liveServer({}, gateway);
+  const id = await checkout(surchargeOn());
+  const body = withCard({ surcharge: 75 });
+  const { value: first, logs } = await captureLogs(() => captureErrors(() => pay(id, body)));
+  expect(first.value.status).toBe(402);
+  expect(gateway.calls[0]).toMatchObject({ amount: "25.75", surcharge: "0.75" });
+  // Nothing was charged, so there is no surcharged sale to log.
+  expect(logs.filter((l) => l.includes("surcharge"))).toEqual([]);
+  expect(await pay(id, { ...body, surcharge: 0 })).toEqual(first.value);
+  expect(gateway.calls).toHaveLength(1);
+});
+
+test("a quote that is not a whole positive number of cents, or is refused, is no surcharge", async () => {
+  const input = { amount: 2500, bin: CREDIT_BIN, billing: ADDRESS };
+  for (const amount of [0.5, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect((await serverSurcharge(stubSurcharge({ quote: quoteOf({ amount }) }), "k", input)).amount).toBe(0);
+  }
+  expect(await serverSurcharge(stubSurcharge({ quote: quoteOf({ allowed: false, amount: 75, percent: 3, reason: "state_prohibition" }) }), "k", input))
+    .toEqual({ amount: 0, percent: null, reason: "state_prohibition", requestId: "req_stub" });
+});
+
+test("without a BIN or a full billing address nothing is quoted", async () => {
+  const client = stubSurcharge();
+  const none = { amount: 0, percent: null, reason: "unavailable", requestId: null };
+  expect(await serverSurcharge(client, "k", { amount: 2500, bin: null, billing: ADDRESS })).toEqual(none);
+  expect(await serverSurcharge(client, "k", { amount: 2500, bin: "", billing: ADDRESS })).toEqual(none);
+  for (const missing of ["address1", "city", "state", "zip"]) {
+    expect(await serverSurcharge(client, "k", { amount: 2500, bin: CREDIT_BIN, billing: { ...ADDRESS, [missing]: "" } })).toEqual(none);
+  }
+  expect(client.quoteCalls).toHaveLength(0);
+});
+
+test("a gateway quote above 4% of the amount is never charged", async () => {
+  // The real client over a canned gateway: surcharging is on, and every card is quoted 5% ($1.25 on $25.00).
+  const asked: string[] = [];
+  const gatewayReplies = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    return String(url).endsWith("/customer_fees/config")
+      ? Response.json({ surcharge: { enabled: true, value: "3.00" } })
+      : Response.json({ surcharge: { allowed: true, max_percent: 5, max_amount: 1.25 }, applied_cap: "merchant_cap", request_id: "req_over" });
+  }) as typeof fetch;
+  s = startTestServer({ keysFor: bothModes, surcharge: createSurchargeClient(gatewayReplies) });
+  const id = await checkout(surchargeOn());
+  const { value: shown, logs } = await captureErrors(() => pay(id, withCard({ surcharge: 125 })));
+  expect(shown.status).toBe(409);
+  expect(shown.data).toEqual({ status: "surcharge_changed", surcharge: 0, percent: null, total: 2500, message: CHANGED });
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("125 cents on 2500 cents");
+  expect(s.calls).toHaveLength(0);
+  const { value: zero } = await captureErrors(() => pay(id, withCard()));
+  expect(zero.status).toBe(200);
+  expect(s.calls).toHaveLength(1);
+  expect(s.calls[0]!.amount).toBe("25.00");
+  expect(s.calls[0]).not.toHaveProperty("surcharge");
+  expect(s.db.getPayment(zero.data.paymentId)).toMatchObject({ amount: 2500, surcharge: 0 });
+  expect(asked.filter((u) => u.endsWith("/surcharge/eligibility"))).toHaveLength(2);
+});
+
+test("a quote without a rate gets one worked out from the amounts, to two decimals", async () => {
+  const input = { amount: 2500, bin: CREDIT_BIN, billing: ADDRESS };
+  expect(await serverSurcharge(stubSurcharge({ quote: quoteOf({ amount: 62 }) }), "k", input))
+    .toEqual({ amount: 62, percent: 2.48, reason: "merchant_cap", requestId: "req_stub" });
+  expect((await serverSurcharge(stubSurcharge({ quote: quoteOf({ amount: 75 }) }), "k", input)).percent).toBe(3);
+  expect((await serverSurcharge(stubSurcharge({ quote: quoteOf({ amount: 3 }) }), "k", { ...input, amount: 999 })).percent).toBe(0.3);
+  // A quoted rate is kept as it is, and no surcharge has no rate.
+  expect((await serverSurcharge(stubSurcharge({ quote: quoteOf({ amount: 62, percent: 2.49 }) }), "k", input)).percent).toBe(2.49);
+
+  liveServer({ quote: quoteOf({ amount: 62 }) });
+  const id = await checkout(surchargeOn());
+  const attemptId = attempt();
+  expect((await pay(id, withCard({ attemptId }))).data).toEqual({ status: "surcharge_changed", surcharge: 62, percent: 2.48, total: 2562, message: CHANGED });
+  const paid = await pay(id, withCard({ attemptId, surcharge: 62 }));
+  expect((await receiptOf(paid.data.paymentId)).data).toMatchObject({ amount: 2562, surcharge: 62, surchargePercent: 2.48 });
 });

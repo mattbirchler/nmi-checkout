@@ -6,11 +6,44 @@ import type { PayResponse } from "../shared/public";
 import { customerMessage, GatewayUnreachable } from "./gateway";
 import { newId, type PaymentRow, type ReceiptSnapshot } from "./db";
 import type { Deps } from "./app";
+import type { SurchargeClient } from "./surcharge";
 
 const UNKNOWN = "We couldn't confirm whether your payment went through. Please contact the merchant before trying again.";
 const IN_PROGRESS = "This payment is already being processed.";
 
+const SURCHARGE_CHANGED = "The total changed. Review it and confirm your payment.";
+
 type Result = { status: number; body: PayResponse };
+
+/** The surcharge the server will charge, in cents. `requestId` is the gateway's id for the check, for the log and the row only. */
+export type ServerSurcharge = { amount: number; percent: number | null; reason: string; requestId: string | null };
+const NO_SURCHARGE: ServerSurcharge = { amount: 0, percent: null, reason: "unavailable", requestId: null };
+
+/**
+  The server's own figure for a card, and the only one that is ever charged or shown as a quote. Without a BIN or
+  a full address there is nothing to ask, and a check that fails in any way is no surcharge: it never stops a sale.
+  The 4% ceiling is applied by the client's `quote`.
+*/
+export async function serverSurcharge(
+  client: SurchargeClient, v4Key: string,
+  input: { amount: number; bin: string | null | undefined; billing: { address1: string; city: string; state: string; zip: string } },
+): Promise<ServerSurcharge> {
+  const { amount: base, bin, billing } = input;
+  if (!bin || !billing.address1 || !billing.city || !billing.state || !billing.zip) return NO_SURCHARGE;
+  try {
+    const q = await client.quote(v4Key, {
+      amount: base, bin, address: { street: billing.address1, city: billing.city, state: billing.state, zip: billing.zip },
+    });
+    if (!q.allowed) return { amount: 0, percent: null, reason: q.reason, requestId: q.requestId };
+    if (!Number.isSafeInteger(q.amount) || q.amount < 1) return NO_SURCHARGE;
+    // The page always needs a rate to show beside the amount, so a quote without one gets it from the amounts.
+    const percent = q.percent ?? Math.round(q.amount / base * 10_000) / 100;
+    return { amount: q.amount, percent, reason: q.reason, requestId: q.requestId };
+  } catch {
+    // Nothing from the error is logged: the request carried the v4 key.
+    return NO_SURCHARGE;
+  }
+}
 
 function splitName(name: string): [string, string] {
   const parts = name.trim().split(/\s+/);
@@ -20,12 +53,13 @@ function splitName(name: string): [string, string] {
 const unknown = (): Result => ({ status: 502, body: { status: "unknown", message: UNKNOWN } });
 const inProgress = (): Result => ({ status: 409, body: { status: "in_progress", message: IN_PROGRESS } });
 
-/** What the receipt needs from the configuration, taken when the payment is made. */
-export function receiptSnapshot(config: CheckoutConfig): ReceiptSnapshot {
+/** What the receipt needs from the configuration and the surcharge, taken when the payment is made. */
+export function receiptSnapshot(config: CheckoutConfig, surcharge: Pick<ServerSurcharge, "amount" | "percent"> = NO_SURCHARGE): ReceiptSnapshot {
   return {
     headline: config.content.headline, thankYou: config.content.thankYou,
     branding: config.branding, mode: config.mode,
     interval: config.charge.type === "subscription" ? config.charge.interval : null,
+    surcharge: surcharge.amount, surchargePercent: surcharge.amount ? surcharge.percent : null,
   };
 }
 
@@ -47,12 +81,13 @@ function replay(checkoutId: string, p: PaymentRow): Result {
 
 export function saleParams(
   config: CheckoutConfig, body: PayBody, totals: Totals, paymentId: string, ip: string, useSaved: boolean,
-  newVaultId: string | null = null,
+  newVaultId: string | null = null, surcharge = 0,
 ): Record<string, string> {
   const [first, last] = splitName(body.name);
   const p: Record<string, string> = {
     type: "sale",
-    amount: toGatewayAmount(totals.total),
+    // The gateway takes the whole charge as `amount`, and the surcharge's share of it again under its own name.
+    amount: toGatewayAmount(totals.total + surcharge),
     orderid: paymentId,
     order_description: config.content.headline || config.name,
     first_name: first, last_name: last,
@@ -62,6 +97,7 @@ export function saleParams(
   for (const f of ["email", "phone", "company"] as const) if (config.fields[f] !== "off") p[f] = body[f];
   if (totals.tax) p.tax = toGatewayAmount(totals.tax);
   if (totals.shipping) p.shipping = toGatewayAmount(totals.shipping);
+  if (surcharge) p.surcharge = toGatewayAmount(surcharge);
 
   if (config.fields.billingAddress !== "off") {
     const b = body.billing;
@@ -111,8 +147,13 @@ export function subscriptionParams(
   return p;
 }
 
+/**
+  `surchargeApplies` answers whether a checkout can carry a surcharge at all: live, switched on, not a subscription,
+  and enabled on the account. The routes own that answer, since they hold the cached account lookup.
+*/
 export async function handlePay(
-  deps: Deps, checkoutId: string, raw: unknown, ip: string, now: Date = new Date(),
+  deps: Deps, checkoutId: string, raw: unknown, ip: string,
+  surchargeApplies: (config: CheckoutConfig) => Promise<boolean>, now: Date = new Date(),
 ): Promise<Result> {
   const { db, gateway } = deps;
   const row = db.getCheckout(checkoutId);
@@ -146,19 +187,39 @@ export async function handlePay(
   }
   if (errors.length || !totals) return { status: 422, body: { status: "invalid", errors } };
 
+  // The surcharge is the server's own quote, on the amount it computed. A saved card is quoted on the vault's BIN,
+  // whatever the browser sent. Where surcharging does not apply nothing is asked and the surcharge is zero.
+  const surcharge = await surchargeApplies(config)
+    ? await serverSurcharge(deps.surcharge, keys.v4Key, {
+        amount: totals.total, bin: useSaved ? vault!.bin : body.bin, billing: body.billing,
+      })
+    : NO_SURCHARGE;
+  // The customer is only ever charged the total they were shown. On a difference nothing is charged or stored,
+  // so the page can show the new total and send this same attempt again once the customer confirms it.
+  if (body.surcharge !== surcharge.amount) {
+    return {
+      status: 409,
+      body: {
+        status: "surcharge_changed", surcharge: surcharge.amount, percent: surcharge.amount ? surcharge.percent : null,
+        total: totals.total + surcharge.amount, message: SURCHARGE_CHANGED,
+      },
+    };
+  }
+
   const paymentId = newId("pay");
   const inserted = db.insertPayment({
-    id: paymentId, checkoutId, attemptId: body.attemptId, amount: totals.total,
+    id: paymentId, checkoutId, attemptId: body.attemptId, amount: totals.total + surcharge.amount,
     cardBrand: useSaved ? vault!.brand : body.card?.brand ?? null,
     cardLast4: useSaved ? vault!.last4 : body.card?.last4 ?? null,
-    totals, snapshot: receiptSnapshot(config),
+    totals, snapshot: receiptSnapshot(config, surcharge),
+    surcharge: surcharge.amount, surchargeRequestId: surcharge.requestId,
   });
   if (!inserted) return replay(checkoutId, db.getPaymentByAttempt(body.attemptId)!);
 
   const newVaultId = !useSaved && config.customer.offerSave && body.saveCard ? newId("cv") : null;
   let approvedTransactionId: string | null = null;
   try {
-    const sale = await gateway.transact(keys.securityKey, saleParams(config, body, totals, paymentId, ip, useSaved, newVaultId));
+    const sale = await gateway.transact(keys.securityKey, saleParams(config, body, totals, paymentId, ip, useSaved, newVaultId, surcharge.amount));
 
     if (sale.status !== "approved") {
       const message = customerMessage(sale);
@@ -169,6 +230,8 @@ export async function handlePay(
     // Logged before anything else can fail, so an approved sale can always be traced to its payment.
     approvedTransactionId = sale.transactionId;
     console.log(`[pay] ${paymentId} approved transaction ${sale.transactionId ?? "(no id)"}`);
+    if (surcharge.amount)
+      console.log(`[pay] ${paymentId} surcharge ${surcharge.amount} cents (${surcharge.percent}%) eligibility request ${surcharge.requestId ?? "(no id)"}`);
 
     const patch: Parameters<typeof db.updatePayment>[1] = { status: "paid", transactionId: sale.transactionId };
     if (newVaultId) {

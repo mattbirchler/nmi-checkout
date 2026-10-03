@@ -58,3 +58,20 @@ test("payment method", () => {
 test("attemptId must be a uuid", () => {
   expect(payBodySchema.safeParse({ attemptId: "1", name: "A" }).success).toBe(false);
 });
+
+test("surcharge defaults to zero and must be a whole number of cents within the amount limit", () => {
+  expect(body().surcharge).toBe(0);
+  expect(body({ surcharge: 62 }).surcharge).toBe(62);
+  expect(body({ surcharge: 99_999_999 }).surcharge).toBe(99_999_999);
+  for (const surcharge of [-1, 0.5, 100_000_000, "62", null, Number.NaN]) {
+    expect(payBodySchema.safeParse({ attemptId: crypto.randomUUID(), name: "A", surcharge }).success).toBe(false);
+  }
+});
+
+test("bin is optional and must be 6 to 8 digits", () => {
+  expect(body().bin).toBeUndefined();
+  for (const bin of ["454634", "4546341", "45463411"]) expect(body({ bin }).bin).toBe(bin);
+  for (const bin of ["", "45463", "454634110", "4546 34", "45463a", 454634]) {
+    expect(payBodySchema.safeParse({ attemptId: crypto.randomUUID(), name: "A", bin }).success).toBe(false);
+  }
+});

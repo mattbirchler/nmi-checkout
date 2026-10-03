@@ -1,10 +1,12 @@
 import { parseConfig, type CheckoutConfig } from "../shared/config";
 import { toPublicCheckout, type PublicCheckout, type Receipt, type SavedCard } from "../shared/public";
+import { z } from "zod";
+import { AmountError, computeTotals } from "../shared/amount";
 import { newId, type Db, type ReceiptSnapshot } from "./db";
-import type { Gateway } from "./gateway";
+import type { Gateway, VaultCustomer } from "./gateway";
 import type { Keys } from "./env";
 import { parsedTemplates } from "../shared/templates";
-import { handlePay, receiptSnapshot } from "./pay";
+import { handlePay, receiptSnapshot, serverSurcharge } from "./pay";
 import { cachedAccountLookup, type AccountSurcharge, type SurchargeClient } from "./surcharge";
 
 export type Deps = { db: Db; gateway: Gateway; surcharge: SurchargeClient; keysFor: (mode: "test" | "live") => Keys | null };
@@ -29,6 +31,17 @@ export function deepMerge(base: unknown, patch: unknown): unknown {
 const legacySnapshot = (config: CheckoutConfig | undefined): ReceiptSnapshot | null =>
   config ? receiptSnapshot(config) : null;
 
+const required = (message: string) => z.string({ invalid_type_error: message, required_error: message }).trim().min(1, message).max(100);
+/** What a surcharge quote for the saved card depends on: where the customer is, and the amount when they choose it. */
+const surchargeQuoteSchema = z.object({
+  billing: z.object({
+    address1: required("Enter a street address"), city: required("Enter a city"),
+    state: required("Choose a state"), zip: required("Enter a ZIP code"),
+  }),
+  customAmount: z.number().optional(),
+});
+const NO_QUOTE = { surcharge: 0, percent: null, reason: "unavailable" };
+
 export function createRoutes(deps: Deps) {
   const { db, gateway, keysFor } = deps;
   const view = (req: Request, id: string, config: CheckoutConfig) =>
@@ -37,15 +50,20 @@ export function createRoutes(deps: Deps) {
   const templates = parsedTemplates();
 
   /**
-    The card saved under the checkout's vault ID, as the customer is shown it: brand, last four and expiry.
-    Null without a vault ID, without keys for the checkout's mode, or when the gateway has no such customer.
-    The vault ID and the BIN stay here.
+    The vault record behind the checkout's vault ID, BIN included. For the server's own use: nothing sends this
+    out as it is. Null without a vault ID, without keys for the checkout's mode, or when the gateway has no such customer.
   */
-  async function savedCardFor(config: CheckoutConfig): Promise<SavedCard | null> {
+  async function vaultCardFor(config: CheckoutConfig): Promise<(VaultCustomer & { last4: string }) | null> {
     const keys = keysFor(config.mode);
     if (!keys || !config.customer.vaultId) return null;
     const c = await gateway.getVaultCustomer(keys.securityKey, config.customer.vaultId);
-    return c?.last4 ? { brand: c.brand, last4: c.last4, exp: c.exp } : null;
+    return c?.last4 ? { ...c, last4: c.last4 } : null;
+  }
+
+  /** That card as the customer is shown it: brand, last four and expiry. The vault ID and the BIN stay here. */
+  async function savedCardFor(config: CheckoutConfig): Promise<SavedCard | null> {
+    const c = await vaultCardFor(config);
+    return c ? { brand: c.brand, last4: c.last4, exp: c.exp } : null;
   }
 
   // One cache per set of routes, so each server (and each test server) starts with nothing remembered.
@@ -58,13 +76,21 @@ export function createRoutes(deps: Deps) {
   }
 
   /**
-    What the checkout page is told about surcharging. Non-null only when all three hold: the checkout is live,
-    the merchant switched surcharging on, and the account has it enabled. A failed lookup counts as not enabled.
+    The account's setting when a surcharge can apply to this checkout, and null when it cannot. It can only when
+    the checkout is live, the merchant switched surcharging on, the charge is not a subscription, and the account
+    has it enabled. A failed lookup counts as not enabled, and the gateway is asked only once the rest holds.
   */
-  async function publicSurcharge(config: CheckoutConfig): Promise<PublicCheckout["surcharge"]> {
+  async function surchargingAccount(config: CheckoutConfig): Promise<AccountSurcharge | null> {
     if (config.mode !== "live" || !config.surcharge.enabled || config.charge.type === "subscription") return null;
     const account = await accountSurcharge("live");
-    return account?.enabled ? { displayPercent: account.displayPercent } : null;
+    return account?.enabled ? account : null;
+  }
+  const surchargeApplies = async (config: CheckoutConfig) => (await surchargingAccount(config)) !== null;
+
+  /** What the checkout page is told about surcharging. Non-null only when a surcharge can apply. */
+  async function publicSurcharge(config: CheckoutConfig): Promise<PublicCheckout["surcharge"]> {
+    const account = await surchargingAccount(config);
+    return account ? { displayPercent: account.displayPercent } : null;
   }
 
   return {
@@ -160,8 +186,45 @@ export function createRoutes(deps: Deps) {
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
         const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
-        const r = await handlePay(deps, req.params.id!, body.value, ip);
+        const r = await handlePay(deps, req.params.id!, body.value, ip, surchargeApplies);
         return Response.json(r.body, { status: r.status });
+      },
+    },
+
+    // For the checkout page: the surcharge the saved card would carry, by the same check the pay route runs.
+    // It stores and charges nothing, and answers with the amount, the rate and the reason only.
+    "/api/checkouts/:id/surcharge-quote": {
+      POST: async (req: Req) => {
+        const row = db.getCheckout(req.params.id!);
+        if (!row) return notFound();
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        const parsed = surchargeQuoteSchema.safeParse(body.value);
+        if (!parsed.success) {
+          const errors = parsed.error.issues.map((i) => ({ field: i.path.join("."), message: i.message }));
+          return Response.json({ errors }, { status: 422 });
+        }
+        const config = row.config;
+        const keys = keysFor(config.mode);
+        if (!keys || !(await surchargeApplies(config))) return Response.json(NO_QUOTE);
+
+        let base: number;
+        try {
+          base = computeTotals(config.charge, parsed.data.customAmount).total;
+        } catch (e) {
+          if (!(e instanceof AmountError)) throw e;
+          return Response.json({ errors: [{ field: "customAmount", message: e.message }] }, { status: 422 });
+        }
+
+        let bin: string | null = null;
+        try {
+          bin = (await vaultCardFor(config))?.bin ?? null;
+        } catch (e) {
+          // The error's name only, as on the saved card route: its message could carry the security key.
+          console.error(`[surcharge-quote] ${row.id} saved card lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);
+        }
+        const quote = await serverSurcharge(deps.surcharge, keys.v4Key, { amount: base, bin, billing: parsed.data.billing });
+        return Response.json({ surcharge: quote.amount, percent: quote.percent, reason: quote.reason });
       },
     },
 
@@ -172,12 +235,15 @@ export function createRoutes(deps: Deps) {
         // A row from before receipts were snapshotted falls back to the checkout as it is now, without lines.
         const snapshot = p.snapshot ?? legacySnapshot(db.getCheckout(p.checkoutId)?.config);
         if (!snapshot) return notFound();
-        const totals = p.totals ?? { lines: [], subtotal: p.amount, tax: 0, shipping: 0, total: p.amount };
+        // The stored totals are before any surcharge. A row without them has only the amount to go on.
+        const base = p.amount - snapshot.surcharge;
+        const totals = p.totals ?? { lines: [], subtotal: base, tax: 0, shipping: 0, total: base };
         const receipt: Receipt = {
           paymentId: p.id, checkoutId: p.checkoutId, mode: snapshot.mode, amount: p.amount,
           cardBrand: p.cardBrand, cardLast4: p.cardLast4, transactionId: p.transactionId, paidAt: p.createdAt,
           headline: snapshot.headline, thankYou: snapshot.thankYou, branding: snapshot.branding,
           lines: totals.lines, subtotal: totals.subtotal, tax: totals.tax, shipping: totals.shipping,
+          surcharge: snapshot.surcharge, surchargePercent: snapshot.surchargePercent,
           subscription: snapshot.interval
             ? { interval: snapshot.interval, nextBillingDate: p.nextBillingDate, setupFailed: Boolean(p.subscriptionError) }
             : null,

@@ -13,6 +13,10 @@ export const payBodySchema = z.object({
   useSavedCard: z.boolean().default(false),
   saveCard: z.boolean().default(false),
   customAmount: z.number().optional(),
+  /** The surcharge the page showed the customer, in cents. The server charges it only if its own quote agrees. */
+  surcharge: z.number().int().min(0).max(99_999_999).default(0),
+  /** The first digits of a newly entered card, from tokenization. Used to quote the surcharge, never stored. */
+  bin: z.string().regex(/^\d{6,8}$/).optional(),
   card: z.object({ brand: z.string().max(20), last4: z.string().regex(/^\d{4}$/) }).optional(),
   name: text(100), email: text(200), phone: text(40), company: text(100),
   billing: address, shipping: address,
