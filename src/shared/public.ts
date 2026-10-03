@@ -30,8 +30,11 @@ export type PayResponse =
   | { status: "declined" | "error" | "unknown" | "in_progress"; message: string }
   | { status: "invalid"; errors: FieldError[] };
 
+/** Built from what was stored when the payment was made, so editing the checkout later does not change it. */
 export type Receipt = {
   paymentId: string;
+  /** The checkout the payment was made on. */
+  checkoutId: string;
   mode: CheckoutConfig["mode"];
   amount: number;
   cardBrand: string | null;
@@ -42,5 +45,8 @@ export type Receipt = {
   thankYou: string;
   branding: CheckoutConfig["branding"];
   lines: Totals["lines"];
+  subtotal: number;
+  tax: number;
+  shipping: number;
   subscription: { interval: "week" | "month" | "year"; nextBillingDate: string | null; setupFailed: boolean } | null;
 };

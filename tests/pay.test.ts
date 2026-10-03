@@ -1,9 +1,12 @@
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, beforeEach } from "bun:test";
 import { startTestServer, stubGateway, json } from "./helpers";
 import { GatewayUnreachable } from "../src/server/gateway";
 
 let s: ReturnType<typeof startTestServer>;
-afterEach(() => s?.stop());
+// Approved sales log their transaction id. Tests that care capture it themselves.
+const realLog = console.log;
+beforeEach(() => { console.log = () => {}; });
+afterEach(() => { console.log = realLog; s?.stop(); });
 
 async function checkout(config: object) {
   const res = await fetch(`${s.url}/api/checkouts`, json("POST", { name: "x", ...config }));
@@ -20,6 +23,17 @@ const base = (extra: object = {}) => ({
   attemptId: attempt(), paymentToken: "tok_1", name: "Ada Lovelace", email: "ada@example.com",
   card: { brand: "visa", last4: "1111" }, ...extra,
 });
+async function captureLogs<T>(fn: () => Promise<T>): Promise<{ value: T; logs: string[] }> {
+  const logs: string[] = [];
+  const orig = console.log;
+  console.log = (...a: unknown[]) => { logs.push(a.join(" ")); };
+  try { return { value: await fn(), logs }; } finally { console.log = orig; }
+}
+const patch = (id: string, body: object) => fetch(`${s.url}/api/checkouts/${id}`, json("PATCH", body));
+const receiptOf = async (paymentId: string) => {
+  const res = await fetch(`${s.url}/api/payments/${paymentId}/receipt`);
+  return { status: res.status, data: await res.json() as any };
+};
 const pay = async (id: string, body: object) => {
   const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", body));
   return { status: res.status, data: await res.json() as any };
@@ -232,4 +246,153 @@ test("receipt has display data and no internal ids", async () => {
     lines: [{ label: "Invoice 7", amount: 2500 }],
   });
   expect(receipt.attemptId).toBeUndefined();
+});
+
+test("a receipt does not change when the checkout is edited after payment", async () => {
+  s = startTestServer();
+  const id = await checkout({
+    charge: { type: "fixed", amount: 2500, description: "Invoice 7" },
+    content: { headline: "Acme", thankYou: "Cheers" }, branding: { color: "#112233", theme: "dark" },
+  });
+  const r = await pay(id, base());
+  const before = await receiptOf(r.data.paymentId);
+  expect(before.status).toBe(200);
+  expect(before.data.checkoutId).toBe(id);
+  const edited = await patch(id, {
+    charge: { amount: 9900, description: "Something else" },
+    content: { headline: "Renamed", thankYou: "Changed" }, branding: { color: "#FF0000", theme: "light" },
+  });
+  expect(edited.status).toBe(200);
+  const after = await receiptOf(r.data.paymentId);
+  expect(after.data).toEqual(before.data);
+  expect(after.data).toMatchObject({
+    amount: 2500, subtotal: 2500, tax: 0, shipping: 0, headline: "Acme", thankYou: "Cheers",
+    lines: [{ label: "Invoice 7", amount: 2500 }],
+  });
+  expect(after.data.branding).toMatchObject({ color: "#112233", theme: "dark" });
+});
+
+test("a custom amount receipt survives a raised minimum", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "custom", minimum: 500, description: "Gift" } });
+  const r = await pay(id, base({ customAmount: 700 }));
+  const before = await receiptOf(r.data.paymentId);
+  expect((await patch(id, { charge: { minimum: 5000 } })).status).toBe(200);
+  const after = await receiptOf(r.data.paymentId);
+  expect(after.status).toBe(200);
+  expect(after.data).toEqual(before.data);
+  expect(after.data.lines).toEqual([{ label: "Gift", amount: 700 }]);
+});
+
+test("a subscription receipt keeps the interval it was sold with", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "subscription", amount: 1900, interval: "month" } });
+  const r = await pay(id, base());
+  await patch(id, { charge: { interval: "year", amount: 5000 } });
+  const receipt = (await receiptOf(r.data.paymentId)).data;
+  expect(receipt.amount).toBe(1900);
+  expect(receipt.subscription.interval).toBe("month");
+});
+
+test("an items receipt reports subtotal, tax and shipping separately", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "items", items: [{ name: "Mug", unitAmount: 1200, quantity: 2 }], tax: 198, shipping: 500 } });
+  const r = await pay(id, base());
+  const receipt = (await receiptOf(r.data.paymentId)).data;
+  expect(receipt).toMatchObject({
+    amount: 3098, subtotal: 2400, tax: 198, shipping: 500,
+    lines: [{ label: "Mug", detail: "Qty 2", amount: 2400 }],
+  });
+});
+
+test("a paid payment stored without a snapshot still has a receipt", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "custom", minimum: 500 }, content: { headline: "Acme" } });
+  s.db.insertPayment({ id: "pay_old", checkoutId: id, attemptId: "old-attempt", amount: 700, cardBrand: "visa", cardLast4: "1111", totals: null, snapshot: null });
+  s.db.updatePayment("pay_old", { status: "paid" });
+  await patch(id, { charge: { minimum: 5000 } });
+  const receipt = await receiptOf("pay_old");
+  expect(receipt.status).toBe(200);
+  expect(receipt.data).toMatchObject({ amount: 700, subtotal: 700, tax: 0, shipping: 0, lines: [], headline: "Acme" });
+});
+
+test("an attempt id that belongs to another checkout is refused without a charge", async () => {
+  s = startTestServer();
+  const first = await checkout({ charge: { type: "fixed", amount: 100 } });
+  const second = await checkout({ charge: { type: "fixed", amount: 200 } });
+  const body = base();
+  expect((await pay(first, body)).status).toBe(200);
+  const r = await pay(second, body);
+  expect(r.status).toBe(409);
+  expect(r.data).toEqual({ status: "in_progress", message: "This payment is already being processed." });
+  expect(s.calls).toHaveLength(1);
+});
+
+test("an unexpected failure during the charge is recorded as unknown, never left pending", async () => {
+  const gateway = stubGateway();
+  let attempts = 0;
+  gateway.transact = async () => { attempts++; throw new Error("boom"); };
+  s = startTestServer({ gateway });
+  const id = await checkout({ charge: { type: "fixed", amount: 100 } });
+  const body = base();
+  const { value: r, logs } = await captureErrors(() => pay(id, body));
+  expect(r.status).toBe(502);
+  expect(r.data.status).toBe("unknown");
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("boom");
+  expect(s.db.getPaymentByAttempt(body.attemptId)!.status).toBe("unknown");
+  expect((await pay(id, body)).data.status).toBe("unknown");
+  expect(attempts).toBe(1);
+});
+
+test("a failure after an approved sale is unknown and the transaction id is already logged", async () => {
+  const gateway = stubGateway([{ transactionId: "777" }]);
+  s = startTestServer({ gateway });
+  const id = await checkout({ charge: { type: "fixed", amount: 100 } });
+  const update = s.db.updatePayment;
+  s.db.updatePayment = (pid, p) => { if (p.status === "paid") throw new Error("disk full"); update(pid, p); };
+  const body = base();
+  const { value, logs } = await captureLogs(() => captureErrors(() => pay(id, body)));
+  expect(value.value.status).toBe(502);
+  expect(value.value.data.status).toBe("unknown");
+  expect(value.logs[0]).toContain("disk full");
+  expect(logs.some((l) => l.includes("approved") && l.includes("777"))).toBe(true);
+  expect(s.db.getPaymentByAttempt(body.attemptId)!.status).toBe("unknown");
+});
+
+test("replaying a failed attempt returns the status it first had", async () => {
+  const gateway = stubGateway([{ status: "error", code: "300", text: "Bad request" }]);
+  s = startTestServer({ gateway });
+  const id = await checkout({ charge: { type: "fixed", amount: 100 } });
+  const body = base();
+  const { value: first } = await captureErrors(() => pay(id, body));
+  expect(first.status).toBe(402);
+  expect(first.data.status).toBe("error");
+  expect(await pay(id, body)).toEqual(first);
+  expect(gateway.calls).toHaveLength(1);
+});
+
+test("an unknown outcome logs the vault id generated for the attempt", async () => {
+  const gateway = stubGateway();
+  let sent: Record<string, string> = {};
+  gateway.transact = async (_k, params) => { sent = params; throw new GatewayUnreachable("timeout"); };
+  s = startTestServer({ gateway });
+  const id = await checkout({ charge: { type: "fixed", amount: 100 }, customer: { offerSave: true } });
+  const { logs } = await captureErrors(() => pay(id, base({ saveCard: true })));
+  expect(sent.customer_vault_id).toMatch(/^cv_/);
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("gateway unreachable: timeout");
+  expect(logs[0]).toContain(sent.customer_vault_id!);
+});
+
+test("fields the merchant switched off are not sent to the gateway", async () => {
+  s = startTestServer();
+  const off = await checkout({ charge: { type: "fixed", amount: 100 }, fields: { email: "off" } });
+  await pay(off, base({ email: "ada@example.com", phone: "555 123 4567", company: "Analytical Engines" }));
+  expect(s.calls[0]!.email).toBeUndefined();
+  expect(s.calls[0]!.phone).toBeUndefined();
+  expect(s.calls[0]!.company).toBeUndefined();
+  const on = await checkout({ charge: { type: "fixed", amount: 100 }, fields: { phone: "optional", company: "required" } });
+  await pay(on, base({ phone: "555 123 4567", company: "Analytical Engines" }));
+  expect(s.calls[1]).toMatchObject({ email: "ada@example.com", phone: "555 123 4567", company: "Analytical Engines" });
 });

@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "bun:test";
-import { startTestServer, json } from "./helpers";
+import { startTestServer, json, STUB_KEYS } from "./helpers";
 
 let s: ReturnType<typeof startTestServer>;
 afterEach(() => s?.stop());
@@ -50,19 +50,20 @@ test("patch merges objects, replaces arrays and re-validates", async () => {
   expect(bad.status).toBe(422);
 });
 
-test("public view has the tokenization key and no secrets or vault id", async () => {
+test("public view has the tokenization key and no secrets, vault id or internal name", async () => {
   s = startTestServer();
-  const { data } = await create({ ...fixed, customer: { vaultId: "vault_ok", offerSave: true } });
+  const { data } = await create({ ...fixed, name: "Ledger name 42", customer: { vaultId: "vault_ok", offerSave: true } });
   const res = await fetch(`${s.url}/api/checkouts/${data.id}/public`);
   const text = await res.text();
   const pub = JSON.parse(text);
+  expect(Object.keys(pub).sort()).toEqual(
+    ["branding", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "tokenizationKey"]);
   expect(pub.tokenizationKey).toBe("pk_test");
   expect(pub.savedCard).toEqual({ brand: "visa", last4: "1111", exp: "1029" });
   expect(pub.offerSave).toBe(true);
-  expect(text).not.toContain("vault_ok");
-  expect(text).not.toContain('"sk"');
-  expect(pub.customer).toBeUndefined();
-  expect(pub.name).toBeUndefined();
+  for (const secret of [STUB_KEYS.securityKey, STUB_KEYS.v4Key, "vault_ok", "Ledger name 42"]) {
+    expect(text).not.toContain(secret);
+  }
 });
 
 test("public view falls back to new card entry when the vault customer is gone", async () => {

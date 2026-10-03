@@ -4,7 +4,7 @@ import { frequencyParams, gatewayDate, nextBillingDate } from "../shared/schedul
 import { payBodySchema, validateSubmission, type PayBody } from "../shared/submission";
 import type { PayResponse } from "../shared/public";
 import { customerMessage, GatewayUnreachable } from "./gateway";
-import { newId, type PaymentRow } from "./db";
+import { newId, type PaymentRow, type ReceiptSnapshot } from "./db";
 import type { Deps } from "./app";
 
 const UNKNOWN = "We couldn't confirm whether your payment went through. Please contact the merchant before trying again.";
@@ -17,16 +17,31 @@ function splitName(name: string): [string, string] {
   return [parts[0] ?? "", parts.slice(1).join(" ")];
 }
 
+const unknown = (): Result => ({ status: 502, body: { status: "unknown", message: UNKNOWN } });
+const inProgress = (): Result => ({ status: 409, body: { status: "in_progress", message: IN_PROGRESS } });
+
+/** What the receipt needs from the configuration, taken when the payment is made. */
+export function receiptSnapshot(config: CheckoutConfig): ReceiptSnapshot {
+  return {
+    headline: config.content.headline, thankYou: config.content.thankYou,
+    branding: config.branding, mode: config.mode,
+    interval: config.charge.type === "subscription" ? config.charge.interval : null,
+  };
+}
+
+/** The response an earlier request with the same attempt id got, or would get. */
 function replay(checkoutId: string, p: PaymentRow): Result {
+  // An attempt id is only ever valid on the checkout it first paid. Say nothing about the other payment.
+  if (p.checkoutId !== checkoutId) return inProgress();
   switch (p.status) {
     case "paid":
       return { status: 200, body: { status: "paid", paymentId: p.id, receiptUrl: `/c/${checkoutId}/success?payment=${p.id}` } };
     case "failed":
-      return { status: 402, body: { status: "declined", message: p.message ?? "Your card was declined." } };
+      return { status: 402, body: { status: p.failureKind ?? "declined", message: p.message ?? "Your card was declined." } };
     case "unknown":
-      return { status: 502, body: { status: "unknown", message: UNKNOWN } };
+      return unknown();
     case "pending":
-      return { status: 409, body: { status: "in_progress", message: IN_PROGRESS } };
+      return inProgress();
   }
 }
 
@@ -41,9 +56,10 @@ export function saleParams(
     orderid: paymentId,
     order_description: config.content.headline || config.name,
     first_name: first, last_name: last,
-    email: body.email, phone: body.phone, company: body.company,
     ipaddress: ip,
   };
+  // A field the merchant switched off is not on the page, so anything posted for it is dropped.
+  for (const f of ["email", "phone", "company"] as const) if (config.fields[f] !== "off") p[f] = body[f];
   if (totals.tax) p.tax = toGatewayAmount(totals.tax);
   if (totals.shipping) p.shipping = toGatewayAmount(totals.shipping);
 
@@ -133,46 +149,55 @@ export async function handlePay(
     id: paymentId, checkoutId, attemptId: body.attemptId, amount: totals.total,
     cardBrand: useSaved ? vault!.brand : body.card?.brand ?? null,
     cardLast4: useSaved ? vault!.last4 : body.card?.last4 ?? null,
+    totals, snapshot: receiptSnapshot(config),
   });
   if (!inserted) return replay(checkoutId, db.getPaymentByAttempt(body.attemptId)!);
 
   const newVaultId = !useSaved && config.customer.offerSave && body.saveCard ? newId("cv") : null;
-  let sale;
   try {
-    sale = await gateway.transact(keys.securityKey, saleParams(config, body, totals, paymentId, ip, useSaved, newVaultId));
-  } catch (e) {
-    if (!(e instanceof GatewayUnreachable)) throw e;
-    console.error(`[pay] ${paymentId} gateway unreachable: ${e.message}`);
-    db.updatePayment(paymentId, { status: "unknown", message: UNKNOWN });
-    return { status: 502, body: { status: "unknown", message: UNKNOWN } };
-  }
+    const sale = await gateway.transact(keys.securityKey, saleParams(config, body, totals, paymentId, ip, useSaved, newVaultId));
 
-  if (sale.status !== "approved") {
-    const message = customerMessage(sale);
-    console.error(`[pay] ${paymentId} ${sale.status} code=${sale.code} text=${sale.text}`);
-    db.updatePayment(paymentId, { status: "failed", message, transactionId: sale.transactionId });
-    return { status: 402, body: { status: sale.status === "declined" ? "declined" : "error", message } };
-  }
-
-  const patch: Parameters<typeof db.updatePayment>[1] = { status: "paid", transactionId: sale.transactionId };
-  if (newVaultId) {
-    patch.customerVaultId = newVaultId;
-    console.log(`[pay] ${paymentId} saved card to vault ${newVaultId}`);
-  }
-
-  if (config.charge.type === "subscription" && config.charge.payments !== 1) {
-    patch.nextBillingDate = nextBillingDate(config.charge.interval, now).toISOString().slice(0, 10);
-    try {
-      const sub = await gateway.transact(keys.securityKey,
-        subscriptionParams(config.charge, body, sale.transactionId ?? "", paymentId, now));
-      if (sub.status === "approved") patch.subscriptionId = sub.subscriptionId;
-      else patch.subscriptionError = sub.text || "Subscription setup failed";
-    } catch (e) {
-      patch.subscriptionError = e instanceof Error ? e.message : "Subscription setup failed";
+    if (sale.status !== "approved") {
+      const message = customerMessage(sale);
+      console.error(`[pay] ${paymentId} ${sale.status} code=${sale.code} text=${sale.text}`);
+      db.updatePayment(paymentId, { status: "failed", failureKind: sale.status, message, transactionId: sale.transactionId });
+      return replay(checkoutId, db.getPayment(paymentId)!);
     }
-    if (patch.subscriptionError) console.error(`[pay] ${paymentId} subscription setup failed: ${patch.subscriptionError}`);
-  }
+    // Logged before anything else can fail, so an approved sale can always be traced to its payment.
+    console.log(`[pay] ${paymentId} approved transaction ${sale.transactionId ?? "(no id)"}`);
 
-  db.updatePayment(paymentId, patch);
-  return replay(checkoutId, db.getPayment(paymentId)!);
+    const patch: Parameters<typeof db.updatePayment>[1] = { status: "paid", transactionId: sale.transactionId };
+    if (newVaultId) {
+      patch.customerVaultId = newVaultId;
+      console.log(`[pay] ${paymentId} saved card to vault ${newVaultId}`);
+    }
+
+    if (config.charge.type === "subscription" && config.charge.payments !== 1) {
+      patch.nextBillingDate = nextBillingDate(config.charge.interval, now).toISOString().slice(0, 10);
+      try {
+        const sub = await gateway.transact(keys.securityKey,
+          subscriptionParams(config.charge, body, sale.transactionId ?? "", paymentId, now));
+        if (sub.status === "approved") patch.subscriptionId = sub.subscriptionId;
+        else patch.subscriptionError = sub.text || "Subscription setup failed";
+      } catch (e) {
+        patch.subscriptionError = e instanceof Error ? e.message : "Subscription setup failed";
+      }
+      if (patch.subscriptionError) console.error(`[pay] ${paymentId} subscription setup failed: ${patch.subscriptionError}`);
+    }
+
+    db.updatePayment(paymentId, patch);
+    return replay(checkoutId, db.getPayment(paymentId)!);
+  } catch (e) {
+    // Whatever went wrong, the card may have been charged. The row must not stay pending, and this attempt must not be retried.
+    const reason = e instanceof Error ? e.message : String(e);
+    const what = e instanceof GatewayUnreachable ? "gateway unreachable" : "unexpected error";
+    const vault = newVaultId ? ` (vault id ${newVaultId} was sent with this attempt)` : "";
+    console.error(`[pay] ${paymentId} ${what}: ${reason}${vault}`);
+    try {
+      db.updatePayment(paymentId, { status: "unknown", message: UNKNOWN });
+    } catch (inner) {
+      console.error(`[pay] ${paymentId} could not be marked unknown: ${inner instanceof Error ? inner.message : String(inner)}`);
+    }
+    return unknown();
+  }
 }

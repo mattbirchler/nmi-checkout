@@ -1,15 +1,26 @@
 import { Database } from "bun:sqlite";
 import type { CheckoutConfig } from "../shared/config";
+import type { Totals } from "../shared/amount";
 
 export type CheckoutRow = { id: string; config: CheckoutConfig; createdAt: string; updatedAt: string };
 export type PaymentStatus = "pending" | "paid" | "failed" | "unknown";
+/** What a receipt shows from the checkout's configuration, as it was when the payment was made. */
+export type ReceiptSnapshot = {
+  headline: string; thankYou: string; branding: CheckoutConfig["branding"]; mode: CheckoutConfig["mode"];
+  interval: "week" | "month" | "year" | null;
+};
 export type PaymentRow = {
   id: string; checkoutId: string; attemptId: string; status: PaymentStatus; amount: number;
+  /** Null on rows written before receipts were snapshotted. */
+  totals: Totals | null; snapshot: ReceiptSnapshot | null;
+  /** For a failed payment: whether the gateway declined it or reported an error. */
+  failureKind: "declined" | "error" | null;
   transactionId: string | null; subscriptionId: string | null; subscriptionError: string | null;
   cardBrand: string | null; cardLast4: string | null; message: string | null;
   nextBillingDate: string | null; customerVaultId: string | null; createdAt: string;
 };
-type PaymentPatch = Partial<Omit<PaymentRow, "id" | "checkoutId" | "attemptId" | "createdAt">>;
+type PaymentPatch = Partial<Omit<PaymentRow, "id" | "checkoutId" | "attemptId" | "createdAt" | "totals" | "snapshot">>;
+export type NewPayment = Pick<PaymentRow, "id" | "checkoutId" | "attemptId" | "amount" | "cardBrand" | "cardLast4" | "totals" | "snapshot">;
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 export function newId(prefix: "co" | "pay" | "cv"): string {
@@ -21,7 +32,7 @@ const COLUMNS: Record<keyof PaymentPatch, string> = {
   status: "status", amount: "amount", transactionId: "transaction_id",
   subscriptionId: "subscription_id", subscriptionError: "subscription_error",
   cardBrand: "card_brand", cardLast4: "card_last4", message: "message",
-  nextBillingDate: "next_billing_date", customerVaultId: "customer_vault_id",
+  nextBillingDate: "next_billing_date", customerVaultId: "customer_vault_id", failureKind: "failure_kind",
 };
 
 export function createDb(path: string) {
@@ -33,6 +44,7 @@ export function createDb(path: string) {
     status TEXT NOT NULL DEFAULT 'pending', amount INTEGER NOT NULL,
     transaction_id TEXT, subscription_id TEXT, subscription_error TEXT,
     card_brand TEXT, card_last4 TEXT, message TEXT, next_billing_date TEXT, customer_vault_id TEXT,
+    totals TEXT, snapshot TEXT, failure_kind TEXT,
     created_at TEXT NOT NULL)`);
 
   const toCheckout = (r: any): CheckoutRow => ({
@@ -43,6 +55,8 @@ export function createDb(path: string) {
     transactionId: r.transaction_id, subscriptionId: r.subscription_id,
     subscriptionError: r.subscription_error, cardBrand: r.card_brand, cardLast4: r.card_last4,
     message: r.message, nextBillingDate: r.next_billing_date, customerVaultId: r.customer_vault_id, createdAt: r.created_at,
+    totals: r.totals ? JSON.parse(r.totals) : null, snapshot: r.snapshot ? JSON.parse(r.snapshot) : null,
+    failureKind: r.failure_kind,
   });
   const now = () => new Date().toISOString();
 
@@ -62,10 +76,13 @@ export function createDb(path: string) {
     listCheckouts(): CheckoutRow[] {
       return db.query("SELECT * FROM checkouts ORDER BY created_at DESC").all().map(toCheckout);
     },
-    insertPayment(p: { id: string; checkoutId: string; attemptId: string; amount: number; cardBrand: string | null; cardLast4: string | null }): boolean {
-      const r = db.query(`INSERT OR IGNORE INTO payments
-        (id, checkout_id, attempt_id, amount, card_brand, card_last4, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(p.id, p.checkoutId, p.attemptId, p.amount, p.cardBrand, p.cardLast4, now());
+    /** False when this attempt already has a payment. Any other constraint failure throws. */
+    insertPayment(p: NewPayment): boolean {
+      const r = db.query(`INSERT INTO payments
+        (id, checkout_id, attempt_id, amount, card_brand, card_last4, totals, snapshot, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(attempt_id) DO NOTHING`)
+        .run(p.id, p.checkoutId, p.attemptId, p.amount, p.cardBrand, p.cardLast4,
+          p.totals ? JSON.stringify(p.totals) : null, p.snapshot ? JSON.stringify(p.snapshot) : null, now());
       return r.changes > 0;
     },
     getPayment(id: string): PaymentRow | null {

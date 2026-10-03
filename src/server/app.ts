@@ -1,10 +1,9 @@
 import { parseConfig, type CheckoutConfig } from "../shared/config";
-import { computeTotals } from "../shared/amount";
 import { toPublicCheckout, type Receipt, type SavedCard } from "../shared/public";
-import { newId, type Db } from "./db";
+import { newId, type Db, type ReceiptSnapshot } from "./db";
 import type { Gateway } from "./gateway";
 import type { Keys } from "./env";
-import { handlePay } from "./pay";
+import { handlePay, receiptSnapshot } from "./pay";
 
 export type Deps = { db: Db; gateway: Gateway; keysFor: (mode: "test" | "live") => Keys | null };
 
@@ -24,6 +23,9 @@ export function deepMerge(base: unknown, patch: unknown): unknown {
   for (const [k, v] of Object.entries(patch)) out[k] = deepMerge(base[k], v);
   return out;
 }
+
+const legacySnapshot = (config: CheckoutConfig | undefined): ReceiptSnapshot | null =>
+  config ? receiptSnapshot(config) : null;
 
 export function createRoutes(deps: Deps) {
   const { db, gateway, keysFor } = deps;
@@ -94,16 +96,18 @@ export function createRoutes(deps: Deps) {
     "/api/payments/:id/receipt": {
       GET: (req: Req) => {
         const p = db.getPayment(req.params.id!);
-        const row = p && p.status === "paid" ? db.getCheckout(p.checkoutId) : null;
-        if (!p || !row) return notFound();
-        const { charge, content, branding, mode } = row.config;
+        if (!p || p.status !== "paid") return notFound();
+        // A row from before receipts were snapshotted falls back to the checkout as it is now, without lines.
+        const snapshot = p.snapshot ?? legacySnapshot(db.getCheckout(p.checkoutId)?.config);
+        if (!snapshot) return notFound();
+        const totals = p.totals ?? { lines: [], subtotal: p.amount, tax: 0, shipping: 0, total: p.amount };
         const receipt: Receipt = {
-          paymentId: p.id, mode, amount: p.amount,
+          paymentId: p.id, checkoutId: p.checkoutId, mode: snapshot.mode, amount: p.amount,
           cardBrand: p.cardBrand, cardLast4: p.cardLast4, transactionId: p.transactionId, paidAt: p.createdAt,
-          headline: content.headline, thankYou: content.thankYou, branding,
-          lines: computeTotals(charge, charge.type === "custom" ? p.amount : undefined).lines,
-          subscription: charge.type === "subscription"
-            ? { interval: charge.interval, nextBillingDate: p.nextBillingDate, setupFailed: Boolean(p.subscriptionError) }
+          headline: snapshot.headline, thankYou: snapshot.thankYou, branding: snapshot.branding,
+          lines: totals.lines, subtotal: totals.subtotal, tax: totals.tax, shipping: totals.shipping,
+          subscription: snapshot.interval
+            ? { interval: snapshot.interval, nextBillingDate: p.nextBillingDate, setupFailed: Boolean(p.subscriptionError) }
             : null,
         };
         return Response.json(receipt);

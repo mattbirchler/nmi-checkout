@@ -5,6 +5,7 @@ import { fetchReceipt } from "./api";
 import { googleFontUrl, themeVars } from "./theme";
 import { CardBrand, cardBrandName } from "./CardBrand";
 import { Unavailable } from "./Unavailable";
+import { formatCalendarDate, formatPaidAt, summaryRows } from "./receiptFormat";
 
 type Props = {
   /** The checkout the payment was made on. Part of the route; the receipt itself is looked up by payment. */
@@ -12,22 +13,6 @@ type Props = {
   /** The `payment` query parameter, or null when the link has none. */
   paymentId: string | null;
 };
-
-const LONG_DATE = { month: "long", day: "numeric", year: "numeric" } as const;
-const localDate = new Intl.DateTimeFormat("en-US", LONG_DATE);
-const utcDate = new Intl.DateTimeFormat("en-US", { ...LONG_DATE, timeZone: "UTC" });
-
-/** "October 3, 2026" in the reader's time zone, for the moment the payment was made. */
-function formatPaidAt(iso: string): string | null {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? null : localDate.format(date);
-}
-
-/** "November 3, 2026" for a YYYY-MM-DD calendar date. Read as UTC so it never shifts a day. */
-function formatCalendarDate(day: string): string | null {
-  const date = new Date(`${day}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? null : utcDate.format(date);
-}
 
 // Mirrors the hook inside CheckoutPage.tsx, which is not exported.
 function useGoogleFont(font: string | undefined) {
@@ -71,9 +56,7 @@ function ReceiptView({ receipt }: { receipt: Receipt }) {
   const paidOn = formatPaidAt(receipt.paidAt);
   const nextPayment = subscription?.nextBillingDate ? formatCalendarDate(subscription.nextBillingDate) : null;
 
-  // Tax and shipping are part of the amount charged but are not summary lines.
-  const extras = receipt.amount - lines.reduce((sum, line) => sum + line.amount, 0);
-  const showTotal = lines.length > 1 || extras > 0;
+  const totalRows = summaryRows(receipt);
 
   return (
     <div className="receipt" data-theme={branding.theme} style={themeVars(branding) as CSSProperties}>
@@ -99,29 +82,25 @@ function ReceiptView({ receipt }: { receipt: Receipt }) {
             {receipt.thankYou && <p className="receipt-thanks">{receipt.thankYou}</p>}
           </div>
 
-          <dl className="receipt-list" data-slot="lines">
-            {lines.map((line, i) => (
-              <div className="receipt-row" key={i}>
-                <dt>
-                  {line.label}
-                  {line.detail && <span className="receipt-row-detail">{line.detail}</span>}
-                </dt>
-                <dd className="receipt-figure">{formatMoney(line.amount)}</dd>
-              </div>
-            ))}
-            {extras > 0 && (
-              <div className="receipt-row">
-                <dt>Tax and shipping</dt>
-                <dd className="receipt-figure">{formatMoney(extras)}</dd>
-              </div>
-            )}
-            {showTotal && (
-              <div className="receipt-row" data-kind="total">
-                <dt>Total</dt>
-                <dd className="receipt-figure">{amount}</dd>
-              </div>
-            )}
-          </dl>
+          {lines.length > 0 && (
+            <dl className="receipt-list" data-slot="lines">
+              {lines.map((line, i) => (
+                <div className="receipt-row" key={i}>
+                  <dt>
+                    {line.label}
+                    {line.detail && <span className="receipt-row-detail">{line.detail}</span>}
+                  </dt>
+                  <dd className="receipt-figure">{formatMoney(line.amount)}</dd>
+                </div>
+              ))}
+              {totalRows.map((row) => (
+                <div className="receipt-row" data-kind={row.kind} key={row.label}>
+                  <dt>{row.label}</dt>
+                  <dd className="receipt-figure">{formatMoney(row.amount)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
 
           <dl className="receipt-list" data-slot="details">
             <div className="receipt-row">

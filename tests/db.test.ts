@@ -23,7 +23,7 @@ test("checkout round trip", () => {
 test("payments are unique per attempt", () => {
   const db = createDb(":memory:");
   db.insertCheckout("co_1", config());
-  const base = { checkoutId: "co_1", attemptId: "a-1", amount: 2500, cardBrand: "visa", cardLast4: "1111" };
+  const base = { checkoutId: "co_1", attemptId: "a-1", amount: 2500, cardBrand: "visa", cardLast4: "1111", totals: null, snapshot: null };
   expect(db.insertPayment({ id: "pay_1", ...base })).toBe(true);
   expect(db.insertPayment({ id: "pay_2", ...base })).toBe(false);
   expect(db.getPaymentByAttempt("a-1")!.id).toBe("pay_1");
@@ -39,8 +39,32 @@ test("vault ids and the payment customer_vault_id column", () => {
   expect(newId("cv")).toMatch(/^cv_[A-Za-z0-9]{16}$/);
   const db = createDb(":memory:");
   db.insertCheckout("co_1", config());
-  db.insertPayment({ id: "pay_1", checkoutId: "co_1", attemptId: "a-1", amount: 100, cardBrand: null, cardLast4: null });
+  db.insertPayment({ id: "pay_1", checkoutId: "co_1", attemptId: "a-1", amount: 100, cardBrand: null, cardLast4: null, totals: null, snapshot: null });
   expect(db.getPayment("pay_1")!.customerVaultId).toBeNull();
   db.updatePayment("pay_1", { customerVaultId: "cv_abc" });
   expect(db.getPayment("pay_1")!.customerVaultId).toBe("cv_abc");
+});
+
+test("only a repeated attempt is ignored; any other conflict throws", () => {
+  const db = createDb(":memory:");
+  db.insertCheckout("co_1", config());
+  const row = { checkoutId: "co_1", amount: 100, cardBrand: null, cardLast4: null, totals: null, snapshot: null };
+  expect(db.insertPayment({ id: "pay_1", attemptId: "a-1", ...row })).toBe(true);
+  expect(db.insertPayment({ id: "pay_2", attemptId: "a-1", ...row })).toBe(false);
+  expect(() => db.insertPayment({ id: "pay_1", attemptId: "a-2", ...row })).toThrow();
+});
+
+test("a payment keeps the totals and receipt snapshot it was inserted with", () => {
+  const db = createDb(":memory:");
+  const c = config();
+  db.insertCheckout("co_1", c);
+  const totals = { lines: [{ label: "Mug", detail: "Qty 2", amount: 2400 }], subtotal: 2400, tax: 198, shipping: 500, total: 3098 };
+  const snapshot = { headline: "Acme", thankYou: "Cheers", branding: c.branding, mode: c.mode, interval: null };
+  db.insertPayment({ id: "pay_1", checkoutId: "co_1", attemptId: "a-1", amount: 3098, cardBrand: null, cardLast4: null, totals, snapshot });
+  const p = db.getPayment("pay_1")!;
+  expect(p.totals).toEqual(totals);
+  expect(p.snapshot).toEqual(snapshot);
+  expect(p.failureKind).toBeNull();
+  db.updatePayment("pay_1", { status: "failed", failureKind: "error" });
+  expect(db.getPayment("pay_1")!.failureKind).toBe("error");
 });
