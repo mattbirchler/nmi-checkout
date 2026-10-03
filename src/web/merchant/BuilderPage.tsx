@@ -75,16 +75,12 @@ function ModeSwitch({ mode, account, onChange }: {
   mode: CheckoutConfig["mode"]; account: Account | null; onChange: (mode: CheckoutConfig["mode"]) => void;
 }) {
   const [asking, setAsking] = useState<LiveAnswer | null>(null);
-  // What the dialog says stays in place while it closes.
-  const [shown, setShown] = useState<LiveAnswer>("confirm");
   const ids = useId();
 
   function choose(next: CheckoutConfig["mode"]) {
     if (next === mode) return;
     if (next === "test") return onChange("test");
-    const answer: LiveAnswer = !account ? "unknown" : account.modes.live ? "confirm" : "not-set-up";
-    setShown(answer);
-    setAsking(answer);
+    setAsking(!account ? "unknown" : account.modes.live ? "confirm" : "not-set-up");
   }
   const close = () => setAsking(null);
 
@@ -93,7 +89,7 @@ function ModeSwitch({ mode, account, onChange }: {
       {mode === "live" ? <p className="live-flag"><span className="live-dot" aria-hidden="true" />Live: real payments</p> : null}
       <Segmented label="Mode" value={mode} options={MODES} onChange={choose} />
       <Dialog open={asking !== null} onClose={close} role="alertdialog" className="modal-small" labelledBy={`${ids}-title`} describedBy={`${ids}-text`}>
-        {shown === "confirm" ? (
+        {asking === "confirm" ? (
           <>
             <h2 className="modal-title" id={`${ids}-title`}>Switch this checkout to Live?</h2>
             <p className="modal-text" id={`${ids}-text`}>
@@ -107,10 +103,10 @@ function ModeSwitch({ mode, account, onChange }: {
         ) : (
           <>
             <h2 className="modal-title" id={`${ids}-title`}>
-              {shown === "not-set-up" ? "Live payments aren't set up on this account yet" : "We couldn't check this account"}
+              {asking === "not-set-up" ? "Live payments aren't set up on this account yet" : "We couldn't check this account"}
             </h2>
             <p className="modal-text" id={`${ids}-text`}>
-              {shown === "not-set-up"
+              {asking === "not-set-up"
                 ? "This checkout can take test payments in the meantime. Once live payments are turned on for the account, you can switch it to Live here."
                 : "We couldn't confirm that live payments are set up. Reload the page and try again."}
             </p>
@@ -181,29 +177,31 @@ const SECTION_OPEN_MS = 220;
 const TABS = [{ key: "editor", label: "Editor" }, { key: "developers", label: "Developers" }] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
-function EditorPane({ editor, openSection, onOpen }: { editor: CheckoutEditor; openSection: SectionId; onOpen: (id: SectionId) => void }) {
+function EditorPane({ editor, tab, onTab, openSection, onOpen }: {
+  editor: CheckoutEditor; tab: TabKey; onTab: (tab: TabKey) => void; openSection: SectionId; onOpen: (id: SectionId) => void;
+}) {
   // The headers describe the checkout as it is saved. A half-typed value is not a charge that can be described.
   const config = editor.validConfig!;
-  const [tab, setTab] = useState<TabKey>("editor");
-  // Asked to show a section while the other tab is up: the editor comes back.
-  const [seen, setSeen] = useState(openSection);
-  if (seen !== openSection) {
-    setSeen(openSection);
-    setTab("editor");
-  }
   const ids = useId();
   const tabs = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // A tall section closing above the one just opened can leave its header cut off at the top of the pane.
-  // Once the sections have finished changing size, the open one's header is brought back into view.
+  // Sections changing height under a pane that was scrolled leave it wherever the arithmetic lands: the open
+  // section's header out of sight above, or some header cut through by the pane's top edge. Once the sections
+  // have finished, the pane is moved so the open header is in view and no header is left cut in two.
   useEffect(() => {
     const timer = setTimeout(() => {
       const pane = scroller.current;
-      const head = pane?.querySelector(".panel[data-open] .panel-head");
-      if (!pane || !head) return;
+      const open = pane?.querySelector(".panel[data-open] .panel-head");
+      if (!pane || !open) return;
+      const top = pane.getBoundingClientRect().top;
+      const above = (head: Element) => top - head.getBoundingClientRect().top;
+      const cut = Array.from(pane.querySelectorAll(".panel-head")).find((head) => {
+        const box = head.getBoundingClientRect();
+        return box.top < top && box.bottom > top;
+      });
       // Only this pane is scrolled. scrollIntoView would also move anything around it that can scroll.
-      const hidden = pane.getBoundingClientRect().top - head.getBoundingClientRect().top;
+      const hidden = Math.max(above(open), cut ? above(cut) : 0);
       const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (hidden > 0) pane.scrollBy({ top: -hidden, behavior: calm ? "auto" : "smooth" });
     }, SECTION_OPEN_MS + 20);
@@ -214,7 +212,7 @@ function EditorPane({ editor, openSection, onOpen }: { editor: CheckoutEditor; o
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
     const next: TabKey = tab === "editor" ? "developers" : "editor";
-    setTab(next);
+    onTab(next);
     tabs.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   }
 
@@ -226,7 +224,7 @@ function EditorPane({ editor, openSection, onOpen }: { editor: CheckoutEditor; o
             key={t.key} type="button" role="tab" className="editor-tab" data-tab={t.key}
             id={`${ids}-tab-${t.key}`} aria-controls={`${ids}-panel`}
             aria-selected={tab === t.key} tabIndex={tab === t.key ? 0 : -1}
-            onClick={() => setTab(t.key)}
+            onClick={() => onTab(t.key)}
           >
             {t.label}
           </button>
@@ -266,15 +264,21 @@ const LEAVE_WAIT_MS = 3000;
 function useLeaveGuard(editor: CheckoutEditor) {
   // Where the merchant was going, and why the last change is not saved, while they are being asked.
   const [asking, setAsking] = useState<{ path: string; state: SaveStatus["state"] } | null>(null);
+  // True from the click until the save has answered or the wait is up, so the link can say what it is doing.
+  const [saving, setSaving] = useState(false);
   const ids = useId();
 
   async function follow(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (saving) return;
     const path = event.currentTarget.pathname + event.currentTarget.search;
+    // With nothing waiting there is nothing to say, and the page is left at once.
+    if (unsavedOnLeave(editor.status.state)) setSaving(true);
     const slow = new Promise<SaveStatus["state"]>((resolve) => setTimeout(() => resolve("saving"), LEAVE_WAIT_MS));
     const state = await Promise.race([editor.flush(), slow]);
+    setSaving(false);
     if (unsavedOnLeave(state)) setAsking({ path, state });
     else navigate(path);
   }
@@ -293,7 +297,7 @@ function useLeaveGuard(editor: CheckoutEditor) {
       </div>
     </Dialog>
   );
-  return { follow, dialog };
+  return { follow, saving, dialog };
 }
 
 /* ---------- Page ---------- */
@@ -301,8 +305,10 @@ function useLeaveGuard(editor: CheckoutEditor) {
 const BackToCheckouts = () => <a className="text-link" href="/" onClick={followLink}>Back to checkouts</a>;
 
 /** The builder's own frame: the bar across the top, then whatever fills the rest of the window. */
-function BuilderFrame({ title, lead, bar, gone, live, frameRef, onHome = followLink, children }: {
+function BuilderFrame({ title, lead, bar, gone, live, leaving, frameRef, onHome = followLink, children }: {
   title: string; gone?: boolean; live?: boolean; frameRef?: Ref<HTMLDivElement>; children: ReactNode;
+  /** The link home was clicked and the last change is being saved before the page is left. */
+  leaving?: boolean;
   /** What follows the link home on the left of the bar, and what fills the rest of it. */
   lead?: ReactNode; bar?: ReactNode;
   /** What the link back to the list does when clicked. */
@@ -314,10 +320,15 @@ function BuilderFrame({ title, lead, bar, gone, live, frameRef, onHome = followL
     <div className="merchant builder" ref={frameRef} data-gone={gone ? "" : undefined}>
       <header className="builder-bar" data-mode={live ? "live" : undefined}>
         <div className="builder-lead">
-          <a className="builder-home" href="/" onClick={onHome} aria-label="Back to checkouts">
-            <BackIcon />
-            <span className="wordmark-text"><span className="wordmark-nmi">NMI</span> Checkout</span>
+          <a className="builder-home" href="/" onClick={onHome} aria-label="Back to checkouts" aria-busy={leaving || undefined}>
+            {leaving ? <span className="builder-home-spinner" aria-hidden="true" /> : <BackIcon />}
+            {/* Both share one cell, so the link keeps its width while it says it is saving. */}
+            <span className="wordmark-text">
+              <span className="wordmark-name" aria-hidden={leaving}><span className="wordmark-nmi">NMI</span> Checkout</span>
+              <span className="wordmark-saving" aria-hidden={!leaving}>Saving...</span>
+            </span>
           </a>
+          <span className="visually-hidden" role="status">{leaving ? "Saving your last change" : ""}</span>
           {lead}
         </div>
         {bar}
@@ -334,6 +345,7 @@ export function BuilderPage({ id }: { id: string }) {
   const editor = useCheckoutEditor(id);
   // The desktop page where the window has room to show it at a readable size, else the phone.
   const [device, setDevice] = useState<PreviewDevice>(() => defaultDevice(window.innerWidth));
+  const [tab, setTab] = useState<TabKey>("editor");
   const [openSection, setOpenSection] = useState<SectionId>(SECTIONS[0]!.id);
   // Set when the merchant asks to be taken to the field that cannot be saved.
   const [fixing, setFixing] = useState<{ place: Place } | null>(null);
@@ -343,9 +355,17 @@ export function BuilderPage({ id }: { id: string }) {
 
   function fixFirst() {
     const place = placeOfError(editor.status.errors[0]?.field ?? "");
-    if (place !== "name") setOpenSection(place);
+    if (place !== "name") {
+      // The field is in the editor, whichever tab is showing and whichever section is open.
+      setTab("editor");
+      setOpenSection(place);
+    }
     setFixing({ place });
   }
+
+  // Outlives the render that starts it: clearing `fixing` below re-runs the effect, and must not cancel this.
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, []);
 
   // Runs once the section is open on screen, so the field in it can take the focus.
   useEffect(() => {
@@ -355,11 +375,15 @@ export function BuilderPage({ id }: { id: string }) {
       ? root?.querySelector<HTMLElement>(".name-field input")
       : root?.querySelector<HTMLElement>(`.panel[data-section="${fixing.place}"] [aria-invalid="true"]`)
         ?? root?.querySelector<HTMLElement>(`.panel[data-section="${fixing.place}"] .panel-head`);
-    field?.focus();
-    // The section is still growing. Once it has stopped, the field is brought fully into view.
-    const timer = setTimeout(() => field?.scrollIntoView({ block: "nearest" }), FOCUS_SETTLE_MS);
+    // Not scrolled to yet: the sections are still changing height, and where the field ends up is not known.
+    field?.focus({ preventScroll: true });
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      field?.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+    }, FOCUS_SETTLE_MS);
     setFixing(null);
-    return () => clearTimeout(timer);
   }, [fixing]);
 
   if (editor.notFound) {
@@ -398,6 +422,7 @@ export function BuilderPage({ id }: { id: string }) {
       title={validConfig.name}
       gone={gone}
       live={config.mode === "live"}
+      leaving={leave.saving}
       frameRef={frame}
       onHome={leave.follow}
       lead={(
@@ -420,7 +445,7 @@ export function BuilderPage({ id }: { id: string }) {
       )}
     >
       <div className="builder-body" inert={gone}>
-        <EditorPane editor={editor} openSection={openSection} onOpen={setOpenSection} />
+        <EditorPane editor={editor} tab={tab} onTab={setTab} openSection={openSection} onOpen={setOpenSection} />
         <Preview config={validConfig} id={id} device={device} />
       </div>
       {leave.dialog}

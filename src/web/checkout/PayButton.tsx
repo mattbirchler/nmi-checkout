@@ -32,10 +32,14 @@ export function PayButton({ state, label, disabled }: Props) {
             <span className="pay-button-label">Processing</span>
           </>
         )}
+        {/* The mark draws itself in, so for its first moments it is not there. The word is, from the first frame. */}
         {state === "success" && (
-          <svg className="pay-button-check" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-            <path d="M5 12.5 10 17.5 19.5 7" pathLength="1" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <>
+            <svg className="pay-button-check" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M5 12.5 10 17.5 19.5 7" pathLength="1" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="pay-button-label">Paid</span>
+          </>
         )}
       </button>
       <p className="visually-hidden" role="status">{STATUS[state]}</p>

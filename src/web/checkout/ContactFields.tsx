@@ -38,7 +38,7 @@ export function ContactFields({ fields, values, onChange, errors, touched }: Pro
       {fields.company !== "off" && (
         <Field label="Company" name="company" optional={fields.company === "optional"} error={shownError(errors, touched, "company")}>
           <input
-            className="control" type="text" autoComplete="organization"
+            className="control" type="text" autoComplete="organization" spellCheck={false} autoCapitalize="words" autoCorrect="off"
             maxLength={100} required={fields.company === "required"}
             value={values.company} onChange={(e) => onChange({ company: e.target.value })}
           />

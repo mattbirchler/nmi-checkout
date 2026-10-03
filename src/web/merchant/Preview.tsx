@@ -73,12 +73,13 @@ export function Preview({ config, id, device }: Props) {
     const check = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > MORE_BELOW_PX);
     check();
     el.addEventListener("scroll", check, { passive: true });
-    // The page grows and shrinks as the merchant edits it, and the frame as the window does.
+    // The frame changes size with the window, and the page inside it once its fonts and card fields arrive.
     const observer = new ResizeObserver(check);
     observer.observe(el);
-    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    for (const child of Array.from(el.children)) observer.observe(child);
     return () => { el.removeEventListener("scroll", check); observer.disconnect(); };
-  }, [box !== null]);
+    // Looked at again whenever the page could have grown or shrunk: an edit, the other device, a reshaped frame.
+  }, [box, config, device, reshaping]);
 
   const frame = box ? frameFor(device, box) : null;
   const style = frame && {
@@ -104,19 +105,25 @@ export function Preview({ config, id, device }: Props) {
           <div className="preview-screen" ref={screen}>
             <CheckoutPage checkout={checkout} preview />
           </div>
-          {/* For the pointer only: the keyboard reaches the rest of the page by moving through it. */}
-          <button
-            type="button" className="preview-more" aria-hidden="true" tabIndex={-1} title="More below" data-shown={more ? "" : undefined}
-            onClick={() => {
-              const el = screen.current;
-              const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-              el?.scrollBy({ top: el.clientHeight * 0.8, behavior: calm ? "auto" : "smooth" });
-            }}
-          >
-            <MoreIcon />
-          </button>
           <div className="preview-home" aria-hidden="true" />
         </div>
+      ) : null}
+      {/*
+        Under the frame, on the canvas, so it never covers the page. For the pointer only: the keyboard reaches
+        the rest of the page by moving through it.
+      */}
+      {frame ? (
+        <button
+          type="button" className="preview-more" aria-hidden="true" tabIndex={-1} data-shown={more ? "" : undefined}
+          style={{ top: frame.top + frame.height * frame.scale + 5 }}
+          onClick={() => {
+            const el = screen.current;
+            const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+            el?.scrollBy({ top: el.clientHeight * 0.8, behavior: calm ? "auto" : "smooth" });
+          }}
+        >
+          <MoreIcon />More below
+        </button>
       ) : null}
     </section>
   );

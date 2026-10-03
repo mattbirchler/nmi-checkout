@@ -25,13 +25,15 @@ const isLocal = (url: string) => {
 
 /** The QR code for a link. Drawn here, in the browser: the link goes nowhere to be turned into a picture. */
 function QrCode({ url }: { url: string }) {
-  const [svg, setSvg] = useState<string | null>(null);
+  // null: being drawn. false: it could not be drawn.
+  const [svg, setSvg] = useState<string | false | null>(null);
   useEffect(() => {
     let current = true;
     setSvg(null);
-    qrSvg(url).then((markup) => { if (current) setSvg(markup); }, () => {});
+    qrSvg(url).then((markup) => { if (current) setSvg(markup); }, () => { if (current) setSvg(false); });
     return () => { current = false; };
   }, [url]);
+  if (svg === false) return <p className="share-qr share-qr-failed" role="status">Couldn't draw the QR code. The link above still works.</p>;
   // The markup comes from the QR library, made from the link alone. Nothing a customer or merchant typed is in it.
   return <div className="share-qr" role="img" aria-label="QR code for this checkout's link" dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />;
 }
@@ -54,7 +56,7 @@ export function GetLink({ editor, url, onFix }: Props) {
   const [opening, setOpening] = useState(false);
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
   const [retrying, setRetrying] = useState(false);
-  const linkBox = useRef<HTMLParagraphElement>(null);
+  const linkBox = useRef<HTMLSpanElement>(null);
   const ids = useId();
 
   const config = editor.validConfig!;
@@ -152,9 +154,13 @@ export function GetLink({ editor, url, onFix }: Props) {
         ) : (
           <>
             <div className="share-link">
-              <p className="share-url" ref={linkBox} aria-label={`Checkout link: ${url}`}>
+              <p className="share-url">
+                <span className="visually-hidden">Checkout link: </span>
+                {/* Only the address is in here, so selecting it selects exactly what is to be copied. */}
+                <span className="share-url-text" ref={linkBox}>
                 <span className="share-url-host">{cut < 0 ? shown : shown.slice(0, cut)}</span>
                 {cut < 0 ? null : <span className="share-url-path">{shown.slice(cut)}</span>}
+                </span>
               </p>
               <button type="button" className="button button-primary share-copy" data-autofocus data-copied={copied === "yes" ? "" : undefined} onClick={copy}>
                 {/* Both labels share one cell, so the button is as wide as the longer and does not move when they swap. */}

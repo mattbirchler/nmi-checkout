@@ -845,8 +845,9 @@
   line-height: 1.3;
   letter-spacing: -0.005em;
   overflow-wrap: anywhere;
-  user-select: all;
 }
+/* One click selects the whole address, and only the address. */
+:where(.merchant) .share-url-text { user-select: all; }
 :where(.merchant) .share-url-host { color: var(--m-muted); }
 
 :where(.merchant) .share-copy {
@@ -887,6 +888,16 @@
   border-radius: 12px;
   background: #FFFFFF;
 }
+:where(.merchant) .share-qr-failed {
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+  color: var(--m-muted);
+  font-size: var(--m-text-sm);
+  line-height: var(--leading-snug);
+  text-align: center;
+  text-wrap: balance;
+}
 :where(.merchant) .share-qr svg {
   display: block;
   width: 100%;
@@ -910,11 +921,12 @@
   margin-top: var(--space-2);
   color: #8A5300;
 }
+/* The button, then the mode on a line of its own: the same in Test and in Live, whatever the words come to. */
 :where(.merchant) .share-side-foot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px var(--space-3);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   margin-top: auto;
   padding-top: var(--space-3);
 }
@@ -1026,6 +1038,21 @@
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 :where(.merchant) .builder-home svg { color: var(--m-muted); }
+:where(.merchant) .builder-home[aria-busy="true"] { cursor: progress; }
+/* The name and "Saving..." share one cell, so the link is as wide as the name whichever is showing. */
+:where(.merchant) .builder-home .wordmark-text { display: inline-grid; }
+:where(.merchant) .builder-home :is(.wordmark-name, .wordmark-saving) { grid-area: 1 / 1; }
+:where(.merchant) .builder-home .wordmark-saving { color: var(--m-muted); }
+:where(.merchant) .builder-home [aria-hidden="true"]:is(.wordmark-name, .wordmark-saving) { visibility: hidden; }
+:where(.merchant) .builder-home-spinner {
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+  border: 1.5px solid var(--m-border-strong);
+  border-top-color: var(--m-muted);
+  border-radius: 50%;
+  animation: merchant-spin 700ms linear infinite;
+}
 :where(.merchant) .builder-home:hover { background: var(--m-hover); }
 :where(.merchant) .builder-home:focus-visible {
   outline: none;
@@ -2000,6 +2027,8 @@
   display: flex;
   gap: 6px;
 }
+/* As wide with "Replace" as with "Choose a file", so after an upload the pointer is still on this button. */
+:where(.merchant) .ed-logo-choose { min-width: 104px; }
 
 :where(.merchant) .ed-swatches {
   display: grid;
@@ -2252,41 +2281,44 @@
 }
 
 /*
-  The page inside scrolls without a scrollbar, so when there is more of it below, the frame says so with a
-  small round button over the page's bottom edge. Clicking it scrolls the page on.
+  The page inside scrolls without a scrollbar, so when there is more of it below, a small label says so. It
+  sits under the frame, on the canvas, where it covers nothing of the page. Clicking it scrolls the page on.
 */
 :where(.merchant) .preview-more {
   position: absolute;
   left: 50%;
-  bottom: calc(14 * var(--unit));
-  display: grid;
-  place-items: center;
-  width: calc(32 * var(--unit));
-  height: calc(32 * var(--unit));
-  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 7px;
   border: 0;
-  border-radius: 50%;
-  background: #FFFFFF;
-  color: #14171A;
-  box-shadow:
-    0 0 0 var(--unit) rgb(16 24 40 / 0.1),
-    0 calc(6 * var(--unit)) calc(16 * var(--unit)) calc(-2 * var(--unit)) rgb(16 24 40 / 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--m-muted);
+  font-size: var(--m-text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   opacity: 0;
-  transform: translate(-50%, calc(6 * var(--unit)));
+  transform: translate(-50%, -3px);
   pointer-events: none;
-  transition: opacity var(--duration) var(--ease-out), transform var(--duration) var(--ease-out);
+  transition: opacity var(--duration) var(--ease-out), transform var(--duration) var(--ease-out), background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 :where(.merchant) .preview-more[data-shown] {
   opacity: 1;
   transform: translate(-50%, 0);
   pointer-events: auto;
 }
-:where(.merchant) .preview-more svg {
-  width: calc(14 * var(--unit));
-  height: calc(14 * var(--unit));
+:where(.merchant) .preview-more:hover {
+  background: rgb(16 24 40 / 0.07);
+  color: var(--m-text);
 }
-:where(.merchant) .preview[data-device="phone"] .preview-more { bottom: 44px; }
+:where(.merchant) .preview-more svg {
+  width: 12px;
+  height: 12px;
+}
 
 /* The phone: a dark body around the screen, a mobile browser's address bar and the home indicator. */
 :where(.merchant) .preview[data-device="phone"] .preview-frame {
@@ -2370,6 +2402,7 @@
   :where(.merchant) .preview-frame[data-reshaping],
   :where(.merchant) .preview-frame[data-reshaping] :is(.preview-chrome, .preview-dots, .preview-address, .preview-home) { transition: none; }
   /* Still turning, slowly: a spinner that stops looks like a save that hung. */
-  :where(.merchant) .save-state[data-state="saving"] .save-state-mark::before { animation-duration: 1.6s; }
+  :where(.merchant) .save-state[data-state="saving"] .save-state-mark::before,
+  :where(.merchant) .builder-home-spinner { animation-duration: 1.6s; }
   :where(.merchant) :is(.card:hover, .choice:hover, .choice:focus-visible) .thumb-sheet { transform: none; }
 }

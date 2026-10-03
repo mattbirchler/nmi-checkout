@@ -11,8 +11,6 @@ type Props = {
   role?: "dialog" | "alertdialog";
   /** A class for the dialog's own size and look, on top of the shared one. */
   className?: string;
-  /** While true the dialog cannot be dismissed: something it started is still running. */
-  busy?: boolean;
   /** Change it when what the dialog shows is replaced while it is open, and the focus moves to the new content. */
   contentKey?: string;
   children: ReactNode;
@@ -26,7 +24,7 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([typ
  * on a click outside and keeps the page behind from scrolling. Mark the control that should take the focus
  * with `data-autofocus`; without one the first control gets it.
  */
-export function Dialog({ open, onClose, labelledBy, describedBy, role, className, busy, contentKey, children }: Props) {
+export function Dialog({ open, onClose, labelledBy, describedBy, role, className, contentKey, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   // A press that began inside and ended outside (selecting text, say) is not a click on the backdrop.
   const pressedOutside = useRef(false);
@@ -61,7 +59,6 @@ export function Dialog({ open, onClose, labelledBy, describedBy, role, className
       ref={dialog} className={className ? `modal ${className}` : "modal"} role={role}
       aria-labelledby={labelledBy} aria-describedby={describedBy}
       onClose={onClose}
-      onCancel={(e) => { if (busy) e.preventDefault(); }}
       onKeyDown={(e) => {
         // The browser lets Tab run on from the last control to its own toolbar. Here it goes round instead.
         if (e.key !== "Tab") return;
@@ -76,7 +73,7 @@ export function Dialog({ open, onClose, labelledBy, describedBy, role, className
       }}
       // Everything inside sits in .modal-body, so a click on the dialog itself is a click on the backdrop.
       onPointerDown={(e) => { pressedOutside.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (e.target === e.currentTarget && pressedOutside.current && !busy) e.currentTarget.close(); }}
+      onClick={(e) => { if (e.target === e.currentTarget && pressedOutside.current) e.currentTarget.close(); }}
     >
       {open ? <div className="modal-body">{children}</div> : null}
     </dialog>

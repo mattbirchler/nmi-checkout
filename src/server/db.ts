@@ -81,6 +81,10 @@ export function createDb(source: string | Database) {
   const now = () => new Date().toISOString();
 
   return {
+    /** Runs `work` so that everything it writes is kept together, or, if it throws, none of it is. */
+    transaction<T>(work: () => T): T {
+      return db.transaction(work)();
+    },
     getMeta(key: string): string | null {
       const r = db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null;
       return r ? r.value : null;

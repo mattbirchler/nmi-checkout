@@ -3,7 +3,7 @@ import { FONTS, type CheckoutConfig } from "../../../shared/config";
 import { pageColor, readableOn, themeVars } from "../../checkout/theme";
 import { useGoogleFont } from "../../checkout/useGoogleFont";
 import { contrastNote, couldBecomeHex, readHex } from "../color";
-import { LOGO_ACCEPT, logoVisibilityNote, readLogoFile, sampleLogoColor } from "../logo";
+import { LOGO_ACCEPT, logoVisibilityNote, readLogoFile, sampleLogo } from "../logo";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import { Field, Segmented, type Option } from "./controls";
 
@@ -34,15 +34,15 @@ function LogoField({ editor }: { editor: CheckoutEditor }) {
   const ids = useId();
   const error = refusal ?? editor.errorFor("branding.logo");
 
-  // The logo's own color, read by drawing it small. It says whether the logo will show against what is behind it.
-  const [average, setAverage] = useState<string | null>(null);
+  // The logo's pixels, read by drawing it small. They say whether it will show against what is behind it.
+  const [pixels, setPixels] = useState<Uint8ClampedArray | null>(null);
   useEffect(() => {
     let current = true;
-    setAverage(null);
-    if (logo) void sampleLogoColor(logo).then((color) => { if (current) setAverage(color); });
+    setPixels(null);
+    if (logo) void sampleLogo(logo).then((data) => { if (current) setPixels(data); });
     return () => { current = false; };
   }, [logo]);
-  const faint = logo ? logoVisibilityNote(average, shown) : null;
+  const faint = logo ? logoVisibilityNote(pixels, shown) : null;
 
   // A file dropped beside the drop zone would otherwise replace the builder with the file itself.
   useEffect(() => {
@@ -100,14 +100,15 @@ function LogoField({ editor }: { editor: CheckoutEditor }) {
           <p className={logo ? "visually-hidden" : "ed-hint"} id={`${ids}-types`}>PNG, JPG, WebP, GIF or SVG, up to 400 KB</p>
         </div>
         <div className="ed-logo-actions">
+          {/* Remove comes first, so the button that takes the place of "Choose a file", under the pointer, is Replace. */}
+          {logo ? <button type="button" className="button button-small" onClick={remove}>Remove</button> : null}
           <button
-            type="button" className="button button-small" ref={choose}
+            type="button" className="button button-small ed-logo-choose" ref={choose}
             aria-describedby={error ? `${ids}-types ${ids}-error` : `${ids}-types`}
             onClick={() => input.current?.click()}
           >
             {logo ? "Replace" : "Choose a file"}
           </button>
-          {logo ? <button type="button" className="button button-small" onClick={remove}>Remove</button> : null}
         </div>
         <input
           type="file" hidden tabIndex={-1} ref={input} accept={LOGO_ACCEPT} aria-label="Logo file"

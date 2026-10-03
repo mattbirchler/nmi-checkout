@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { CheckoutConfig, FieldMode } from "../../../shared/config";
 import { customFieldId } from "../customFieldId";
 import { rowName } from "../rowNames";
-import { addOption, changeFieldType } from "../customFieldType";
+import { addOption, changeFieldType, seedOptionWaiting } from "../customFieldType";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import {
   AddInput, Chips, CloseIcon, IconButton, Segmented, SelectField, TextField, Toggle, useFocusAfterChange, type Option,
@@ -68,7 +68,7 @@ function OptionsEditor({ field, index, editor, seeded }: {
         label={`New option for ${field.label.trim() || "this dropdown"}`} button="Add option" placeholder="For example, Small" maxLength={80}
         inputRef={addBox} disabled={full} onAdd={add} error={editor.errorFor(path)}
         hint={full ? `A dropdown can have up to ${MAX_OPTIONS} options. Remove one to add another.`
-          : seeded ? "Add your own options. The first one replaces Option 1." : undefined}
+          : seedOptionWaiting(field.options, seeded) ? "Add your own options. The first one replaces Option 1." : undefined}
       />
     </div>
   );

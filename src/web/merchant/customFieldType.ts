@@ -14,10 +14,17 @@ export function changeFieldType(field: CustomField, type: CustomField["type"]): 
 }
 
 /**
+ * True while a dropdown's only option is the one it was given here: the merchant has not added their own yet.
+ * `seeded` says the option was given, not typed, so a merchant's own "Option 1" does not count.
+ */
+export function seedOptionWaiting(options: readonly string[], seeded: boolean): boolean {
+  return seeded && options.length === 1 && options[0] === SEED_OPTION;
+}
+
+/**
  * The options with one more. While the list is still only the option a new dropdown was given, the first one
  * the merchant adds takes its place, as typing over a selected placeholder would.
  */
 export function addOption(options: string[], text: string, seeded: boolean): string[] {
-  const untouched = seeded && options.length === 1 && options[0] === SEED_OPTION;
-  return untouched ? [text] : [...options, text];
+  return seedOptionWaiting(options, seeded) ? [text] : [...options, text];
 }

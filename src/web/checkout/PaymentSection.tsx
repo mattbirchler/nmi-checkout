@@ -85,7 +85,7 @@ export function PaymentSection({ checkout, card, preview, locked, values, onChan
     <div className="field-stack">
       <Field label="Name on card" name="name" error={shownError(errors, touched, "name")}>
         <input
-          className="control" type="text" autoComplete="cc-name" maxLength={100} required
+          className="control" type="text" autoComplete="cc-name" spellCheck={false} autoCapitalize="words" autoCorrect="off" maxLength={100} required
           value={values.name} onChange={(e) => onChange({ name: e.target.value })}
         />
       </Field>

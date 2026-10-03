@@ -45,3 +45,22 @@ test("a database that had checkouts before seeding was recorded is not seeded on
   expect(seedOnce(db)).toBe(0);
   expect(db.listCheckouts()).toHaveLength(0);
 });
+
+test("seeding that fails partway leaves nothing behind, and the next start seeds all four", () => {
+  const db = createDb(":memory:");
+  let inserts = 0;
+  const failing: typeof db = {
+    ...db,
+    insertCheckout(id, config) {
+      if (++inserts === 3) throw new Error("disk full");
+      db.insertCheckout(id, config);
+    },
+  };
+  expect(() => seedOnce(failing)).toThrow("disk full");
+  expect(db.listCheckouts()).toHaveLength(0);
+  expect(db.getMeta("seeded")).toBeNull();
+
+  expect(seedOnce(db)).toBe(4);
+  expect(db.listCheckouts()).toHaveLength(4);
+  expect(db.getMeta("seeded")).not.toBeNull();
+});

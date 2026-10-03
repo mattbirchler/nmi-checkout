@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseConfig } from "../src/shared/config";
-import { addOption, changeFieldType, SEED_OPTION } from "../src/web/merchant/customFieldType";
+import { addOption, changeFieldType, SEED_OPTION, seedOptionWaiting } from "../src/web/merchant/customFieldType";
 
 const field = { id: "size", label: "Size", type: "text" as const, options: [] as string[], required: false };
 const valid = (custom: object) => parseConfig({ name: "x", charge: { type: "fixed", amount: 100 }, fields: { custom: [custom] } }).ok;
@@ -34,4 +34,14 @@ test("after that, and for a dropdown that was never seeded, options are added to
   expect(addOption([SEED_OPTION], "Option 2", false)).toEqual([SEED_OPTION, "Option 2"]);
   // Seeded, but the merchant has changed the list since.
   expect(addOption([SEED_OPTION, "Small"], "Large", true)).toEqual([SEED_OPTION, "Small", "Large"]);
+});
+
+test("the note about replacing Option 1 shows only while Option 1 is all there is", () => {
+  expect(seedOptionWaiting([SEED_OPTION], true)).toBe(true);
+  // The merchant has added their own, which took its place.
+  expect(seedOptionWaiting(["Small"], true)).toBe(false);
+  expect(seedOptionWaiting(["Small", "Large"], true)).toBe(false);
+  expect(seedOptionWaiting([], true)).toBe(false);
+  // A dropdown the merchant themselves gave an "Option 1".
+  expect(seedOptionWaiting([SEED_OPTION], false)).toBe(false);
 });

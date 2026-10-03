@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { parseConfig } from "../src/shared/config";
-import { averageColor, LOGO_MAX_BYTES, logoVisibilityNote, readLogoFile } from "../src/web/merchant/logo";
+import { LOGO_MAX_BYTES, logoVisibilityNote, readLogoFile } from "../src/web/merchant/logo";
 
 const file = (type: string, bytes: Uint8Array | number) => {
   const data = typeof bytes === "number" ? new Uint8Array(bytes) : bytes;
@@ -46,37 +46,59 @@ test("a file that cannot be read is refused, not thrown", async () => {
   expect(await readLogoFile(broken)).toEqual({ ok: false, message: "That image could not be read. Try another file." });
 });
 
-test("a white logo on a light page gets a hint, and a dark one does not", () => {
-  const light = { theme: "light", layout: "centered", color: "#0B5FFF" } as const;
-  expect(logoVisibilityNote("#FFFFFF", light)).toBe("This logo may be hard to see on a light page");
-  expect(logoVisibilityNote("#F4F4F0", light)).toBe("This logo may be hard to see on a light page");
-  expect(logoVisibilityNote("#1B2A4A", light)).toBeNull();
+/** A square image of RGBA pixels: `ground` everywhere, with `ink` over the given share of it. */
+function image(ground: [number, number, number, number], ink?: [number, number, number, number], share = 0): Uint8ClampedArray {
+  const count = 48 * 48;
+  const pixels = new Uint8ClampedArray(count * 4);
+  for (let i = 0; i < count; i++) pixels.set(ink && i < count * share ? ink : ground, i * 4);
+  return pixels;
+}
+const CLEAR: [number, number, number, number] = [0, 0, 0, 0];
+const WHITE: [number, number, number, number] = [255, 255, 255, 255];
+const NEAR_WHITE: [number, number, number, number] = [244, 244, 240, 255];
+const INK: [number, number, number, number] = [20, 23, 26, 255];
+const GREEN: [number, number, number, number] = [31, 77, 58, 255];
+const light = { theme: "light", layout: "centered", color: "#0B5FFF" } as const;
+const dark = { theme: "dark", layout: "compact", color: "#F2B705" } as const;
+const split = { theme: "light", layout: "split", color: "#1F4D3A" } as const;
+
+test("a white or very light logo on a clear ground gets a hint on a light page", () => {
+  expect(logoVisibilityNote(image(CLEAR, WHITE, 0.2), light)).toBe("This logo may be hard to see on a light page");
+  expect(logoVisibilityNote(image(CLEAR, NEAR_WHITE, 0.2), light)).toBe("This logo may be hard to see on a light page");
 });
 
-test("a dark logo on a dark page gets a hint, and a white one does not", () => {
-  const dark = { theme: "dark", layout: "compact", color: "#F2B705" } as const;
-  expect(logoVisibilityNote("#101216", dark)).toBe("This logo may be hard to see on a dark page");
-  expect(logoVisibilityNote("#FFFFFF", dark)).toBeNull();
+test("a dark logo on a light page gets none", () => {
+  expect(logoVisibilityNote(image(CLEAR, INK, 0.2), light)).toBeNull();
+});
+
+test("a logo with its own white ground and a little dark ink can be seen, so it gets none", () => {
+  expect(logoVisibilityNote(image(WHITE, INK, 0.04), light)).toBeNull();
+});
+
+test("a logo with a white ground and ink almost as pale gets the hint", () => {
+  expect(logoVisibilityNote(image(WHITE, NEAR_WHITE, 0.3), light)).toBe("This logo may be hard to see on a light page");
+});
+
+test("on a dark page it is the dark logo that gets the hint", () => {
+  expect(logoVisibilityNote(image(CLEAR, [16, 18, 22, 255], 0.2), dark)).toBe("This logo may be hard to see on a dark page");
+  expect(logoVisibilityNote(image(CLEAR, WHITE, 0.2), dark)).toBeNull();
+  // Its own white ground stands out from a dark page, whatever is drawn on it.
+  expect(logoVisibilityNote(image(WHITE, NEAR_WHITE, 0.3), dark)).toBeNull();
 });
 
 test("in the split layout the logo sits on the brand color, so that is what it is compared with", () => {
-  const split = { theme: "light", layout: "split", color: "#1F4D3A" } as const;
-  expect(logoVisibilityNote("#FFFFFF", split)).toBeNull();
-  expect(logoVisibilityNote("#1F4D3A", split)).toBe("This logo may be hard to see on your brand color");
-  expect(logoVisibilityNote("#FFFFFF", { ...split, color: "#FFFFFF" })).toBe("This logo may be hard to see on your brand color");
+  expect(logoVisibilityNote(image(CLEAR, WHITE, 0.2), split)).toBeNull();
+  expect(logoVisibilityNote(image(CLEAR, GREEN, 0.2), split)).toBe("This logo may be hard to see on your brand color");
+  expect(logoVisibilityNote(image(CLEAR, WHITE, 0.2), { ...split, color: "#FFFFFF" })).toBe("This logo may be hard to see on your brand color");
 });
 
-test("a logo whose color could not be read gets no hint", () => {
-  expect(logoVisibilityNote(null, { theme: "light", layout: "centered", color: "#0B5FFF" })).toBeNull();
+test("half transparent ink is judged as it will look over the page", () => {
+  // Dark ink at 16% over white is a pale gray.
+  expect(logoVisibilityNote(image(CLEAR, [20, 23, 26, 40], 0.3), light)).toBe("This logo may be hard to see on a light page");
+  expect(logoVisibilityNote(image(CLEAR, [20, 23, 26, 200], 0.3), light)).toBeNull();
 });
 
-test("the average color of pixels ignores the transparent ones", () => {
-  // Two opaque white pixels, one transparent black pixel, one half transparent white pixel.
-  const pixels = new Uint8ClampedArray([255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 128]);
-  expect(averageColor(pixels)).toBe("#FFFFFF");
-  expect(averageColor(new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]))).toBe("#808080");
-});
-
-test("an image that is all but transparent has no average color", () => {
-  expect(averageColor(new Uint8ClampedArray([255, 255, 255, 0, 0, 0, 0, 3]))).toBeNull();
+test("an image with nothing drawn in it, or one that could not be read, gets no hint", () => {
+  expect(logoVisibilityNote(image(CLEAR), light)).toBeNull();
+  expect(logoVisibilityNote(null, light)).toBeNull();
 });
