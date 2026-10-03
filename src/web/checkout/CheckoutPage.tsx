@@ -2,7 +2,11 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import type { PublicCheckout } from "../../shared/public";
 import { computeTotals, formatMoney, parseAmountInput, type Totals } from "../../shared/amount";
 import { googleFontUrl, themeVars } from "./theme";
-import { fieldErrors, initialValues, type FormValues } from "./formState";
+import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formState";
+import { submitPayment } from "./api";
+import { useCardFields } from "./useCardFields";
+import { PaymentSection } from "./PaymentSection";
+import { PayButton } from "./PayButton";
 import { Summary } from "./Summary";
 import { AmountInput } from "./AmountInput";
 import { ContactFields, hasContactFields } from "./ContactFields";
@@ -10,6 +14,11 @@ import { AddressFields } from "./AddressFields";
 import { CustomFields } from "./CustomFields";
 import { Consents } from "./Consents";
 import { Checkbox } from "./Field";
+
+/** "blocked" is an unknown outcome: paying again could charge twice, so the form stays locked. */
+type Phase = "ready" | "processing" | "success" | "blocked";
+
+const PER = { week: "per week", month: "per month", year: "per year" } as const;
 
 type Props = {
   checkout: PublicCheckout;
@@ -59,13 +68,37 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   }, [preview, content.headline]);
 
   const root = useRef<HTMLDivElement>(null);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const formId = useId();
   const [values, setValues] = useState(() => initialValues(checkout));
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
-  const change = useCallback((patch: Partial<FormValues>) => setValues((v) => ({ ...v, ...patch })), []);
+  const [phase, setPhase] = useState<Phase>("ready");
+  const [banner, setBanner] = useState<string | null>(null);
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const attemptId = useRef(crypto.randomUUID());
+  // Set when the first field with an error should take focus once the form is usable again.
+  const focusInvalid = useRef(false);
 
-  const errors = fieldErrors(values, checkout);
+  const card = useCardFields({
+    tokenizationKey: checkout.tokenizationKey ?? "",
+    branding,
+    enabled: !preview && checkout.tokenizationKey !== null,
+  });
+
+  const change = useCallback((patch: Partial<FormValues>) => {
+    setValues((v) => ({ ...v, ...patch }));
+    // A server error stands until the customer edits that field (or, for an address, that address).
+    const changed = Object.keys(patch).map((k) => (k === "amountText" ? "customAmount" : k));
+    setServerErrors((prev) => {
+      const kept = Object.entries(prev).filter(([field]) => !changed.some((k) => field === k || field.startsWith(`${k}.`)));
+      return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept);
+    });
+  }, []);
+
+  const errors = { ...fieldErrors(values, checkout), ...serverErrors };
   const totals = totalsFor(charge, values.amountText);
   const form = { values, onChange: change, errors, touched };
+  const locked = phase !== "ready";
 
   // Every control carries its field path in data-field, so one handler on the root marks fields as touched.
   const touchOnBlur = (e: FocusEvent<HTMLElement>) => {
@@ -73,16 +106,67 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     if (field) setTouched((t) => (t.has(field) ? t : new Set(t).add(field)));
   };
 
-  // Placeholder for Task 10's submit: show every error and move to the first field that needs attention.
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const controls = Array.from(root.current?.querySelectorAll<HTMLElement>("[data-field]") ?? []);
-    setTouched((t) => new Set([...t, ...controls.map((c) => c.dataset.field!)]));
-    controls.find((c) => errors[c.dataset.field!])?.focus();
-  };
+  const controls = () => Array.from(root.current?.querySelectorAll<HTMLElement>("[data-field]") ?? []);
+  const touchAll = () => setTouched((t) => new Set([...t, ...controls().map((c) => c.dataset.field!)]));
 
-  const payVerb = charge.type === "subscription" ? "Subscribe" : "Pay";
-  const payLabel = totals ? `${payVerb} ${formatMoney(totals.total)}` : payVerb;
+  // Runs after every render: disabled controls cannot take focus, so this waits for the form to unlock.
+  useEffect(() => {
+    if (!focusInvalid.current || phase !== "ready") return;
+    focusInvalid.current = false;
+    controls().find((c) => errors[c.dataset.field!])?.focus();
+  });
+
+  useEffect(() => {
+    if (banner) bannerRef.current?.focus();
+  }, [banner]);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (preview || phase !== "ready") return; // guards double clicks
+    setBanner(null);
+    if (Object.keys(fieldErrors(values, checkout)).length) {
+      touchAll();
+      focusInvalid.current = true;
+      return;
+    }
+
+    setPhase("processing");
+    try {
+      const useSaved = values.useSavedCard && checkout.savedCard !== null;
+      const tokenized = useSaved ? null : await card.tokenize();
+      const result = await submitPayment(checkout.id, toPayBody(values, checkout, {
+        attemptId: attemptId.current, paymentToken: tokenized?.token, card: tokenized?.card,
+      }));
+
+      if (result.status === "paid") {
+        setPhase("success");
+        setTimeout(() => { location.assign(result.receiptUrl); }, 700);
+        return;
+      }
+      if (result.status === "invalid") {
+        setServerErrors(Object.fromEntries(result.errors.map((x) => [x.field, x.message])));
+        touchAll();
+        focusInvalid.current = true;
+        // An error with no field on screen (the card itself, say) would otherwise go unseen.
+        const onScreen = new Set(controls().map((c) => c.dataset.field));
+        const unseen = result.errors.find((x) => !onScreen.has(x.field));
+        if (unseen) setBanner(unseen.field === "payment" ? "Check your card details and try again." : unseen.message);
+      } else {
+        setBanner(result.message);
+      }
+      // A used token cannot be reused and a finished attempt cannot be retried, so start a new attempt.
+      // The unknown outcome keeps its attempt id so a retry cannot double charge.
+      if (result.status !== "unknown" && result.status !== "in_progress") attemptId.current = crypto.randomUUID();
+      setPhase(result.status === "unknown" ? "blocked" : "ready");
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setPhase("ready");
+    }
+  }
+
+  const payLabel = !totals ? "Pay"
+    : charge.type === "subscription" ? `Subscribe for ${formatMoney(totals.total)} ${PER[charge.interval]}`
+    : `Pay ${formatMoney(totals.total)}`;
 
   const billing = fields.billingAddress !== "off";
   const shipping = fields.shippingAddress !== "off";
@@ -113,7 +197,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
               checkout={checkout}
               totals={totals}
               customAmountSlot={charge.type === "custom" && checkout.tokenizationKey !== null
-                ? <AmountInput charge={charge} {...form} />
+                ? <AmountInput charge={charge} formId={formId} disabled={locked} {...form} />
                 : undefined}
             />
           </div>
@@ -124,61 +208,75 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
             {checkout.tokenizationKey === null ? (
               <p className="checkout-closed">This checkout isn't able to take payments right now.</p>
             ) : (
-              <form className="checkout-fields" onSubmit={submit} noValidate>
-                {hasContactFields(fields) && (
-                  <Section slot="contact" title="Contact">
-                    <ContactFields fields={fields} {...form} />
-                  </Section>
-                )}
+              <form id={formId} onSubmit={onSubmit} noValidate>
+                {/* One switch locks every control while a payment is in flight or its outcome is unknown. */}
+                <fieldset className="checkout-fields" disabled={locked}>
+                  {hasContactFields(fields) && (
+                    <Section slot="contact" title="Contact">
+                      <ContactFields fields={fields} {...form} />
+                    </Section>
+                  )}
 
-                {billing && (
-                  <Section slot="billing-address" title="Billing address" optional={fields.billingAddress === "optional"}>
-                    <AddressFields kind="billing" required={fields.billingAddress === "required"} {...form} />
-                  </Section>
-                )}
+                  {billing && (
+                    <Section slot="billing-address" title="Billing address" optional={fields.billingAddress === "optional"}>
+                      <AddressFields kind="billing" required={fields.billingAddress === "required"} {...form} />
+                    </Section>
+                  )}
 
-                {shipping && (
-                  <Section slot="shipping-address" title="Shipping address" optional={fields.shippingAddress === "optional"}>
-                    {billing && (
-                      <Checkbox
-                        label="Same as billing address" name="shippingSameAsBilling"
-                        checked={values.shippingSameAsBilling}
-                        onChange={(checked) => change({ shippingSameAsBilling: checked })}
-                      />
+                  {shipping && (
+                    <Section slot="shipping-address" title="Shipping address" optional={fields.shippingAddress === "optional"}>
+                      {billing && (
+                        <Checkbox
+                          label="Same as billing address" name="shippingSameAsBilling"
+                          checked={values.shippingSameAsBilling}
+                          onChange={(checked) => change({ shippingSameAsBilling: checked })}
+                        />
+                      )}
+                      {!(billing && values.shippingSameAsBilling) && (
+                        <AddressFields kind="shipping" required={fields.shippingAddress === "required"} {...form} />
+                      )}
+                    </Section>
+                  )}
+
+                  {fields.custom.length > 0 && (
+                    <Section slot="custom-fields" title="Additional information">
+                      <CustomFields fields={fields.custom} {...form} />
+                    </Section>
+                  )}
+
+                  <Section slot="payment" title="Payment">
+                    <PaymentSection checkout={checkout} card={card} preview={preview} locked={locked} {...form} />
+                  </Section>
+
+                  {content.blocks.length > 0 && (
+                    <section className="checkout-section checkout-blocks" data-slot="blocks">
+                      {content.blocks.map((b) => <p key={b.id}>{b.text}</p>)}
+                    </section>
+                  )}
+
+                  {content.consents.length > 0 && (
+                    <section className="checkout-section" data-slot="consents">
+                      <Consents consents={content.consents} {...form} />
+                    </section>
+                  )}
+
+                  <div className="checkout-section checkout-pay" data-slot="pay" inert={preview}>
+                    {banner && (
+                      <div className="pay-banner" role="alert" tabIndex={-1} ref={bannerRef}>
+                        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                          <path d="M8 4.75v3.75M8 11v.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                        <p>{banner}</p>
+                      </div>
                     )}
-                    {!(billing && values.shippingSameAsBilling) && (
-                      <AddressFields kind="shipping" required={fields.shippingAddress === "required"} {...form} />
-                    )}
-                  </Section>
-                )}
-
-                {fields.custom.length > 0 && (
-                  <Section slot="custom-fields" title="Additional information">
-                    <CustomFields fields={fields.custom} {...form} />
-                  </Section>
-                )}
-
-                <section className="checkout-section" data-slot="payment">{/* Task 10: name on card, card fields or saved card */}</section>
-
-                {content.blocks.length > 0 && (
-                  <section className="checkout-section checkout-blocks" data-slot="blocks">
-                    {content.blocks.map((b) => <p key={b.id}>{b.text}</p>)}
-                  </section>
-                )}
-
-                {content.consents.length > 0 && (
-                  <section className="checkout-section" data-slot="consents">
-                    <Consents consents={content.consents} {...form} />
-                  </section>
-                )}
-
-                <div className="checkout-section" data-slot="pay">
-                  {/* Placeholder until Task 10 replaces it with the real pay button. */}
-                  <button type="submit" className="pay-button">
-                    <span className="pay-button-verb">{payVerb}</span>
-                    <span className="pay-button-full">{payLabel}</span>
-                  </button>
-                </div>
+                    <PayButton
+                      state={phase === "blocked" ? "ready" : phase}
+                      label={payLabel}
+                      disabled={phase === "blocked"}
+                    />
+                  </div>
+                </fieldset>
               </form>
             )}
 

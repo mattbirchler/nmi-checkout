@@ -10,6 +10,9 @@ type Props = {
   onChange: (patch: Partial<FormValues>) => void;
   errors: Record<string, string>;
   touched: ReadonlySet<string>;
+  /** The amount sits outside the form element, so it is tied to the form by id and locked with it. */
+  formId?: string;
+  disabled?: boolean;
 };
 
 /** "1,000.50" for 100050: what the customer would type, without the dollar sign. */
@@ -17,7 +20,7 @@ const amountText = (cents: number) => formatMoney(cents).replace("$", "");
 /** Presets drop the cents when there are none: "$25", "$12.50". */
 const presetLabel = (cents: number) => formatMoney(cents).replace(/\.00$/, "");
 
-export function AmountInput({ charge, values, onChange, errors, touched }: Props) {
+export function AmountInput({ charge, values, onChange, errors, touched, formId, disabled }: Props) {
   const id = useId();
   const noteId = `${id}-note`;
   const error = shownError(errors, touched, "customAmount");
@@ -31,6 +34,7 @@ export function AmountInput({ charge, values, onChange, errors, touched }: Props
         <input
           className="amount-input amount" id={id} name="customAmount" data-field="customAmount"
           type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" maxLength={12} required
+          form={formId} disabled={disabled}
           value={values.amountText}
           onChange={(e) => onChange({ amountText: e.target.value })}
           // Tidy a valid entry on the way out: "1000.5" becomes "1,000.50".
@@ -49,7 +53,7 @@ export function AmountInput({ charge, values, onChange, errors, touched }: Props
           {charge.presets.map((preset, i) => (
             <button
               key={i} type="button" className="amount-preset amount"
-              aria-pressed={amount === preset}
+              aria-pressed={amount === preset} disabled={disabled}
               onClick={() => onChange({ amountText: amountText(preset) })}
             >
               {presetLabel(preset)}

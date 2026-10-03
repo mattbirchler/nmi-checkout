@@ -25,3 +25,11 @@ test("theme variables", () => {
 test("google font url encodes the family", () => {
   expect(googleFontUrl("Source Serif 4")).toBe("https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;500;600&display=swap");
 });
+
+test("a brand color close to the page color gets an edge, others do not", () => {
+  expect(themeVars(branding)["--brand-edge"]).toBeUndefined();
+  expect(themeVars({ ...branding, color: "#FFE066" })["--brand-edge"]).toContain("--on-brand");
+  expect(themeVars({ ...branding, color: "#FFE066", theme: "dark" })["--brand-edge"]).toBeUndefined();
+  expect(themeVars({ ...branding, color: "#1F4D3A", theme: "dark" })["--brand-edge"]).toContain("--on-brand");
+  expect(themeVars({ ...branding, color: "#1F4D3A" })["--brand-edge"]).toBeUndefined();
+});

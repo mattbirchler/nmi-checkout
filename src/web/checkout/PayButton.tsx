@@ -1,0 +1,44 @@
+type Props = {
+  state: "ready" | "processing" | "success";
+  label: string;
+  /** Keeps the button in its ready look but unusable (an outcome that must not be retried). */
+  disabled?: boolean;
+};
+
+const STATUS = { ready: "", processing: "Processing payment", success: "Payment successful" } as const;
+
+export function PayButton({ state, label, disabled }: Props) {
+  return (
+    <>
+      <button
+        type="submit" className="pay-button" data-state={state}
+        disabled={disabled || state !== "ready"} aria-busy={state === "processing" || undefined}
+      >
+        {state === "ready" && (
+          <>
+            <svg className="pay-button-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <rect x="3" y="7" width="10" height="7" rx="2" fill="currentColor" />
+              <path d="M5.25 7V5.25a2.75 2.75 0 0 1 5.5 0V7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+            <span className="pay-button-label">{label}</span>
+          </>
+        )}
+        {state === "processing" && (
+          <>
+            <svg className="pay-button-spinner" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.28" />
+              <path d="M8 1.75A6.25 6.25 0 0 1 14.25 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+            <span className="pay-button-label">Processing</span>
+          </>
+        )}
+        {state === "success" && (
+          <svg className="pay-button-check" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path d="M5 12.5 10 17.5 19.5 7" pathLength="1" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </button>
+      <p className="visually-hidden" role="status">{STATUS[state]}</p>
+    </>
+  );
+}
