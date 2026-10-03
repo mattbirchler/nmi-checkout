@@ -9,7 +9,7 @@ type Props = {
   checkout: PublicCheckout;
   /** Null until there is an amount to show (a custom checkout before a valid amount is entered). */
   totals: Totals | null;
-  /** Task 9 supplies the amount input for custom checkouts. */
+  /** The amount input for custom checkouts. */
   customAmountSlot?: ReactNode;
 };
 
@@ -103,8 +103,18 @@ export function Summary({ checkout, totals, customAmountSlot }: Props) {
 
       {customAmountSlot && <div className="summary-custom">{customAmountSlot}</div>}
 
+      {/* A custom checkout confirms what was typed with one total row. It stays in place while the amount is invalid. */}
+      {charge.type === "custom" && customAmountSlot && (
+        <dl className="summary-totals summary-custom-total">
+          <div className="summary-row" data-kind="total" data-empty={totals ? undefined : ""}>
+            <dt><span className="summary-row-label">Total</span></dt>
+            <dd className="amount">{formatMoney(totals ? totals.total : 0)}</dd>
+          </div>
+        </dl>
+      )}
+
       {/* Narrow screens: a bar with the total. The lines sit behind a Details toggle. */}
-      {totals && (
+      {totals && charge.type !== "custom" && (
         <details className="summary-bar">
           <summary>
             <span className="summary-bar-total">
