@@ -74,3 +74,11 @@ test("a changed checkout blocks the form and offers a reload, with the server's 
   expect(payOutcome({ status: "checkout_changed" })).toEqual({ kind: "changed", banner: CHECKOUT_CHANGED });
   expect(CHECKOUT_CHANGED).toBe("This checkout has changed. Reload the page to see the latest details.");
 });
+
+test("too many attempts shows the server's sentence and keeps the attempt, so the customer can try again later", () => {
+  expect(payOutcome({ status: "error", code: "rate_limited", message: "Too many attempts. Wait a minute and try again." }))
+    .toEqual({ kind: "wait", banner: "Too many attempts. Wait a minute and try again." });
+  expect(payOutcome({ status: "error", code: "rate_limited" })).toEqual({ kind: "wait", banner: "Too many attempts. Wait a minute and try again." });
+  // Any other error still starts a new attempt.
+  expect(payOutcome({ status: "error", code: "something_else", message: "No." })).toEqual({ kind: "retry", banner: "No.", newAttempt: true });
+});

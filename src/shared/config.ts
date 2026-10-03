@@ -52,6 +52,9 @@ const charge = z.discriminatedUnion("type", [
 ]);
 export type Charge = z.infer<typeof charge>;
 
+/** The most custom fields a checkout can have, and so the most custom values a payment can carry. */
+export const MAX_CUSTOM_FIELDS = 10;
+
 const customField = z.object({
   id: z.string().regex(/^[a-z0-9_]{1,40}$/),
   label: text(120).min(1, "Enter a label for this field"),
@@ -66,7 +69,7 @@ const fields = z.object({
   company: fieldMode.default("off"),
   billingAddress: fieldMode.default("off"),
   shippingAddress: fieldMode.default("off"),
-  custom: z.array(customField).max(10, "You can have up to 10 custom fields").default([]),
+  custom: z.array(customField).max(MAX_CUSTOM_FIELDS, `You can have up to ${MAX_CUSTOM_FIELDS} custom fields`).default([]),
 }).default({});
 
 const content = z.object({

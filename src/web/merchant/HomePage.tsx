@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { followLink } from "../navigate";
-import { merchantApi, type CheckoutSummary } from "./api";
+import { BuilderLocalOnly, merchantApi, type CheckoutSummary } from "./api";
+import { BuilderUnavailable } from "./BuilderUnavailable";
 import { CheckoutThumb } from "./CheckoutThumb";
 import { describeCharge, describeEdited } from "./describe";
 import { MerchantShell } from "./MerchantShell";
@@ -228,11 +229,17 @@ export function HomePage() {
   const focusAfterDelete = useRef<number | null>(null);
   const now = useNow(30_000);
 
+  // The server answers the builder only on its own machine, and this is another one.
+  const [localOnly, setLocalOnly] = useState(false);
+
   const load = () => {
     merchantApi.listCheckouts().then(
       setCheckouts,
-      // A list already on the page stays there if refreshing it fails.
-      () => setCheckouts((current) => current ?? null),
+      (error) => {
+        if (error instanceof BuilderLocalOnly) setLocalOnly(true);
+        // A list already on the page stays there if refreshing it fails.
+        else setCheckouts((current) => current ?? null);
+      },
     );
   };
   useEffect(load, []);
@@ -266,6 +273,8 @@ export function HomePage() {
     setCheckouts((current) => current?.filter((c) => c.id !== checkout.id));
     say(`Deleted "${checkout.config.name}"`);
   }
+
+  if (localOnly) return <BuilderUnavailable />;
 
   const openPicker = () => setPicking(true);
   const hasCheckouts = Array.isArray(checkouts) && checkouts.length > 0;

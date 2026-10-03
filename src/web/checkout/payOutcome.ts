@@ -17,12 +17,13 @@ export type PayOutcome =
    * The form is locked and the page offers a reload. The attempt id is kept: nothing was stored for it.
    */
   | { kind: "changed"; banner: string }
-  /** The same attempt is still running on the server. The attempt id is kept. */
+  /** The same attempt is still running on the server, or was turned away before it was read. The attempt id is kept. */
   | { kind: "wait"; banner: string }
   /** The charge may have gone through. The attempt id is kept and the form stays locked. */
   | { kind: "blocked"; banner: string };
 
 export const TOTAL_CHANGED = "The total changed. Review it and confirm your payment.";
+const TOO_MANY_ATTEMPTS = "Too many attempts. Wait a minute and try again.";
 export const CHECKOUT_CHANGED = "This checkout has changed. Reload the page to see the latest details.";
 
 const BLOCKED: PayOutcome = { kind: "blocked", banner: UNKNOWN_MESSAGE };
@@ -48,6 +49,8 @@ export function payOutcome(response: unknown): PayOutcome {
     case "declined":
       return { kind: "retry", banner: text(response.message) ?? "Your card was declined.", newAttempt: true };
     case "error":
+      // Too many attempts in a minute: the server read and stored nothing, so this same attempt can go again later.
+      if (response.code === "rate_limited") return { kind: "wait", banner: text(response.message) ?? TOO_MANY_ATTEMPTS };
       return { kind: "retry", banner: text(response.message) ?? "Something went wrong. Please try again.", newAttempt: true };
     case "invalid": {
       const errors = response.errors;

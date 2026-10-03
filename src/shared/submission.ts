@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CheckoutConfig, FieldError, FieldMode } from "./config";
+import { MAX_CUSTOM_FIELDS, type CheckoutConfig, type FieldError, type FieldMode } from "./config";
 
 const text = (max: number) => z.string().trim().max(max).default("");
 const address = z.object({
@@ -25,7 +25,9 @@ export const payBodySchema = z.object({
   card: z.object({ brand: z.string().max(20), last4: z.string().regex(/^\d{4}$/) }).optional(),
   name: text(100), email: text(200), phone: text(40), company: text(100),
   billing: address, shipping: address,
-  custom: z.record(z.string(), z.union([z.string().max(500), z.boolean()])).default({}),
+  /** Values for the checkout's custom fields, by field id. Never more of them than a checkout can have fields. */
+  custom: z.record(z.string(), z.union([z.string().max(500), z.boolean()]))
+    .refine((values) => Object.keys(values).length <= MAX_CUSTOM_FIELDS, "Too many custom fields").default({}),
   consents: z.array(z.string().max(40)).max(10).default([]),
 });
 export type PayBody = z.infer<typeof payBodySchema>;
@@ -62,6 +64,12 @@ export function validateSubmission(
     if (!a.state) add(`${kind}.state`, "Choose a state");
     if (!a.zip) add(`${kind}.zip`, "Enter a ZIP code");
   }
+
+  // The page sends a value only for a field it drew. One for a field this checkout does not have means the
+  // page is showing an older version of it, and the value has nowhere to go.
+  const customIds = new Set(config.fields.custom.map((f) => f.id));
+  if (Object.keys(body.custom).some((id) => !customIds.has(id)))
+    add("custom", "This checkout has changed. Reload the page to see the latest details.");
 
   for (const f of config.fields.custom) {
     const v = body.custom[f.id];

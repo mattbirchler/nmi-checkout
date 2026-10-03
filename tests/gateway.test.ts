@@ -54,10 +54,11 @@ test("vault customer parsing", async () => {
   expect(c).toEqual({ brand: "visa", last4: "1111", exp: "1029", bin: "411111" });
 });
 
-test("vault customer missing or unreachable gives null", async () => {
+test("a vault customer that is missing gives null, and a gateway that cannot be reached throws", async () => {
   expect(await createGateway(stub("<nm_response><customer_vault></customer_vault></nm_response>")).getVaultCustomer("k", "x")).toBeNull();
+  // Not the same answer: "no such customer" is known, and this is not. Callers decide what a failure means.
   const down = createGateway((async () => { throw new Error("down"); }) as unknown as typeof fetch);
-  expect(await down.getVaultCustomer("k", "x")).toBeNull();
+  await expect(down.getVaultCustomer("k", "x")).rejects.toBeInstanceOf(GatewayUnreachable);
 });
 
 test("keysFor", () => {

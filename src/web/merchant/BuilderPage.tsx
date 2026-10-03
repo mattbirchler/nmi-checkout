@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import type { CheckoutConfig } from "../../shared/config";
 import { followLink, navigate } from "../navigate";
 import type { Account } from "./api";
+import { BuilderUnavailable } from "./BuilderUnavailable";
 import { describeCharge } from "./describe";
 import { DevelopersPanel, useSavedCardLookup, type SavedCardLookup } from "./dev/DevelopersPanel";
 import { Dialog } from "./Dialog";
@@ -425,6 +426,7 @@ export function BuilderPage({ id }: { id: string }) {
       </MerchantShell>
     );
   }
+  if (editor.localOnly) return <BuilderUnavailable />;
   if (editor.loadFailed) {
     return (
       <MerchantShell title="This checkout could not be loaded">

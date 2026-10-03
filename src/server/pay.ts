@@ -13,6 +13,14 @@ const IN_PROGRESS = "This payment is already being processed.";
 
 const SURCHARGE_CHANGED = "The total changed. Review it and confirm your payment.";
 const CHECKOUT_CHANGED = "This checkout has changed. Reload the page to see the latest details.";
+const SAVED_CARD_UNREACHABLE = "We couldn't reach your saved card. Try again, or use a different card.";
+
+/**
+  How long a payment may stay pending before it is taken to have been abandoned mid-sale (the server stopped or
+  was reloaded while the gateway was being asked). Far longer than a sale can run: the gateway client gives up
+  on each of its calls after 30 seconds.
+*/
+export const STALE_PENDING_MS = 120_000;
 
 type Result = { status: number; body: PayResponse };
 
@@ -82,8 +90,12 @@ export function receiptSnapshot(config: CheckoutConfig, surcharge: Pick<ServerSu
   };
 }
 
-/** The response an earlier request with the same attempt id got, or would get. */
-function replay(checkoutId: string, p: PaymentRow): Result {
+/**
+  The response an earlier request with the same attempt id got, or would get. A row still pending long after any
+  sale could be running will never be finished by the request that made it. Whether the card was charged is not
+  known, so the row is marked unknown here and answered as unknown from now on.
+*/
+function replay(db: Deps["db"], checkoutId: string, p: PaymentRow, now: Date): Result {
   // An attempt id is only ever valid on the checkout it first paid. Say nothing about the other payment.
   if (p.checkoutId !== checkoutId) return inProgress();
   switch (p.status) {
@@ -94,7 +106,10 @@ function replay(checkoutId: string, p: PaymentRow): Result {
     case "unknown":
       return unknown();
     case "pending":
-      return inProgress();
+      if (now.getTime() - Date.parse(p.createdAt) <= STALE_PENDING_MS) return inProgress();
+      console.error(`[pay] ${p.id} was still pending after ${STALE_PENDING_MS / 1000} seconds, so its outcome is unknown`);
+      db.updatePayment(p.id, { status: "unknown", message: UNKNOWN });
+      return unknown();
   }
 }
 
@@ -189,11 +204,20 @@ export async function handlePay(
   const body = parsed.data;
 
   const existing = db.getPaymentByAttempt(body.attemptId);
-  if (existing) return replay(checkoutId, existing);
+  if (existing) return replay(db, checkoutId, existing, now);
 
-  const vault = body.useSavedCard && config.customer.vaultId
-    ? await gateway.getVaultCustomer(keys.securityKey, config.customer.vaultId)
-    : null;
+  // Asked afresh, never from the page's cache: this is the card about to be charged.
+  let vault: Awaited<ReturnType<typeof gateway.getVaultCustomer>> = null;
+  if (body.useSavedCard && config.customer.vaultId) {
+    try {
+      vault = await gateway.getVaultCustomer(keys.securityKey, config.customer.vaultId);
+    } catch (e) {
+      // Not knowing is not the same as the card being gone. Nothing has been stored or sent, so the customer can
+      // simply try again. The error's name only: its message could carry details of the request.
+      console.error(`[pay] ${checkoutId} saved card lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);
+      return { status: 503, body: { status: "error", message: SAVED_CARD_UNREACHABLE } };
+    }
+  }
   const useSaved = Boolean(vault?.last4);
 
   const errors = validateSubmission(config, body, useSaved);
@@ -239,7 +263,7 @@ export async function handlePay(
     totals, snapshot: receiptSnapshot(config, surcharge),
     surcharge: surcharge.amount, surchargeRequestId: surcharge.requestId,
   });
-  if (!inserted) return replay(checkoutId, db.getPaymentByAttempt(body.attemptId)!);
+  if (!inserted) return replay(db, checkoutId, db.getPaymentByAttempt(body.attemptId)!, now);
 
   const newVaultId = !useSaved && config.customer.offerSave && body.saveCard ? newId("cv") : null;
   let approvedTransactionId: string | null = null;
@@ -250,7 +274,7 @@ export async function handlePay(
       const message = customerMessage(sale);
       console.error(`[pay] ${paymentId} ${sale.status} code=${sale.code} text=${sale.text}`);
       db.updatePayment(paymentId, { status: "failed", failureKind: sale.status, message, transactionId: sale.transactionId });
-      return replay(checkoutId, db.getPayment(paymentId)!);
+      return replay(db, checkoutId, db.getPayment(paymentId)!, now);
     }
     // Logged before anything else can fail, so an approved sale can always be traced to its payment.
     approvedTransactionId = sale.transactionId;
@@ -278,7 +302,7 @@ export async function handlePay(
     }
 
     db.updatePayment(paymentId, patch);
-    return replay(checkoutId, db.getPayment(paymentId)!);
+    return replay(db, checkoutId, db.getPayment(paymentId)!, now);
   } catch (e) {
     // Whatever went wrong, the card may have been charged. The row must not stay pending, and this attempt must not be retried.
     const reason = e instanceof Error ? e.message : String(e);

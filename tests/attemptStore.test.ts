@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { attemptStore } from "../src/web/checkout/attemptStore";
+import { attemptStore, newAttemptId } from "../src/web/checkout/attemptStore";
+import { payBodySchema } from "../src/shared/submission";
 
 function fakeStorage() {
   const data = new Map<string, string>();
@@ -69,4 +70,20 @@ test("blocked or missing storage falls back to an id kept in memory", () => {
     expect(store.renew()).not.toBe(first);
     expect(() => store.clear()).not.toThrow();
   }
+});
+
+test("an attempt id is a UUID even where the browser has no crypto.randomUUID (a page opened over plain http on the network)", () => {
+  const real = crypto.randomUUID;
+  // Browsers leave randomUUID out of pages that are not a secure context. getRandomValues is always there.
+  (crypto as { randomUUID?: unknown }).randomUUID = undefined;
+  try {
+    const ids = Array.from({ length: 50 }, () => newAttemptId());
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(new Set(ids).size).toBe(50);
+    expect(attemptStore("co_1", null).get()).toMatch(UUID);
+    expect(payBodySchema.shape.attemptId.safeParse(ids[0]).success).toBe(true);
+  } finally {
+    crypto.randomUUID = real;
+  }
+  expect(newAttemptId()).toMatch(UUID);
 });

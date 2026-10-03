@@ -1,4 +1,4 @@
-import { createRoutes, type Deps } from "../src/server/app";
+import { createRoutes, serverError, type Deps } from "../src/server/app";
 import { createDb, type Db } from "../src/server/db";
 import { computeTotals } from "../src/shared/amount";
 import type { Gateway, GatewayResult } from "../src/server/gateway";
@@ -56,7 +56,7 @@ export function startTestServer(overrides: Partial<Deps> = {}) {
     keysFor: (mode) => mode === "test" ? STUB_KEYS : null,
     ...overrides,
   };
-  const server = Bun.serve({ port: 0, routes: createRoutes(deps) });
+  const server = Bun.serve({ port: 0, routes: createRoutes(deps), error: serverError });
   return {
     url: server.url.toString().replace(/\/$/, ""),
     db: deps.db,

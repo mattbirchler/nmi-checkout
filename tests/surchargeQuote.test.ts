@@ -51,3 +51,8 @@ test("an answer the page cannot read is no quote", async () => {
     expect(await requestSurchargeQuote("co_1", body)).toBeNull();
   }
 });
+
+test("a refusal for too many requests is no quote", async () => {
+  globalThis.fetch = answer({ status: "error", message: "Too many attempts. Wait a minute and try again." }, 429);
+  expect(await requestSurchargeQuote("co_1", body)).toBeNull();
+});

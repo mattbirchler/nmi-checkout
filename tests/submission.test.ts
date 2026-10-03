@@ -84,3 +84,13 @@ test("bin is optional and must be 6 to 8 digits", () => {
     expect(payBodySchema.safeParse({ attemptId: crypto.randomUUID(), expectedTotal: 2500, name: "A", bin }).success).toBe(false);
   }
 });
+
+test("custom values: only the checkout's own fields, and never more than a checkout can have", () => {
+  const c = config({ fields: { custom: [{ id: "po", label: "PO", type: "text" }] } });
+  expect(validateSubmission(c, body({ custom: { po: "PO-9" } }), false)).toEqual([]);
+  expect(validateSubmission(c, body({ custom: { po: "PO-9", other: "x" } }), false))
+    .toEqual([{ field: "custom", message: "This checkout has changed. Reload the page to see the latest details." }]);
+  const ten = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`f${i}`, "x"]));
+  expect(payBodySchema.safeParse({ attemptId: crypto.randomUUID(), expectedTotal: 2500, name: "A", custom: ten }).success).toBe(true);
+  expect(payBodySchema.safeParse({ attemptId: crypto.randomUUID(), expectedTotal: 2500, name: "A", custom: { ...ten, f10: "x" } }).success).toBe(false);
+});

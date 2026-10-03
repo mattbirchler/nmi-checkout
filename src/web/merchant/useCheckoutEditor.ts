@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseConfig, type CheckoutConfig, type FieldError } from "../../shared/config";
-import { HttpError, merchantApi, type Account } from "./api";
+import { BuilderLocalOnly, HttpError, merchantApi, type Account } from "./api";
 import { createSaveQueue, type SaveResult, type SaveStatus } from "./saveQueue";
 import { accountAnswerFor, settleSurcharge, type SurchargeAccount } from "./surchargeToggle";
 
@@ -19,7 +19,8 @@ type Loaded = { url: string };
  */
 export function useCheckoutEditor(id: string) {
   // undefined: loading. null: there is no such checkout. "failed": it could not be loaded.
-  const [loaded, setLoaded] = useState<Loaded | null | "failed" | undefined>(undefined);
+  // "local-only": the server answers the builder only on its own machine, and this is another one.
+  const [loaded, setLoaded] = useState<Loaded | null | "failed" | "local-only" | undefined>(undefined);
   const [config, setConfig] = useState<CheckoutConfig | null>(null);
   // The last config that passed validation: what is saved (or about to be) and what the preview shows.
   const [validConfig, setValidConfig] = useState<CheckoutConfig | null>(null);
@@ -60,7 +61,7 @@ export function useCheckoutEditor(id: string) {
         }
         setLoaded(view ? { url: view.url } : null);
       },
-      () => { if (current) setLoaded("failed"); },
+      (error) => { if (current) setLoaded(error instanceof BuilderLocalOnly ? "local-only" : "failed"); },
     );
     // Without an answer the builder treats live as unavailable, which is the safe side.
     merchantApi.getAccount().then((a) => { if (current) setAccount(a); }, () => {});
@@ -177,12 +178,13 @@ export function useCheckoutEditor(id: string) {
     loading: loaded === undefined,
     notFound: loaded === null,
     loadFailed: loaded === "failed",
+    localOnly: loaded === "local-only",
     /** What the editor shows, including values that are not valid yet. Null until loaded. */
     config,
     /** The last valid config, for the preview. */
     validConfig,
     /** The customer's link to this checkout. */
-    url: loaded && loaded !== "failed" ? loaded.url : null,
+    url: typeof loaded === "object" && loaded !== null ? loaded.url : null,
     update,
     status,
     errorFor,

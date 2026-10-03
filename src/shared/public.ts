@@ -30,7 +30,11 @@ export function toPublicCheckout(
 
 export type PayResponse =
   | { status: "paid"; paymentId: string; receiptUrl: string }
-  | { status: "declined" | "error" | "unknown" | "in_progress"; message: string }
+  /**
+    `code` is set on an error the page handles in its own way. "rate_limited": too many attempts in a minute,
+    nothing was read or stored, and the same attempt may be sent again later.
+  */
+  | { status: "declined" | "error" | "unknown" | "in_progress"; message: string; code?: "rate_limited" }
   /** Nothing was charged: the surcharge differs from the one the page showed. `total` includes `surcharge`, both in cents. */
   | { status: "surcharge_changed"; surcharge: number; percent: number | null; total: number; message: string }
   /** Nothing was charged: the checkout's total is not the one the page showed, because it was edited after the page loaded. */

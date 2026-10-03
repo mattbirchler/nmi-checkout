@@ -1,6 +1,7 @@
 import type { CheckoutConfig, FieldError } from "../../shared/config";
 import type { SavedCard } from "../../shared/public";
 import type { SurchargeAccount } from "./surchargeToggle";
+import { BUILDER_LOCAL_ONLY } from "../../shared/access";
 
 export type CheckoutView = { id: string; url: string; config: CheckoutConfig };
 export type CheckoutSummary = CheckoutView & { createdAt: string; updatedAt: string };
@@ -23,8 +24,25 @@ export class HttpError extends Error {
   }
 }
 
+/**
+  The server serves the builder only to the machine it runs on, and this page was opened from another one (a
+  phone that scanned a checkout's QR code, say). Not a fault to retry: the page says so in place of the builder.
+*/
+export class BuilderLocalOnly extends HttpError {
+  constructor() {
+    super(403);
+    this.message = BUILDER_LOCAL_ONLY;
+  }
+}
+
+async function isLocalOnly(res: Response): Promise<boolean> {
+  if (res.status !== 403) return false;
+  try { return (await res.clone().json())?.error === BUILDER_LOCAL_ONLY; } catch { return false; }
+}
+
 /** A response the caller has no branch for. A failed request rejects the same way, so callers catch once. */
 async function expectOk(res: Response): Promise<Response> {
+  if (await isLocalOnly(res)) throw new BuilderLocalOnly();
   if (!res.ok) throw new HttpError(res.status);
   return res;
 }

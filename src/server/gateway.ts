@@ -57,13 +57,13 @@ export function createGateway(fetchImpl: typeof fetch = fetch) {
       };
     },
 
+    /**
+      The vault record for a customer, or null when the gateway has no such customer. A gateway that cannot be
+      reached throws GatewayUnreachable instead: "not there" and "could not ask" are different answers, and
+      each caller decides what the second one means for it.
+    */
     async getVaultCustomer(securityKey: string, vaultId: string): Promise<VaultCustomer | null> {
-      let xml: string;
-      try {
-        xml = await post("/api/query.php", form(securityKey, { report_type: "customer_vault", customer_vault_id: vaultId }));
-      } catch {
-        return null;
-      }
+      const xml = await post("/api/query.php", form(securityKey, { report_type: "customer_vault", customer_vault_id: vaultId }));
       const number = xmlText(xml, "cc_number");
       if (!number) return null;
       return {
