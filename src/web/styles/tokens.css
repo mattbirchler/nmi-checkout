@@ -1,0 +1,46 @@
+/* Shared design tokens. Colors come from themeVars() on the .checkout root, not from here. */
+:root {
+  /* Spacing: 8px grid with a 4px half step */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+
+  /* Type scale */
+  --text-label: 13px;
+  --text-body: 15px;
+  --text-title: 17px;
+  --text-amount-sm: 28px;
+  --text-amount: 40px;
+
+  --leading-tight: 1.15;
+  --leading-snug: 1.35;
+  --leading-body: 1.5;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Sizing */
+  --control-height: 44px;
+  --column-max: 440px;
+  --card-centered: 480px;
+  --card-compact: 400px;
+
+  /* Motion */
+  --duration-fast: 150ms;
+  --duration: 200ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Neutral pages that carry no merchant branding (unavailable, loading) */
+  --neutral-bg: #F6F7F9;
+  --neutral-card: #FFFFFF;
+  --neutral-text: #111418;
+  --neutral-muted: #5E6772;
+  --neutral-border: #D9DEE5;
+}
