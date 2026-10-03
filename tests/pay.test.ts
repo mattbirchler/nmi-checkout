@@ -9,6 +9,12 @@ async function checkout(config: object) {
   const res = await fetch(`${s.url}/api/checkouts`, json("POST", { name: "x", ...config }));
   return (await res.json() as any).id as string;
 }
+async function captureErrors<T>(fn: () => Promise<T>): Promise<{ value: T; logs: string[] }> {
+  const logs: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+  try { return { value: await fn(), logs }; } finally { console.error = orig; }
+}
 const attempt = () => crypto.randomUUID();
 const base = (extra: object = {}) => ({
   attemptId: attempt(), paymentToken: "tok_1", name: "Ada Lovelace", email: "ada@example.com",
@@ -81,10 +87,17 @@ test("declines return a customer message and a new attempt can succeed", async (
   const gateway = stubGateway([{ status: "declined", code: "202", text: "DECLINE" }]);
   s = startTestServer({ gateway });
   const id = await checkout({ charge: { type: "fixed", amount: 100 } });
-  const first = await pay(id, base());
+  const body = base();
+  const { value: first, logs } = await captureErrors(() => pay(id, body));
   expect(first.status).toBe(402);
   expect(first.data).toEqual({ status: "declined", message: "Your card has insufficient funds. Try a different card." });
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("declined code=202 text=DECLINE");
+  const replayed = await pay(id, body);
+  expect(replayed).toEqual(first);
+  expect(gateway.calls).toHaveLength(1);
   expect((await pay(id, base())).status).toBe(200);
+  expect(gateway.calls).toHaveLength(2);
 });
 
 test("the same attempt is charged once", async () => {
@@ -102,15 +115,19 @@ test("the same attempt is charged once", async () => {
 
 test("an unreachable gateway reports an unknown outcome and blocks a retry of that attempt", async () => {
   const gateway = stubGateway();
-  gateway.transact = async () => { throw new GatewayUnreachable("timeout"); };
+  let attempts = 0;
+  gateway.transact = async () => { attempts++; throw new GatewayUnreachable("timeout"); };
   s = startTestServer({ gateway });
   const id = await checkout({ charge: { type: "fixed", amount: 100 } });
   const body = base();
-  const r = await pay(id, body);
+  const { value: r, logs } = await captureErrors(() => pay(id, body));
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("gateway unreachable: timeout");
   expect(r.status).toBe(502);
   expect(r.data.status).toBe("unknown");
   expect(r.data.message).toBe("We couldn't confirm whether your payment went through. Please contact the merchant before trying again.");
   expect((await pay(id, body)).data.status).toBe("unknown");
+  expect(attempts).toBe(1);
 });
 
 test("save card adds to the vault with stored credential fields", async () => {
@@ -188,8 +205,10 @@ test("a failed subscription setup still reports the payment as paid", async () =
   const gateway = stubGateway([{ transactionId: "555" }, { status: "error", text: "Plan error" }]);
   s = startTestServer({ gateway });
   const id = await checkout({ charge: { type: "subscription", amount: 1900, interval: "week" } });
-  const r = await pay(id, base());
+  const { value: r, logs } = await captureErrors(() => pay(id, base()));
   expect(r.data.status).toBe("paid");
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toContain("subscription setup failed: Plan error");
   const receipt = await (await fetch(`${s.url}/api/payments/${r.data.paymentId}/receipt`)).json() as any;
   expect(receipt.subscription.setupFailed).toBe(true);
 });
