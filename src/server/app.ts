@@ -287,7 +287,9 @@ export function createRoutes(deps: Deps) {
       POST: async (req: Req, server: Peer) => {
         // Refused before anything is read, stored or sent. The code tells the page to keep its attempt id, so
         // the same payment can be tried again once the minute has passed.
-        if (!within(limits.pay, req, server))
+        // Only a checkout that exists is counted: requests for made-up ids get their 404 from handlePay and take
+        // no room in the limiter.
+        if (db.getCheckout(req.params.id!) && !within(limits.pay, req, server))
           return Response.json({ status: "error", code: "rate_limited", message: TOO_MANY } satisfies PayResponse, { status: 429 });
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
@@ -302,9 +304,9 @@ export function createRoutes(deps: Deps) {
     "/api/checkouts/:id/surcharge-quote": {
       POST: async (req: Req, server: Peer) => {
         // Each quote is a call to the gateway on the merchant's key. The page reads a refusal as "no quote".
-        if (!within(limits.quote, req, server)) return Response.json({ status: "error", message: TOO_MANY }, { status: 429 });
         const row = db.getCheckout(req.params.id!);
         if (!row) return notFound();
+        if (!within(limits.quote, req, server)) return Response.json({ status: "error", message: TOO_MANY }, { status: 429 });
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
         const parsed = surchargeQuoteSchema.safeParse(body.value);

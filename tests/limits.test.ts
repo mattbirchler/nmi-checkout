@@ -2,6 +2,7 @@ import { test, expect, afterEach, beforeEach, spyOn } from "bun:test";
 import { asShown, startTestServer, stubGateway, stubSurcharge, json, STUB_KEYS, STUB_LIVE_KEYS } from "./helpers";
 import { serverError } from "../src/server/app";
 import { GatewayUnreachable } from "../src/server/gateway";
+import { createRateLimiter } from "../src/server/rateLimit";
 
 let s: ReturnType<typeof startTestServer>;
 let now: number;
@@ -296,4 +297,24 @@ test("more custom values than a checkout can have fields are refused by the sche
   expect(r.status).toBe(422);
   expect(r.data.errors).toEqual([{ field: "custom", message: "Too many custom fields" }]);
   expect(s.calls).toHaveLength(0);
+});
+
+test("requests for checkouts that do not exist are not counted, so they cannot crowd a limited checkout out", async () => {
+  const limits = {
+    pay: createRateLimiter({ limit: 10, windowMs: 60_000, now: () => now }),
+    quote: createRateLimiter({ limit: 30, windowMs: 60_000, now: () => now }),
+  };
+  start({ limits });
+  const id = await create({ ...fixed, charge: { type: "fixed", amount: 50 } });
+  for (let i = 0; i < 10; i++) expect((await pay(id, body())).status).not.toBe(429);
+  expect((await pay(id, body())).status).toBe(429);
+  for (let i = 0; i < 200; i++) {
+    const res = await fetch(`${s.url}/api/checkouts/nope_${i}/pay`, json("POST", body({ expectedTotal: 50 })));
+    expect(res.status).toBe(404);
+    const q = await fetch(`${s.url}/api/checkouts/nope_${i}/surcharge-quote`, json("POST", { card: "new", bin: "45463411", billing: ADDRESS }));
+    expect(q.status).toBe(404);
+  }
+  expect(limits.pay.size()).toBe(1);
+  expect(limits.quote.size()).toBe(0);
+  expect((await pay(id, body())).status).toBe(429);
 });

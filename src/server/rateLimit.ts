@@ -30,13 +30,17 @@ export function createRateLimiter(opts: { limit: number; windowMs: number; now?:
     allow(key) {
       const at = now();
       if (at - swept >= windowMs) sweep(at);
-      const recent = (calls.get(key) ?? []).filter((t) => t > at - windowMs);
+      const held = calls.get(key);
+      const recent = (held ?? []).filter((t) => t > at - windowMs);
       if (recent.length >= limit) { calls.set(key, recent); return false; }
+      // A key that is being counted is never dropped to make room: that would hand it a fresh allowance. When
+      // the map is full of keys still inside their window, a new key is refused until some of them lapse.
+      if (!held && calls.size >= maxKeys) {
+        sweep(at);
+        if (calls.size >= maxKeys) return false;
+      }
       recent.push(at);
-      // Set again at the end, so the map's order is from the longest idle key to the most recent.
-      calls.delete(key);
       calls.set(key, recent);
-      if (calls.size > maxKeys) calls.delete(calls.keys().next().value!);
       return true;
     },
     size: () => calls.size,

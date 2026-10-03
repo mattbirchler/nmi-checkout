@@ -52,7 +52,23 @@ test("idle keys are dropped, and the number of keys held is capped", () => {
   // A flood of new keys inside one window cannot grow the map past the cap.
   for (let i = 0; i < 1_000; i++) limiter.allow(`flood-${i}`);
   expect(limiter.size()).toBeLessThanOrEqual(100);
-  // The newest keys are the ones kept, and they are still counted.
-  expect(limiter.allow("flood-999")).toBe(true);
+  // The keys already held are still counted. A key that did not fit is refused, not let through uncounted.
+  expect(limiter.allow("flood-0")).toBe(true);
+  expect(limiter.allow("flood-0")).toBe(false);
   expect(limiter.allow("flood-999")).toBe(false);
+});
+
+test("a flood of other keys cannot push a limited key out and reset its count", () => {
+  let now = 0;
+  const limiter = createRateLimiter({ limit: 2, windowMs: 60_000, now: () => now, maxKeys: 100 });
+  expect(limiter.allow("co_1|10.0.0.1")).toBe(true);
+  expect(limiter.allow("co_1|10.0.0.1")).toBe(true);
+  expect(limiter.allow("co_1|10.0.0.1")).toBe(false);
+  for (let i = 0; i < 5_000; i++) limiter.allow(`other-${i}|10.0.0.1`);
+  expect(limiter.size()).toBeLessThanOrEqual(100);
+  expect(limiter.allow("co_1|10.0.0.1")).toBe(false);
+  // When the window has passed, the held keys are swept and new ones fit again.
+  now = 60_001;
+  expect(limiter.allow("co_1|10.0.0.1")).toBe(true);
+  expect(limiter.allow("other-4999|10.0.0.1")).toBe(true);
 });
