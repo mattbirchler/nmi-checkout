@@ -4,6 +4,12 @@ export const FONTS = ["Inter", "DM Sans", "Manrope", "IBM Plex Sans", "Source Se
 
 const cents = z.number().int().min(0).max(99_999_999);
 const text = (max: number) => z.string().trim().max(max);
+
+const isWebUrl = (value: string) => {
+  try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
+};
+const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]/i;
+
 const fieldMode = z.enum(["off", "optional", "required"]);
 export type FieldMode = z.infer<typeof fieldMode>;
 
@@ -61,12 +67,15 @@ const content = z.object({
     label: text(300).min(1),
     required: z.boolean().default(true),
   })).max(4).default([]),
-  links: z.array(z.object({ label: text(60).min(1), url: z.string().url().max(500) })).max(4).default([]),
+  links: z.array(z.object({ label: text(60).min(1), url: z.string().max(500).refine(isWebUrl, "Links must start with http:// or https://") })).max(4).default([]),
   thankYou: text(500).default("Thank you. Your payment was received."),
 }).default({});
 
 const branding = z.object({
-  logo: z.string().max(700_000).nullable().default(null), // URL or data URL
+  // An http(s) URL or an image data URL. Anything else (javascript:, data:text/html) could run code in the page.
+  logo: z.string().max(700_000)
+    .refine((v) => isWebUrl(v) || IMAGE_DATA_URL.test(v), "The logo must be an image")
+    .nullable().default(null),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#0B5FFF"),
   font: z.enum(FONTS).default("Inter"),
   corners: z.enum(["sharp", "rounded", "pill"]).default("rounded"),
@@ -101,6 +110,16 @@ export const checkoutConfigSchema = z.object({
       if (p < min) issue(["charge", "presets", i], "Preset is below the minimum amount");
     });
   }
+
+  const unique = (items: { id: string }[], path: string[], what: string) => {
+    const ids = new Set<string>();
+    items.forEach((item, i) => {
+      if (ids.has(item.id)) issue([...path, i, "id"], `${what} ids must be unique`);
+      ids.add(item.id);
+    });
+  };
+  unique(c.content.consents, ["content", "consents"], "Consent");
+  unique(c.content.blocks, ["content", "blocks"], "Block");
 
   const seen = new Set<string>();
   c.fields.custom.forEach((f, i) => {

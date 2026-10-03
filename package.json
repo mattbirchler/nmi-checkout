@@ -5,8 +5,7 @@
   "scripts": {
     "dev": "bun --hot src/server/index.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit",
-    "seed": "bun scripts/seed.ts"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "react": "^19.3.0",

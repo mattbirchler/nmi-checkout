@@ -90,3 +90,11 @@ test("a database file from before payments gained columns is adopted", () => {
   db.updatePayment("pay_1", { status: "failed", failureKind: "declined", customerVaultId: "cv_1" });
   expect(db.getPayment("pay_1")).toMatchObject({ totals, failureKind: "declined", customerVaultId: "cv_1" });
 });
+
+test("deleteCheckout removes a checkout and says whether it existed", () => {
+  const db = createDb(":memory:");
+  db.insertCheckout("co_1", config());
+  expect(db.deleteCheckout("co_1")).toBe(true);
+  expect(db.getCheckout("co_1")).toBeNull();
+  expect(db.deleteCheckout("co_1")).toBe(false);
+});

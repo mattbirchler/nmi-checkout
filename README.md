@@ -29,12 +29,11 @@ A checkout uses the test keys unless its configuration says `"mode": "live"`. Al
 
 ```bash
 bun run dev     # the API and the page on http://localhost:3000
-bun run seed    # in a second shell: creates four sample checkouts and prints their links
 ```
 
-Set `PORT` to use another port. `bun run seed` reads `BASE_URL` if the server is somewhere else.
+Set `PORT` to use another port. On a first run with an empty database the server adds four sample checkouts (one per template) and logs how many.
 
-The database is `data/checkout.sqlite`. It is created on start and safe to delete. Delete it after pulling a change to the payments table, because there are no migrations yet.
+The database is `data/checkout.sqlite`. It is created on start and safe to delete. Columns added to an existing table later are added automatically on start.
 
 ```bash
 bun test            # unit and API tests (the gateway is stubbed)
@@ -57,7 +56,7 @@ curl -X POST http://localhost:3000/api/checkouts \
   }'
 ```
 
-Amounts are in cents. The other charge types are `items` (line items with tax and shipping), `custom` (the customer chooses the amount) and `subscription`. There is a working example of each in `src/shared/templates.ts`, which `scripts/seed.ts` posts. The full schema is in `src/shared/config.ts`.
+Amounts are in cents. The other charge types are `items` (line items with tax and shipping), `custom` (the customer chooses the amount) and `subscription`. There is a working example of each in `src/shared/templates.ts`, which the server uses to seed a first run. The full schema is in `src/shared/config.ts`.
 
 Other endpoints:
 

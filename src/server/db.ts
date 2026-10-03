@@ -91,6 +91,9 @@ export function createDb(source: string | Database) {
         .run(JSON.stringify(config), now(), id);
       return r.changes > 0;
     },
+    deleteCheckout(id: string): boolean {
+      return db.query("DELETE FROM checkouts WHERE id = ?").run(id).changes > 0;
+    },
     listCheckouts(): CheckoutRow[] {
       return db.query("SELECT * FROM checkouts ORDER BY created_at DESC").all().map(toCheckout);
     },

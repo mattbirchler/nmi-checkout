@@ -57,3 +57,40 @@ test("rejects a bad brand color and an unknown font", () => {
   expect(parseConfig({ ...minimal, branding: { color: "blue" } }).ok).toBe(false);
   expect(parseConfig({ ...minimal, branding: { font: "Comic Sans" } }).ok).toBe(false);
 });
+
+const withContent = (content: object) => parseConfig({ ...minimal, content });
+const withLogo = (logo: unknown) => parseConfig({ ...minimal, branding: { logo } });
+const messages = (r: ReturnType<typeof parseConfig>) => (r.ok ? [] : r.errors.map((e) => e.message));
+
+test("links accept only http and https", () => {
+  for (const url of ["https://example.com/terms", "http://example.com"])
+    expect(withContent({ links: [{ label: "Terms", url }] }).ok).toBe(true);
+  for (const url of ["javascript:alert(1)", "data:text/html,x", "ftp://x"]) {
+    const r = withContent({ links: [{ label: "Terms", url }] });
+    expect(r.ok).toBe(false);
+    expect(messages(r)).toContain("Links must start with http:// or https://");
+  }
+});
+
+test("the logo is null, an http(s) URL or an image data URL", () => {
+  for (const logo of [null, "https://example.com/a.png", "http://example.com/a.png",
+    "data:image/png;base64,AAAA", "data:image/jpeg;base64,AAAA", "data:image/webp;base64,AAAA",
+    "data:image/gif;base64,AAAA", "data:image/svg+xml;base64,AAAA", "data:image/svg+xml;utf8,<svg/>"])
+    expect(withLogo(logo).ok).toBe(true);
+  for (const logo of ["javascript:alert(1)", "data:text/html,x", "data:text/html;base64,AAAA", "ftp://x/a.png", "logo.png", ""]) {
+    const r = withLogo(logo);
+    expect(r.ok).toBe(false);
+    expect(messages(r)).toContain("The logo must be an image");
+  }
+});
+
+test("consent ids and block ids must be unique", () => {
+  const consent = (id: string) => ({ id, label: "I agree", required: true });
+  expect(withContent({ consents: [consent("a"), consent("b")] }).ok).toBe(true);
+  const dupConsent = withContent({ consents: [consent("a"), consent("a")] });
+  expect(dupConsent).toMatchObject({ ok: false, errors: [{ field: "content.consents.1.id", message: "Consent ids must be unique" }] });
+  const block = (id: string) => ({ id, text: "Hello" });
+  expect(withContent({ blocks: [block("a"), block("b")] }).ok).toBe(true);
+  const dupBlock = withContent({ blocks: [block("a"), block("a")] });
+  expect(dupBlock).toMatchObject({ ok: false, errors: [{ field: "content.blocks.1.id", message: "Block ids must be unique" }] });
+});

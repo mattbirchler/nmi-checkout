@@ -1,4 +1,4 @@
-/** Starting points for a checkout. The seed script posts them as samples, and the builder offers them as templates. */
+/** Starting points for a checkout. The server seeds them as samples on a first run, and the builder offers them as templates. */
 export type Template = {
   key: "invoice" | "order" | "donation" | "membership";
   label: string;

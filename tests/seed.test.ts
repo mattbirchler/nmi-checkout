@@ -1,0 +1,28 @@
+import { test, expect } from "bun:test";
+import { createDb } from "../src/server/db";
+import { seedIfEmpty } from "../src/server/seed";
+import { TEMPLATES } from "../src/shared/templates";
+import { parseConfig } from "../src/shared/config";
+
+test("an empty database is seeded with the four templates, named by label", () => {
+  const db = createDb(":memory:");
+  expect(seedIfEmpty(db)).toBe(4);
+  const names = db.listCheckouts().map((c) => c.config.name).sort();
+  expect(names).toEqual(TEMPLATES.map((t) => t.label).sort());
+});
+
+test("seeding twice adds nothing the second time", () => {
+  const db = createDb(":memory:");
+  seedIfEmpty(db);
+  expect(seedIfEmpty(db)).toBe(0);
+  expect(db.listCheckouts()).toHaveLength(4);
+});
+
+test("a database that already has a checkout is not seeded", () => {
+  const db = createDb(":memory:");
+  const r = parseConfig({ name: "Mine", charge: { type: "fixed", amount: 100 } });
+  if (!r.ok) throw new Error("bad fixture");
+  db.insertCheckout("co_mine", r.config);
+  expect(seedIfEmpty(db)).toBe(0);
+  expect(db.listCheckouts()).toHaveLength(1);
+});

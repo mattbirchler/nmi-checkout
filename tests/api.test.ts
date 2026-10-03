@@ -1,5 +1,6 @@
 import { test, expect, afterEach } from "bun:test";
 import { startTestServer, json, STUB_KEYS } from "./helpers";
+import { parseConfig } from "../src/shared/config";
 
 let s: ReturnType<typeof startTestServer>;
 afterEach(() => s?.stop());
@@ -78,4 +79,38 @@ test("public view reports missing keys with a null tokenization key", async () =
   const { data } = await create({ ...fixed, mode: "live" });
   const pub = await (await fetch(`${s.url}/api/checkouts/${data.id}/public`)).json() as any;
   expect(pub.tokenizationKey).toBeNull();
+});
+
+test("delete removes a checkout, then reports 404", async () => {
+  s = startTestServer();
+  const { data } = await create();
+  const del = await fetch(`${s.url}/api/checkouts/${data.id}`, { method: "DELETE" });
+  expect(del.status).toBe(204);
+  expect(await del.text()).toBe("");
+  expect((await fetch(`${s.url}/api/checkouts/${data.id}`)).status).toBe(404);
+  const list = await (await fetch(`${s.url}/api/checkouts`)).json() as any;
+  expect(list.checkouts).toEqual([]);
+  expect((await fetch(`${s.url}/api/checkouts/${data.id}`, { method: "DELETE" })).status).toBe(404);
+});
+
+test("account reports which modes have keys and never the keys", async () => {
+  s = startTestServer();
+  const res = await fetch(`${s.url}/api/account`);
+  const text = await res.text();
+  expect(res.status).toBe(200);
+  expect(JSON.parse(text)).toEqual({ modes: { test: true, live: false } });
+  for (const key of Object.values(STUB_KEYS)) expect(text).not.toContain(key);
+});
+
+test("templates come back fully parsed and in test mode", async () => {
+  s = startTestServer();
+  const { templates } = await (await fetch(`${s.url}/api/templates`)).json() as any;
+  expect(templates.map((t: any) => t.key)).toEqual(["invoice", "order", "donation", "membership"]);
+  for (const t of templates) {
+    expect(Object.keys(t).sort()).toEqual(["config", "description", "key", "label"]);
+    const parsed = parseConfig(t.config);
+    expect(parsed).toMatchObject({ ok: true });
+    if (parsed.ok) expect(parsed.config).toEqual(t.config);
+    expect(t.config.mode).toBe("test");
+  }
 });

@@ -3,6 +3,7 @@ import { toPublicCheckout, type Receipt, type SavedCard } from "../shared/public
 import { newId, type Db, type ReceiptSnapshot } from "./db";
 import type { Gateway } from "./gateway";
 import type { Keys } from "./env";
+import { TEMPLATES } from "../shared/templates";
 import { handlePay, receiptSnapshot } from "./pay";
 
 export type Deps = { db: Db; gateway: Gateway; keysFor: (mode: "test" | "live") => Keys | null };
@@ -27,13 +28,31 @@ export function deepMerge(base: unknown, patch: unknown): unknown {
 const legacySnapshot = (config: CheckoutConfig | undefined): ReceiptSnapshot | null =>
   config ? receiptSnapshot(config) : null;
 
+/** The templates with every default filled in, as the builder needs them. */
+function parsedTemplates() {
+  return TEMPLATES.map((t) => {
+    const parsed = parseConfig({ ...(t.config as object), name: t.label });
+    if (!parsed.ok) throw new Error(`Template ${t.key} is invalid: ${JSON.stringify(parsed.errors)}`);
+    return { key: t.key, label: t.label, description: t.description, config: parsed.config };
+  });
+}
+
 export function createRoutes(deps: Deps) {
   const { db, gateway, keysFor } = deps;
   const view = (req: Request, id: string, config: CheckoutConfig) =>
     ({ id, url: `${new URL(req.url).origin}/c/${id}`, config });
 
+  const templates = parsedTemplates();
+
   return {
     "/api/health": { GET: () => Response.json({ ok: true }) },
+
+    // Only whether each mode has its keys, never the keys themselves.
+    "/api/account": {
+      GET: () => Response.json({ modes: { test: keysFor("test") !== null, live: keysFor("live") !== null } }),
+    },
+
+    "/api/templates": { GET: () => Response.json({ templates }) },
 
     "/api/checkouts": {
       GET: (req: Request) => Response.json({
@@ -67,6 +86,7 @@ export function createRoutes(deps: Deps) {
         db.updateCheckout(row.id, parsed.config);
         return Response.json(view(req, row.id, parsed.config));
       },
+      DELETE: (req: Req) => db.deleteCheckout(req.params.id!) ? new Response(null, { status: 204 }) : notFound(),
     },
 
     "/api/checkouts/:id/public": {

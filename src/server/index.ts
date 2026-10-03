@@ -4,9 +4,13 @@ import { createRoutes } from "./app";
 import { createDb } from "./db";
 import { createGateway } from "./gateway";
 import { keysFor } from "./env";
+import { seedIfEmpty } from "./seed";
 
 mkdirSync("data", { recursive: true });
 const deps = { db: createDb("data/checkout.sqlite"), gateway: createGateway(), keysFor };
+
+const seeded = seedIfEmpty(deps.db);
+if (seeded) console.log(`Added ${seeded} sample checkouts`);
 
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
