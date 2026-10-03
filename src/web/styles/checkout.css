@@ -423,6 +423,9 @@
 }
 
 :where(.checkout) .checkout-pay { display: grid; gap: var(--space-3); }
+/* The pay section sits after the fieldset, not in it, so a button in its banner works while the fields are locked.
+   It keeps the gap the sections inside the fieldset have. */
+:where(.checkout) .checkout-fields + .checkout-pay { margin-top: var(--space-6); }
 
 :where(.checkout) .pay-button {
   /* themeVars() sets --brand-edge when the brand color is too close to the page color to read as a button. */
@@ -493,6 +496,8 @@
 :where(.checkout) .pay-banner[data-tone="notice"] > svg { color: var(--text); }
 :where(.checkout) .pay-banner[data-tone="notice"]:focus-visible { outline-color: var(--focus-ring); }
 :where(.checkout) .pay-banner-detail { display: block; font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
+/* A button under the banner's sentence, on its own line. */
+:where(.checkout) .pay-banner-action { display: block; }
 
 :where(.checkout) .text-button {
   appearance: none;
@@ -1103,6 +1108,7 @@
     letter-spacing: 0;
   }
   .checkout[data-layout="compact"] .checkout-fields { gap: var(--space-5); }
+  .checkout[data-layout="compact"] .checkout-fields + .checkout-pay { margin-top: var(--space-5); }
   .checkout[data-layout="compact"] .checkout-footer { margin-top: var(--space-5); }
 }
 

@@ -1,5 +1,5 @@
 import { test, expect, afterEach, beforeEach } from "bun:test";
-import { startTestServer, stubGateway, stubSurcharge, json, STUB_KEYS, STUB_LIVE_KEYS } from "./helpers";
+import { asShown, startTestServer, stubGateway, stubSurcharge, json, STUB_KEYS, STUB_LIVE_KEYS } from "./helpers";
 import { GatewayUnreachable } from "../src/server/gateway";
 import { serverSurcharge } from "../src/server/pay";
 import { createSurchargeClient, type SurchargeClient, type SurchargeQuote } from "../src/server/surcharge";
@@ -37,7 +37,7 @@ const receiptOf = async (paymentId: string) => {
   return { status: res.status, data: await res.json() as any };
 };
 const pay = async (id: string, body: object) => {
-  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", body));
+  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", asShown(s.db, id, body)));
   return { status: res.status, data: await res.json() as any };
 };
 
@@ -496,7 +496,7 @@ test("a surcharged receipt adds up, and neither it nor the pay response carries 
     charge: { type: "items", items: [{ name: "Mug", unitAmount: 1200, quantity: 2 }], tax: 198, shipping: 500 },
   }));
   // The surcharge is on the whole total: 3% of 3098 is 92.94, so 92 cents.
-  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", withCard({ surcharge: 92 })));
+  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", asShown(s.db, id, withCard({ surcharge: 92 }))));
   const payText = await res.text();
   expect(res.status).toBe(200);
   const paymentId = JSON.parse(payText).paymentId as string;
@@ -643,7 +643,7 @@ test("a saved card is quoted on the vault's BIN, and a BIN in the body is ignore
   const surcharge = liveServer();
   const id = await checkout(surchargeOn({ customer: { vaultId: "vault_ok" } }));
   const body = { attemptId: attempt(), useSavedCard: true, name: "Ada Lovelace", email: "ada@example.com", billing: ADDRESS, bin: CREDIT_BIN, surcharge: 75 };
-  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", body));
+  const res = await fetch(`${s.url}/api/checkouts/${id}/pay`, json("POST", asShown(s.db, id, body)));
   const text = await res.text();
   expect(res.status).toBe(200);
   expect(surcharge.quoteCalls).toHaveLength(1);

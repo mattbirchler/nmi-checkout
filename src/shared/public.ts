@@ -33,6 +33,8 @@ export type PayResponse =
   | { status: "declined" | "error" | "unknown" | "in_progress"; message: string }
   /** Nothing was charged: the surcharge differs from the one the page showed. `total` includes `surcharge`, both in cents. */
   | { status: "surcharge_changed"; surcharge: number; percent: number | null; total: number; message: string }
+  /** Nothing was charged: the checkout's total is not the one the page showed, because it was edited after the page loaded. */
+  | { status: "checkout_changed"; message: string }
   | { status: "invalid"; errors: FieldError[] };
 
 /** Built from what was stored when the payment was made, so editing the checkout later does not change it. */

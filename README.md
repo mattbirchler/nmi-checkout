@@ -142,7 +142,7 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 - The builder: a list of checkouts, four templates, a visual editor with a live preview of the real page at desktop and phone sizes, automatic saving, and "Get link" with a QR code.
 - The Developers panel: the exact API request for the checkout being edited in curl, JavaScript and Python, updated live with the changed lines highlighted, a "Run request" button that shows the real response, and a Customer Vault ID field that puts the customer's saved card in the preview.
 - Four charge types: a fixed amount, line items with tax and shipping, an amount the customer chooses (with a minimum and suggested amounts), and a subscription.
-- The amount is always worked out on the server from the stored configuration.
+- The amount is always worked out on the server from the stored configuration. The pay request carries the total the page showed, and the server only compares it with its own: if the checkout was edited after the page loaded and the two differ, nothing is charged and the customer is asked to reload the page. No total sent by the browser is ever used as the amount.
 - Card fields from Collect.js, styled to match the page. Card numbers never reach this server.
 - Three layouts (split, centered, compact), light and dark themes, the merchant's color, font, corners and logo, and a phone layout for each.
 - Optional and required fields: email, phone, company, billing and shipping address, custom text, dropdown and checkbox fields, consent checkboxes, text blocks and policy links.

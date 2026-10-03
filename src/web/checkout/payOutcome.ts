@@ -12,12 +12,18 @@ export type PayOutcome =
    * figures and the customer pays again on the same attempt. `surcharge` and `total` are in cents.
    */
   | { kind: "confirm"; surcharge: number; percent: number | null; total: number; banner: string }
+  /**
+   * Nothing was charged: the checkout was edited after this page loaded, so its total is not the one on screen.
+   * The form is locked and the page offers a reload. The attempt id is kept: nothing was stored for it.
+   */
+  | { kind: "changed"; banner: string }
   /** The same attempt is still running on the server. The attempt id is kept. */
   | { kind: "wait"; banner: string }
   /** The charge may have gone through. The attempt id is kept and the form stays locked. */
   | { kind: "blocked"; banner: string };
 
 export const TOTAL_CHANGED = "The total changed. Review it and confirm your payment.";
+export const CHECKOUT_CHANGED = "This checkout has changed. Reload the page to see the latest details.";
 
 const BLOCKED: PayOutcome = { kind: "blocked", banner: UNKNOWN_MESSAGE };
 
@@ -56,6 +62,8 @@ export function payOutcome(response: unknown): PayOutcome {
       if (percent !== null && !(typeof percent === "number" && Number.isFinite(percent) && percent >= 0)) return BLOCKED;
       return { kind: "confirm", surcharge, percent, total, banner: text(response.message) ?? TOTAL_CHANGED };
     }
+    case "checkout_changed":
+      return { kind: "changed", banner: text(response.message) ?? CHECKOUT_CHANGED };
     case "in_progress":
       return { kind: "wait", banner: text(response.message) ?? "This payment is already being processed." };
     case "unknown":

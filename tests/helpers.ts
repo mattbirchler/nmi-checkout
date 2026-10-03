@@ -1,5 +1,6 @@
 import { createRoutes, type Deps } from "../src/server/app";
-import { createDb } from "../src/server/db";
+import { createDb, type Db } from "../src/server/db";
+import { computeTotals } from "../src/shared/amount";
 import type { Gateway, GatewayResult } from "../src/server/gateway";
 import type { AccountSurcharge, QuoteInput, SurchargeClient, SurchargeQuote } from "../src/server/surcharge";
 
@@ -67,3 +68,18 @@ export function startTestServer(overrides: Partial<Deps> = {}) {
 export const json = (method: string, body: unknown): RequestInit => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
+
+/**
+  A pay body as the page sends it: with `expectedTotal`, the total (before any surcharge) a page that had just
+  loaded the checkout would show. A body that names its own is left as it is, and so is one for an amount the
+  page could not total (the server answers those before it compares).
+*/
+export function asShown(db: Db, id: string, body: object): object {
+  if ("expectedTotal" in body) return body;
+  const row = db.getCheckout(id);
+  let expectedTotal = 0;
+  try {
+    if (row) expectedTotal = computeTotals(row.config.charge, (body as { customAmount?: number }).customAmount).total;
+  } catch { /* Not an amount the page would show a total for. */ }
+  return { ...body, expectedTotal };
+}

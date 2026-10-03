@@ -13,6 +13,11 @@ export const payBodySchema = z.object({
   useSavedCard: z.boolean().default(false),
   saveCard: z.boolean().default(false),
   customAmount: z.number().optional(),
+  /**
+    The total the page showed the customer, in cents, before any surcharge. It is only ever compared with the
+    server's own total, never charged: a difference means the checkout changed after the page loaded.
+  */
+  expectedTotal: z.number().int().min(0).max(99_999_999),
   /** The surcharge the page showed the customer, in cents. The server charges it only if its own quote agrees. */
   surcharge: z.number().int().min(0).max(99_999_999).default(0),
   /** The first digits of a newly entered card, from tokenization. Used to quote the surcharge, never stored. */

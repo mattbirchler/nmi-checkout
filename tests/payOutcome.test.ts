@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { payOutcome, UNKNOWN_MESSAGE } from "../src/web/checkout/payOutcome";
+import { CHECKOUT_CHANGED, payOutcome, UNKNOWN_MESSAGE } from "../src/web/checkout/payOutcome";
 
 const blocked = { kind: "blocked", banner: UNKNOWN_MESSAGE } as const;
 
@@ -65,4 +65,12 @@ test("a changed surcharge with missing or unusable figures blocks", () => {
   ]) {
     expect(payOutcome({ ...good, ...patch })).toEqual(blocked);
   }
+});
+
+test("a changed checkout blocks the form and offers a reload, with the server's sentence", () => {
+  expect(payOutcome({ status: "checkout_changed", message: "This checkout has changed. Reload the page to see the latest details." }))
+    .toEqual({ kind: "changed", banner: "This checkout has changed. Reload the page to see the latest details." });
+  // Without a sentence the page has its own.
+  expect(payOutcome({ status: "checkout_changed" })).toEqual({ kind: "changed", banner: CHECKOUT_CHANGED });
+  expect(CHECKOUT_CHANGED).toBe("This checkout has changed. Reload the page to see the latest details.");
 });

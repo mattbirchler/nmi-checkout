@@ -110,3 +110,18 @@ test("a saved card submission carries the surcharge and no BIN", () => {
   expect(body.surcharge).toBe(62);
   expect("bin" in body).toBe(false);
 });
+
+test("the pay body carries the total the page shows, before any surcharge", () => {
+  const fixed = checkout({ charge: { type: "fixed", amount: 2500 } });
+  expect((toPayBody(initialValues(fixed), fixed, { attemptId, paymentToken: "tok", surcharge: 62 }) as any).expectedTotal).toBe(2500);
+  const items = checkout({ charge: { type: "items", items: [{ name: "Mug", unitAmount: 1200, quantity: 2 }], tax: 198, shipping: 500 } });
+  expect((toPayBody(initialValues(items), items, { attemptId, paymentToken: "tok" }) as any).expectedTotal).toBe(3098);
+  const sub = checkout({ charge: { type: "subscription", amount: 1900, interval: "month" } });
+  expect((toPayBody(initialValues(sub), sub, { attemptId, paymentToken: "tok" }) as any).expectedTotal).toBe(1900);
+  const custom = checkout({ charge: { type: "custom", minimum: 500 } });
+  expect((toPayBody({ ...initialValues(custom), amountText: "12.34" }, custom, { attemptId, paymentToken: "tok" }) as any).expectedTotal).toBe(1234);
+  // No total is on screen for an amount that is missing or too small. The body still passes the schema, for the page's own field check.
+  const none = toPayBody({ ...initialValues(custom), amountText: "2" }, custom, { attemptId, paymentToken: "tok" }) as any;
+  expect(none.expectedTotal).toBe(0);
+  expect(payBodySchema.safeParse(none).success).toBe(true);
+});

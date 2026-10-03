@@ -25,6 +25,19 @@ export function initialValues(c: PublicCheckout): FormValues {
   };
 }
 
+/**
+  The total on the page before any surcharge, in cents: the same sum the summary and the pay button are drawn
+  from. Zero while a custom amount is missing or out of range, when no total is on screen.
+*/
+function shownTotal(c: PublicCheckout, customAmount: number | null): number {
+  try {
+    return computeTotals(c.charge, customAmount ?? undefined).total;
+  } catch (e) {
+    if (e instanceof AmountError) return 0;
+    throw e;
+  }
+}
+
 export function toPayBody(
   v: FormValues, c: PublicCheckout,
   extra: {
@@ -40,6 +53,7 @@ export function toPayBody(
   const card = extra.card && { brand: extra.card.brand, last4: extra.card.last4 };
   return {
     attemptId: extra.attemptId,
+    expectedTotal: shownTotal(c, amount),
     ...(useSaved ? { useSavedCard: true } : { paymentToken: extra.paymentToken, card, ...(bin ? { bin } : {}) }),
     surcharge: extra.surcharge ?? 0,
     saveCard: !useSaved && c.offerSave && v.saveCard,

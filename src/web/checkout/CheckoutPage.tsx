@@ -5,7 +5,7 @@ import { themeVars } from "./theme";
 import { useGoogleFont } from "./useGoogleFont";
 import { fieldErrors, initialValues, toPayBody, type FormValues } from "./formState";
 import { submitPayment } from "./api";
-import { payOutcome, TOTAL_CHANGED, type PayOutcome } from "./payOutcome";
+import { CHECKOUT_CHANGED, payOutcome, TOTAL_CHANGED, type PayOutcome } from "./payOutcome";
 import { SURCHARGE_UNCONFIRMED, confirmDetail, gaveUp, queuedClick, seenAtClick, shownSurcharge } from "./surchargeState";
 import { useSurcharge } from "./useSurcharge";
 import { attemptStore, sessionAttemptStorage } from "./attemptStore";
@@ -26,10 +26,11 @@ type Phase = "ready" | "processing" | "success" | "blocked";
 
 const PER = { week: "per week", month: "per month", year: "per year" } as const;
 
-/** What the notice above the pay button says. A `notice` asks for a second look and is not an error. */
-type Banner = { text: string; detail?: string; notice?: true };
-
-const CHECKOUT_CHANGED = "This checkout has changed. Reload the page to see the current total.";
+/**
+  What the notice above the pay button says. A `notice` asks for a second look and is not an error. `reload`
+  adds a button that loads the page again, for a checkout that is no longer the one on screen.
+*/
+type Banner = { text: string; detail?: string; notice?: true; reload?: true };
 
 type Props = {
   checkout: PublicCheckout;
@@ -227,7 +228,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
         // Nothing was charged. The attempt id is kept: the same attempt goes again once the customer has seen the new total.
         if (base === null || outcome.total !== base + outcome.surcharge) {
           // The server is charging for something other than what this page shows, so the page cannot show its total.
-          setBanner({ text: CHECKOUT_CHANGED });
+          setBanner({ text: CHECKOUT_CHANGED, reload: true });
           setPhase("blocked");
           return;
         }
@@ -243,6 +244,11 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
         setTimeout(() => { location.assign(receiptUrl); }, 700);
         return;
       }
+      case "changed":
+        // Nothing was charged. What is on screen is out of date, so the form stays locked until the page is loaded again.
+        setBanner({ text: outcome.banner, reload: true });
+        setPhase("blocked");
+        return;
       case "blocked":
         // The charge may have gone through. The attempt id is kept, here and across a reload, and the form stays locked.
         setBanner({ text: outcome.banner });
@@ -373,30 +379,34 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                       <Consents consents={content.consents} {...form} />
                     </section>
                   )}
-
-                  <div className="checkout-section checkout-pay" data-slot="pay" inert={preview}>
-                    {banner && (
-                      <div className="pay-banner" role="alert" tabIndex={-1} ref={bannerRef} data-tone={banner.notice ? "notice" : undefined}>
-                        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                          <path d="M8 4.75v3.75M8 11v.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                        </svg>
-                        <p>
-                          {banner.text}
-                          {banner.detail && <span className="pay-banner-detail">{banner.detail}</span>}
-                        </p>
-                      </div>
-                    )}
-                    <PayButton
-                      state={phase === "blocked" ? "ready" : phase}
-                      label={payLabel}
-                      disabled={phase === "blocked"}
-                      checking={surcharge.pending}
-                    />
-                    {/* Says the surcharge and the new total once, after they settle. */}
-                    <p className="visually-hidden" aria-live="polite">{surcharge.spoken}</p>
-                  </div>
                 </fieldset>
+
+                {/* Outside the fieldset, so the banner's Reload button still works while the fields are locked. */}
+                <div className="checkout-section checkout-pay" data-slot="pay" inert={preview}>
+                  {banner && (
+                    <div className="pay-banner" role="alert" tabIndex={-1} ref={bannerRef} data-tone={banner.notice ? "notice" : undefined}>
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                        <path d="M8 4.75v3.75M8 11v.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                      </svg>
+                      <p>
+                        {banner.text}
+                        {banner.detail && <span className="pay-banner-detail">{banner.detail}</span>}
+                        {banner.reload && (
+                          <button type="button" className="text-button pay-banner-action" onClick={() => location.reload()}>Reload</button>
+                        )}
+                      </p>
+                    </div>
+                  )}
+                  <PayButton
+                    state={phase === "blocked" ? "ready" : phase}
+                    label={payLabel}
+                    disabled={phase === "blocked"}
+                    checking={surcharge.pending}
+                  />
+                  {/* Says the surcharge and the new total once, after they settle. */}
+                  <p className="visually-hidden" aria-live="polite">{surcharge.spoken}</p>
+                </div>
               </form>
             )}
 

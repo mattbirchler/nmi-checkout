@@ -12,6 +12,7 @@ const UNKNOWN = "We couldn't confirm whether your payment went through. Please c
 const IN_PROGRESS = "This payment is already being processed.";
 
 const SURCHARGE_CHANGED = "The total changed. Review it and confirm your payment.";
+const CHECKOUT_CHANGED = "This checkout has changed. Reload the page to see the latest details.";
 
 type Result = { status: number; body: PayResponse };
 
@@ -204,6 +205,12 @@ export async function handlePay(
     errors.push({ field: "customAmount", message: e.message });
   }
   if (errors.length || !totals) return { status: 422, body: { status: "invalid", errors } };
+
+  // The checkout can be edited while a customer has it open. `expectedTotal` is the total their page showed, and
+  // it is only compared here: the amount charged is always `totals`, worked out above from the stored checkout,
+  // and no other total from the browser is read at all. On a difference nothing is quoted, stored or charged,
+  // so the attempt is still free to pay once the page has been reloaded.
+  if (body.expectedTotal !== totals.total) return { status: 409, body: { status: "checkout_changed", message: CHECKOUT_CHANGED } };
 
   // The surcharge is the server's own quote, on the amount it computed. A saved card is quoted on the vault's BIN,
   // whatever the browser sent. Where surcharging does not apply nothing is asked and the surcharge is zero.
