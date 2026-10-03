@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { PublicCheckout } from "../shared/public";
 import { fetchPublicCheckout } from "./checkout/api";
 import { CheckoutPage } from "./checkout/CheckoutPage";
+import { ReceiptPage } from "./checkout/ReceiptPage";
 import { Unavailable } from "./checkout/Unavailable";
 
 type Route =
@@ -61,8 +62,7 @@ export function App() {
     case "checkout":
       return <CheckoutRoute id={route.id} />;
     case "receipt":
-      // Task 11 replaces this with the receipt page.
-      return <main className="notice-page" data-route="receipt" />;
+      return <ReceiptPage checkoutId={route.id} paymentId={new URLSearchParams(location.search).get("payment")} />;
     case "home":
       return (
         <div className="notice-page">
