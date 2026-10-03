@@ -92,7 +92,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
               {content.links.length > 0 && (
                 <nav className="checkout-links" aria-label="Policies">
                   {content.links.map((l) => (
-                    <a key={l.url + l.label} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>
+                    <a key={l.url + l.label} href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>
                   ))}
                 </nav>
               )}

@@ -1,8 +1,11 @@
 /*
   Checkout page components.
 
-  Everything is scoped under .checkout (or .notice-page for the unbranded pages) so the
-  same component can render inside the builder's preview pane. Breakpoints are container
+  Every checkout rule is scoped under the .checkout root so the same component can render
+  inside the builder's preview pane without leaking into or out of the host page. Rules that
+  do not start with .checkout carry a :where(.checkout) prefix, which scopes them without
+  adding specificity. The unbranded pages (.notice-page, .notice-card, .skeleton) render
+  outside a .checkout root, so section 8 is deliberately unscoped. Breakpoints are container
   queries on the .checkout root, so the narrow layout also applies in a narrow pane.
 
   Sections
@@ -56,7 +59,7 @@
 
 /* ---------- 2. Test ribbon ---------- */
 
-.test-ribbon {
+:where(.checkout) .test-ribbon {
   flex: none;
   padding: 6px var(--space-4);
   background: #FFF1CC;
@@ -75,29 +78,29 @@
 
 /* ---------- 3. Frame: narrow (single column) base ---------- */
 
-.checkout-frame {
+:where(.checkout) .checkout-frame {
   flex: 1;
   display: flex;
   flex-direction: column;
 }
 
-.checkout-summary {
+:where(.checkout) .checkout-summary {
   background: var(--surface);
   border-bottom: 1px solid var(--hairline);
   color: var(--summary-text);
 }
 
-.checkout-summary-inner,
-.checkout-form-inner {
+:where(.checkout) .checkout-summary-inner,
+:where(.checkout) .checkout-form-inner {
   width: 100%;
   max-width: calc(var(--card-centered) + 2 * var(--space-5));
   margin-inline: auto;
   padding-inline: var(--space-5);
 }
-.checkout-summary-inner { padding-block: var(--space-5) var(--space-4); }
-.checkout-form-inner { padding-block: var(--space-5) var(--space-6); }
+:where(.checkout) .checkout-summary-inner { padding-block: var(--space-5) var(--space-4); }
+:where(.checkout) .checkout-form-inner { padding-block: var(--space-5) var(--space-6); }
 
-.checkout-form { flex: 1; background: var(--bg); }
+:where(.checkout) .checkout-form { flex: 1; background: var(--bg); }
 
 /* The split layout keeps its brand panel on narrow screens, as the bar at the top. */
 .checkout[data-layout="split"] .checkout-summary {
@@ -110,13 +113,13 @@
 
 /* ---------- 4. Identity: logo, headline, description ---------- */
 
-.checkout-identity {
+:where(.checkout) .checkout-identity {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
 }
-.checkout-logo {
+:where(.checkout) .checkout-logo {
   flex: none;
   display: block;
   max-height: 32px;
@@ -124,7 +127,7 @@
   object-fit: contain;
   border-radius: min(var(--radius), 6px);
 }
-.checkout-headline {
+:where(.checkout) .checkout-headline {
   min-width: 0;
   font-size: var(--text-title);
   font-weight: var(--weight-semibold);
@@ -133,7 +136,7 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.checkout-description {
+:where(.checkout) .checkout-description {
   margin-top: var(--space-1);
   color: var(--summary-muted);
   font-size: var(--text-label);
@@ -146,28 +149,28 @@
   overflow: hidden;
 }
 /* Opening the details also shows the full description. */
-.checkout-summary-inner:has(.summary-bar[open]) .checkout-description { display: block; }
-.checkout-identity + .summary,
-.checkout-description + .summary { margin-top: var(--space-3); }
+:where(.checkout) .checkout-summary-inner:has(.summary-bar[open]) .checkout-description { display: block; }
+:where(.checkout) .checkout-identity + .summary,
+:where(.checkout) .checkout-description + .summary { margin-top: var(--space-3); }
 
 /* ---------- 5. Summary ---------- */
 
-.summary { color: var(--summary-text); }
+:where(.checkout) .summary { color: var(--summary-text); }
 
 /* Shown per layout and width; see section 7. */
-.summary-oneline,
-.summary-hero,
-.summary-inline { display: none; }
+:where(.checkout) .summary-oneline,
+:where(.checkout) .summary-hero,
+:where(.checkout) .summary-inline { display: none; }
 
 /* A custom checkout has no bar until an amount is entered, so its description stays visible. */
-.summary[data-charge="custom"] .summary-hero { display: block; }
-.summary-custom { margin-top: var(--space-3); }
+:where(.checkout) .summary[data-charge="custom"] .summary-hero { display: block; }
+:where(.checkout) .summary-custom { margin-top: var(--space-3); }
 
-.summary-hero-label {
+:where(.checkout) .summary-hero-label {
   color: var(--summary-muted);
   overflow-wrap: anywhere;
 }
-.summary-hero-amount {
+:where(.checkout) .summary-hero-amount {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -178,20 +181,20 @@
   line-height: var(--leading-tight);
   letter-spacing: -0.025em;
 }
-.summary-per {
+:where(.checkout) .summary-per {
   color: var(--summary-muted);
   font-size: var(--text-body);
   font-weight: var(--weight-regular);
   letter-spacing: 0;
 }
-.summary-note {
+:where(.checkout) .summary-note {
   margin-top: var(--space-2);
   color: var(--summary-muted);
   font-size: var(--text-label);
 }
 
 /* Narrow: total bar with a Details toggle */
-.summary-bar > summary {
+:where(.checkout) .summary-bar > summary {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -203,12 +206,12 @@
   border-radius: min(var(--radius), 8px);
   -webkit-tap-highlight-color: transparent;
 }
-.summary-bar > summary::-webkit-details-marker { display: none; }
-.summary-bar > summary:focus-visible {
+:where(.checkout) .summary-bar > summary::-webkit-details-marker { display: none; }
+:where(.checkout) .summary-bar > summary:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--summary-text) 35%, transparent);
   outline-offset: 2px;
 }
-.summary-bar-total {
+:where(.checkout) .summary-bar-total {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -218,7 +221,7 @@
   line-height: var(--leading-tight);
   letter-spacing: -0.02em;
 }
-.summary-bar-toggle {
+:where(.checkout) .summary-bar-toggle {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -227,63 +230,63 @@
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
 }
-.summary-bar-toggle svg { transition: rotate var(--duration) var(--ease-out); }
-.summary-bar[open] .summary-bar-toggle svg { rotate: 180deg; }
-.summary-bar > summary:hover .summary-bar-toggle { color: var(--summary-text); }
+:where(.checkout) .summary-bar-toggle svg { transition: rotate var(--duration) var(--ease-out); }
+:where(.checkout) .summary-bar[open] .summary-bar-toggle svg { rotate: 180deg; }
+:where(.checkout) .summary-bar > summary:hover .summary-bar-toggle { color: var(--summary-text); }
 
-.summary-bar .summary-breakdown {
+:where(.checkout) .summary-bar .summary-breakdown {
   margin-top: var(--space-2);
   padding-block: var(--space-4) var(--space-2);
   border-top: 1px solid var(--summary-border);
 }
 
 /* Lines and totals */
-.summary-lines,
-.summary-totals {
+:where(.checkout) .summary-lines,
+:where(.checkout) .summary-totals {
   display: grid;
   gap: var(--space-3);
 }
-.summary-lines + .summary-totals {
+:where(.checkout) .summary-lines + .summary-totals {
   margin-top: var(--space-4);
   padding-top: var(--space-4);
   border-top: 1px solid var(--summary-border);
 }
-.summary-totals { gap: var(--space-2); }
+:where(.checkout) .summary-totals { gap: var(--space-2); }
 
-.summary-row {
+:where(.checkout) .summary-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-5);
 }
-.summary-row dt { min-width: 0; overflow-wrap: anywhere; }
-.summary-row dd { flex: none; white-space: nowrap; }
-.summary-row-label { font-weight: var(--weight-medium); }
-.summary-row-detail {
+:where(.checkout) .summary-row dt { min-width: 0; overflow-wrap: anywhere; }
+:where(.checkout) .summary-row dd { flex: none; white-space: nowrap; }
+:where(.checkout) .summary-row-label { font-weight: var(--weight-medium); }
+:where(.checkout) .summary-row-detail {
   display: block;
   color: var(--summary-muted);
   font-size: var(--text-label);
   font-weight: var(--weight-regular);
 }
-.summary-row[data-kind="sub"] { color: var(--summary-muted); }
-.summary-row[data-kind="sub"] .summary-row-label { font-weight: var(--weight-regular); }
-.summary-row[data-kind="total"] {
+:where(.checkout) .summary-row[data-kind="sub"] { color: var(--summary-muted); }
+:where(.checkout) .summary-row[data-kind="sub"] .summary-row-label { font-weight: var(--weight-regular); }
+:where(.checkout) .summary-row[data-kind="total"] {
   margin-top: var(--space-2);
   font-weight: var(--weight-semibold);
 }
-.summary-row[data-kind="total"] .summary-row-label { font-weight: var(--weight-semibold); }
+:where(.checkout) .summary-row[data-kind="total"] .summary-row-label { font-weight: var(--weight-semibold); }
 
 /* ---------- 6. Form column, pay button, footer ---------- */
 
-.checkout-fields {
+:where(.checkout) .checkout-fields {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
 }
 /* Slots for later tasks take no space until they have content. */
-.checkout-section:empty { display: none; }
+:where(.checkout) .checkout-section:empty { display: none; }
 
-.checkout-blocks {
+:where(.checkout) .checkout-blocks {
   display: grid;
   gap: var(--space-3);
   color: var(--muted);
@@ -292,7 +295,7 @@
   white-space: pre-line;
 }
 
-.checkout-closed {
+:where(.checkout) .checkout-closed {
   padding: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -300,7 +303,7 @@
   color: var(--text);
 }
 
-.pay-button {
+:where(.checkout) .pay-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -321,12 +324,12 @@
     0 1px 2px color-mix(in srgb, var(--brand) 30%, transparent);
   transition: background-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
-.pay-button:hover:not(:disabled) { background: var(--brand-hover); }
-.pay-button:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--focus-ring), inset 0 0 0 1px color-mix(in oklab, var(--brand) 82%, black); }
-.pay-button:disabled { cursor: default; }
-.pay-button-full { display: none; }
+:where(.checkout) .pay-button:hover:not(:disabled) { background: var(--brand-hover); }
+:where(.checkout) .pay-button:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--focus-ring), inset 0 0 0 1px color-mix(in oklab, var(--brand) 82%, black); }
+:where(.checkout) .pay-button:disabled { cursor: default; }
+:where(.checkout) .pay-button-full { display: none; }
 
-.checkout-footer {
+:where(.checkout) .checkout-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -336,48 +339,48 @@
   color: var(--muted);
   font-size: var(--text-label);
 }
-.checkout-links {
+:where(.checkout) .checkout-links {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
 }
-.checkout-links a {
+:where(.checkout) .checkout-links a {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-underline-offset: 3px;
   transition: color var(--duration-fast) var(--ease-out);
 }
-.checkout-links a:hover { color: var(--text); }
-.checkout-links a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
-.checkout-powered strong { color: var(--text); font-weight: var(--weight-semibold); letter-spacing: 0.02em; }
+:where(.checkout) .checkout-links a:hover { color: var(--text); }
+:where(.checkout) .checkout-links a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+:where(.checkout) .checkout-powered strong { color: var(--text); font-weight: var(--weight-semibold); letter-spacing: 0.02em; }
 
 /* ---------- 7. Wide layouts (900px and up) ---------- */
 
 @container checkout (min-width: 900px) {
   /* Shared: the bar gives way to the full summary. */
-  .summary-bar { display: none; }
-  .summary-hero,
-  .summary-inline { display: block; }
+  :where(.checkout) .summary-bar { display: none; }
+  :where(.checkout) .summary-hero,
+  :where(.checkout) .summary-inline { display: block; }
 
-  .checkout-headline { font-size: var(--text-title); }
-  .checkout-description {
+  :where(.checkout) .checkout-headline { font-size: var(--text-title); }
+  :where(.checkout) .checkout-description {
     display: block;
     margin-top: var(--space-2);
     font-size: var(--text-body);
   }
-  .checkout-identity + .summary,
-  .checkout-description + .summary { margin-top: var(--space-6); }
+  :where(.checkout) .checkout-identity + .summary,
+  :where(.checkout) .checkout-description + .summary { margin-top: var(--space-6); }
 
-  .summary-row[data-kind="total"] { margin-top: var(--space-3); }
-  .summary-row[data-kind="total"] dd {
+  :where(.checkout) .summary-row[data-kind="total"] { margin-top: var(--space-3); }
+  :where(.checkout) .summary-row[data-kind="total"] dd {
     font-size: var(--text-amount-sm);
     line-height: var(--leading-tight);
     letter-spacing: -0.02em;
   }
 
   /* Long orders scroll inside the list so the total stays in view. */
-  .summary-inline .summary-lines {
+  :where(.checkout) .summary-inline .summary-lines {
     max-height: 348px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -387,7 +390,7 @@
     margin-right: calc(-1 * var(--space-3));
   }
   /* A soft fade at the bottom edge shows there is more to scroll. The padding lets the last line clear it. */
-  .summary-inline .summary-lines[data-long] {
+  :where(.checkout) .summary-inline .summary-lines[data-long] {
     padding-bottom: var(--space-5);
     mask-image: linear-gradient(to bottom, black calc(100% - var(--space-6)), transparent);
   }
@@ -529,14 +532,14 @@
 /* ---------- 9. Motion ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
-  .checkout-frame { animation: checkout-enter var(--duration) var(--ease-out) both; }
+  :where(.checkout) .checkout-frame { animation: checkout-enter var(--duration) var(--ease-out) both; }
 
-  .summary-bar::details-content {
+  :where(.checkout) .summary-bar::details-content {
     block-size: 0;
     overflow: clip;
     transition: block-size var(--duration) var(--ease-out), content-visibility var(--duration) allow-discrete;
   }
-  .summary-bar[open]::details-content { block-size: auto; }
+  :where(.checkout) .summary-bar[open]::details-content { block-size: auto; }
 
   .skeleton-bar,
   .skeleton-block { animation: skeleton-pulse 1.2s ease-in-out infinite alternate; }
