@@ -663,7 +663,7 @@
 /* ---------- Template picker ---------- */
 
 :where(.merchant) .picker {
-  width: min(480px, calc(100vw - 32px));
+  width: min(600px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
   padding: 0;
   border: 0;
@@ -700,31 +700,29 @@
   color: var(--m-muted);
 }
 
-/* One question, four answers: a short list read top to bottom, not a gallery to compare. */
+/* One question, four answers. Each answer leads with its words; the sketch above them only tells them apart. */
 :where(.merchant) .picker-choices {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
 }
 
 :where(.merchant) .choice {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 14px;
-  min-height: 68px;
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--m-border);
   border-radius: var(--m-radius);
   background: var(--m-panel);
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: box-shadow var(--duration) var(--ease-out), border-color var(--duration) var(--ease-out),
-    background-color var(--duration) var(--ease-out);
+  transition: box-shadow var(--duration) var(--ease-out), border-color var(--duration) var(--ease-out);
 }
 :where(.merchant) .choice:hover {
   border-color: var(--m-border-strong);
-  background: var(--m-canvas);
+  box-shadow: var(--m-shadow-raised);
 }
 :where(.merchant) .choice:focus-visible,
 :where(.merchant) .choice[data-creating] {
@@ -737,43 +735,99 @@
   pointer-events: none;
 }
 
-:where(.merchant) .choice-icon {
+/* The sketch: a small white sheet on a tint of the answer's own color. */
+:where(.merchant) .choice-art {
+  --art: #2B3A67;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  background: rgb(11 95 255 / 0.08);
-  color: var(--m-accent);
+  height: 104px;
+  background: color-mix(in srgb, var(--art) 9%, white);
+  color: var(--art);
+}
+:where(.merchant) .choice-art[data-kind="order"] { --art: #1F7A4D; }
+:where(.merchant) .choice-art[data-kind="invoice"] { --art: #2B3A67; }
+:where(.merchant) .choice-art[data-kind="donation"] { --art: #C2452D; }
+:where(.merchant) .choice-art[data-kind="membership"] { --art: #7A4FD6; }
+
+:where(.merchant) .art-sheet {
+  display: grid;
+  align-content: center;
+  width: 148px;
+  height: 72px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 6px 16px -6px color-mix(in srgb, var(--art) 40%, transparent);
+  font-size: 11px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  transition: transform var(--duration) var(--ease-out);
+}
+:where(.merchant) .choice:hover .art-sheet { transform: translateY(-2px); }
+:where(.merchant) .art-sheet :is(em, i, b) { font-style: normal; font-weight: var(--weight-medium); }
+
+:where(.merchant) .art-rows { display: grid; gap: 6px; }
+:where(.merchant) .art-rows > span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+:where(.merchant) .art-rows i {
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--art) 22%, white);
+}
+:where(.merchant) .art-rows em { color: var(--m-muted); }
+:where(.merchant) .art-rows .art-total {
+  padding-top: 6px;
+  border-top: 1px solid var(--m-border);
+}
+:where(.merchant) .art-rows .art-total :is(b, em) { color: var(--art); font-weight: var(--weight-semibold); }
+
+:where(.merchant) .art-amount { display: grid; gap: 3px; justify-items: center; }
+:where(.merchant) .art-amount strong {
+  font-size: 20px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.02em;
+}
+:where(.merchant) .art-amount small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--m-muted);
+  font-size: 11px;
+}
+:where(.merchant) .art-amount small svg { color: var(--art); }
+
+:where(.merchant) .art-chips { display: flex; justify-content: center; gap: 5px; }
+:where(.merchant) .art-chips em {
+  padding: 5px 6px;
+  border: 1px solid var(--m-border);
+  border-radius: 6px;
+  color: var(--m-muted);
+}
+:where(.merchant) .art-chips em[data-on] {
+  border-color: var(--art);
+  background: var(--art);
+  color: white;
 }
 
 :where(.merchant) .choice-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+  padding: var(--space-3) 14px 14px;
 }
 :where(.merchant) .choice-label {
   font-size: var(--text-body);
   font-weight: var(--weight-semibold);
+  text-wrap: balance;
 }
 :where(.merchant) .choice-description {
   color: var(--m-muted);
   font-size: var(--m-text-ui);
   line-height: var(--leading-snug);
-}
-
-:where(.merchant) .choice-go {
-  color: var(--m-faint, var(--m-muted));
-  transition: transform var(--duration) var(--ease-out), color var(--duration) var(--ease-out);
-}
-:where(.merchant) .choice:hover .choice-go,
-:where(.merchant) .choice:focus-visible .choice-go {
-  color: var(--m-text);
-  transform: translateX(2px);
+  text-wrap: pretty;
 }
 
 :where(.merchant) .choice-loading {
-  display: block;
+  height: 184px;
   border-color: transparent;
   background: linear-gradient(100deg, #EAECEF 30%, #F1F3F5 50%, #EAECEF 70%) 0 0 / 300% 100%;
   animation: merchant-shimmer 1.4s linear infinite;
@@ -2883,6 +2937,14 @@
 @media (max-width: 600px) {
   :where(.merchant) { --m-gutter: 16px; }
   :where(.merchant) .page { padding-top: var(--space-5); }
+  :where(.merchant) .picker-choices { grid-template-columns: minmax(0, 1fr); }
+  :where(.merchant) .choice { flex-direction: row; align-items: stretch; }
+  :where(.merchant) .choice-art { flex: none; width: 124px; height: auto; min-height: 88px; }
+  :where(.merchant) .art-sheet { width: 104px; height: 60px; padding: 0 8px; font-size: 10px; }
+  :where(.merchant) .art-amount strong { font-size: 16px; }
+  :where(.merchant) .art-chips em { padding: 3px; border-radius: 5px; }
+  :where(.merchant) .art-chips { gap: 3px; }
+  :where(.merchant) .choice-text { justify-content: center; padding: var(--space-3); }
   :where(.merchant) .picker-body { padding: 20px var(--space-4) var(--space-4); }
   :where(.merchant) .empty { padding-block: var(--space-7); }
 }

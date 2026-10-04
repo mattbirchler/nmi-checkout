@@ -10,37 +10,42 @@ const CloseIcon = () => (
   </svg>
 );
 
-const icon = { width: 20, height: 20, viewBox: "0 0 20 20", fill: "none", "aria-hidden": true } as const;
-const line = { stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+const Repeat = () => (
+  <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M4.5 8.5a5.5 5.5 0 0 1 9.7-2.8L15.5 7M15.5 3.8V7h-3.2M15.5 11.5a5.5 5.5 0 0 1-9.7 2.8L4.5 13M4.5 16.2V13h3.2"
+      stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 /**
  * How each starting point is offered: as an answer to "What are you taking payment for?", in the merchant's own
- * words, most common first. The template's label stays the new checkout's name.
+ * words, most common first. The template's label stays the new checkout's name. The picture is a sketch of what
+ * the customer is asked to pay, not a preview of a real page: just enough to tell the four apart at a glance.
  */
-const ANSWERS: { key: MerchantTemplate["key"]; answer: string; detail: string; icon: React.ReactNode }[] = [
+const ANSWERS: { key: MerchantTemplate["key"]; answer: string; detail: string; art: React.ReactNode }[] = [
   {
     key: "order", answer: "I'm selling products", detail: "Items with prices, tax and shipping.",
-    icon: <svg {...icon}><path d="M4.5 7h11l-.8 9.2a1 1 0 0 1-1 .8H6.3a1 1 0 0 1-1-.8L4.5 7z" {...line} /><path d="M7.5 9V6a2.5 2.5 0 0 1 5 0v3" {...line} /></svg>,
+    art: (
+      <span className="art-rows">
+        <span><i style={{ width: "62%" }} /><em>$28.00</em></span>
+        <span><i style={{ width: "44%" }} /><em>$18.00</em></span>
+        <span className="art-total"><b>Total</b><em>$46.00</em></span>
+      </span>
+    ),
   },
   {
     key: "invoice", answer: "I'm taking an invoice payment", detail: "A set amount for work you have billed.",
-    icon: <svg {...icon}><path d="M6 3h6l3 3v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" {...line} /><path d="M8 9.5h4M8 12.5h4" {...line} /></svg>,
+    art: <span className="art-amount"><small>Invoice 1042</small><strong>$485.00</strong></span>,
   },
   {
     key: "donation", answer: "I'm accepting donations", detail: "Supporters choose how much to give.",
-    icon: <svg {...icon}><path d="M10 16s-5.5-3.2-5.5-7.2A3 3 0 0 1 10 7.2a3 3 0 0 1 5.5 1.6C15.5 12.8 10 16 10 16z" {...line} /></svg>,
+    art: <span className="art-chips"><em>$25</em><em data-on="">$50</em><em>$100</em></span>,
   },
   {
     key: "membership", answer: "I'm selling a membership", detail: "A recurring charge, such as monthly dues.",
-    icon: <svg {...icon}><path d="M4.5 8.5a5.5 5.5 0 0 1 9.7-2.800L15.5 7" {...line} /><path d="M15.5 3.800V7h-3.2" {...line} /><path d="M15.5 11.500a5.5 5.5 0 0 1-9.7 2.800L4.5 13" {...line} /><path d="M4.5 16.200V13h3.2" {...line} /></svg>,
+    art: <span className="art-amount"><strong>$29.00</strong><small><Repeat />every month</small></span>,
   },
 ];
-
-const Chevron = () => (
-  <svg className="choice-go" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
 
 /**
  * The "New checkout" dialog: one question with four answers. Choosing one creates the checkout and opens its builder.
@@ -132,12 +137,13 @@ export function TemplatePicker({ open, onClose }: Props) {
                     data-creating={creating === t.key ? "" : undefined}
                     onClick={() => choose(t)}
                   >
-                    <span className="choice-icon">{a.icon}</span>
+                    <span className="choice-art" data-kind={a.key} aria-hidden="true">
+                      <span className="art-sheet">{a.art}</span>
+                    </span>
                     <span className="choice-text">
                       <span className="choice-label">{creating === t.key ? "Creating…" : a.answer}</span>
                       <span className="choice-description">{a.detail}</span>
                     </span>
-                    <Chevron />
                   </button>
                 )];
               })}
