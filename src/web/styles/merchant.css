@@ -663,7 +663,7 @@
 /* ---------- Template picker ---------- */
 
 :where(.merchant) .picker {
-  width: min(720px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
   padding: 0;
   border: 0;
@@ -700,27 +700,31 @@
   color: var(--m-muted);
 }
 
+/* One question, four answers: a short list read top to bottom, not a gallery to compare. */
 :where(.merchant) .picker-choices {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 :where(.merchant) .choice {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
   border: 1px solid var(--m-border);
   border-radius: var(--m-radius);
   background: var(--m-panel);
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: box-shadow var(--duration) var(--ease-out), border-color var(--duration) var(--ease-out);
+  transition: box-shadow var(--duration) var(--ease-out), border-color var(--duration) var(--ease-out),
+    background-color var(--duration) var(--ease-out);
 }
 :where(.merchant) .choice:hover {
   border-color: var(--m-border-strong);
-  box-shadow: var(--m-shadow-raised);
+  background: var(--m-canvas);
 }
 :where(.merchant) .choice:focus-visible,
 :where(.merchant) .choice[data-creating] {
@@ -732,25 +736,44 @@
   opacity: 0.45;
   pointer-events: none;
 }
-:where(.merchant) .choice .thumb { height: 120px; }
-:where(.merchant) .choice .thumb-sheet { top: 18px; }
+
+:where(.merchant) .choice-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: rgb(11 95 255 / 0.08);
+  color: var(--m-accent);
+}
 
 :where(.merchant) .choice-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: var(--space-3) 14px 14px;
+  gap: 1px;
 }
-:where(.merchant) .choice-label { font-weight: var(--weight-semibold); }
+:where(.merchant) .choice-label {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
 :where(.merchant) .choice-description {
   color: var(--m-muted);
   font-size: var(--m-text-ui);
   line-height: var(--leading-snug);
-  text-wrap: pretty;
+}
+
+:where(.merchant) .choice-go {
+  color: var(--m-faint, var(--m-muted));
+  transition: transform var(--duration) var(--ease-out), color var(--duration) var(--ease-out);
+}
+:where(.merchant) .choice:hover .choice-go,
+:where(.merchant) .choice:focus-visible .choice-go {
+  color: var(--m-text);
+  transform: translateX(2px);
 }
 
 :where(.merchant) .choice-loading {
-  height: 204px;
+  display: block;
   border-color: transparent;
   background: linear-gradient(100deg, #EAECEF 30%, #F1F3F5 50%, #EAECEF 70%) 0 0 / 300% 100%;
   animation: merchant-shimmer 1.4s linear infinite;
@@ -2860,7 +2883,6 @@
 @media (max-width: 600px) {
   :where(.merchant) { --m-gutter: 16px; }
   :where(.merchant) .page { padding-top: var(--space-5); }
-  :where(.merchant) .picker-choices { grid-template-columns: minmax(0, 1fr); }
   :where(.merchant) .picker-body { padding: 20px var(--space-4) var(--space-4); }
   :where(.merchant) .empty { padding-block: var(--space-7); }
 }
