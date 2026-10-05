@@ -19,7 +19,7 @@ if (hosting.error) {
   process.exit(1);
 }
 for (const warning of hosting.warnings) console.warn(warning);
-const hosted = hosting.origin ? { origin: hosting.origin } : undefined;
+const hosted = hosting.origin ? { origin: hosting.origin, clientIpHeader: hosting.clientIpHeader } : undefined;
 
 mkdirSync(hosting.dataDir, { recursive: true });
 const db = createDb(join(hosting.dataDir, "checkout.sqlite"));

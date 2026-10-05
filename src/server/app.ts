@@ -13,7 +13,7 @@ import { createSecretBox } from "./secretBox";
 import { createWorkspaces, type KeySummary, type Mode, type Workspaces } from "./workspaces";
 import { seedWorkspace } from "./seed";
 import { GatewayUnreachable } from "./gateway";
-import { customerIp, isLoopback } from "./client";
+import { customerIp, isLoopback, looksLikeAddress } from "./client";
 import { createRateLimiter, type RateLimiter } from "./rateLimit";
 import { cachedVaultLookup, type VaultLookup } from "./vaultCache";
 
@@ -27,10 +27,12 @@ export type Deps = {
   workspaces?: Workspaces;
   /**
     Set when the server is on the public internet, with the origin people reach it at. Each browser then has
-    its own workspace (keys and checkouts, found by a cookie), the caller's address is read from the proxy's
-    header, and the environment's keys are not used. Left out, the server is someone's own computer.
+    its own workspace (keys and checkouts, found by a cookie) and the environment's keys are not used. Left
+    out, the server is someone's own computer. `clientIpHeader` names the header in which the host's proxy
+    gives the caller's address. Set it only when a proxy that overwrites that header is the only way in:
+    anyone who can reach the server directly could otherwise write their own address.
   */
-  hosted?: { origin: string };
+  hosted?: { origin: string; clientIpHeader?: string | null };
   /** How long a surcharge quote may take before it counts as no surcharge. Left out, the pay code's own limit applies. */
   surchargeLimitMs?: number;
   /** The address a request came from, or null when it cannot be told. Left out, the server's own reading of the connection. */
@@ -55,7 +57,11 @@ export const QUOTES_PER_MINUTE = 30;
 export const KEY_SAVES_PER_MINUTE = 10;
 /** The most checkouts one hosted workspace may hold. */
 export const HOSTED_CHECKOUT_LIMIT = 200;
+/** The most workspaces a hosted server makes. Past it, new visitors are told the server is full. */
+export const HOSTED_WORKSPACE_LIMIT = 2000;
 export const WORKSPACE_COOKIE = "nmi_ws";
+/** The names a browser on the server's own machine reaches a local builder by. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** The checkout page should not wait on the gateway for a saved card: after this it loads with new card entry. */
 const SAVED_CARD_LIMIT_MS = 2_000;
 const TOO_MANY = "Too many attempts. Wait a minute and try again.";
@@ -131,9 +137,12 @@ export function createRoutes(deps: Deps) {
   const { db, gateway, keysFor } = deps;
   const now = deps.now ?? Date.now;
   const hosted = deps.hosted ?? null;
-  // Behind the host's proxy every connection comes from the proxy, which names the real caller in this header.
-  const clientAddress = deps.clientAddress ?? ((req: Request, server: Peer) =>
-    (hosted ? req.headers.get("x-real-ip") : null) ?? server.requestIP(req)?.address ?? null);
+  // Behind the host's proxy every connection comes from the proxy, which names the real caller in its header.
+  // A value that is not an address is not believed, and the connection's own is used.
+  const clientAddress = deps.clientAddress ?? ((req: Request, server: Peer) => {
+    const named = hosted?.clientIpHeader ? req.headers.get(hosted.clientIpHeader)?.trim() : null;
+    return looksLikeAddress(named) ? named : server.requestIP(req)?.address ?? null;
+  });
   const limits = deps.limits ?? {
     pay: createRateLimiter({ limit: PAY_PER_MINUTE, windowMs: 60_000, now }),
     quote: createRateLimiter({ limit: QUOTES_PER_MINUTE, windowMs: 60_000, now }),
@@ -159,7 +168,11 @@ export function createRoutes(deps: Deps) {
     if (req.method !== "GET" && origin && origin !== (hosted?.origin ?? new URL(req.url).origin))
       return { refused: Response.json({ error: "Not allowed from this origin" }, { status: 403 }) };
     if (hosted) return { workspace: workspaces.byToken(cookie(req, WORKSPACE_COOKIE)) };
-    return deps.allowRemoteBuilder || isLoopback(clientAddress(req, server)) ? { workspace: LOCAL_WORKSPACE } : { refused: builderOnly() };
+    if (deps.allowRemoteBuilder) return { workspace: LOCAL_WORKSPACE };
+    // The name the browser asked for must be this machine's too. Otherwise a page on another site whose name
+    // has been pointed at 127.0.0.1 would reach the builder over a loopback connection, as if it were its own.
+    const local = isLoopback(clientAddress(req, server)) && LOCAL_HOSTS.has(new URL(req.url).hostname);
+    return local ? { workspace: LOCAL_WORKSPACE } : { refused: builderOnly() };
   }
 
   /** Wraps a merchant route (the builder and everything it calls) so it is handed the caller's workspace, or never runs. */
@@ -215,7 +228,8 @@ export function createRoutes(deps: Deps) {
     const keys = keysOf(workspaceId, config.mode);
     if (!keys || !config.customer.vaultId) return null;
     const c = remembered
-      ? await lookUpVault(`${workspaceId}:${config.mode}`, keys.securityKey, config.customer.vaultId)
+      // The key is part of the scope, so replacing a workspace's keys does not leave the old account's card showing.
+      ? await lookUpVault(`${workspaceId}:${config.mode}:${keys.securityKey}`, keys.securityKey, config.customer.vaultId)
       : await gateway.getVaultCustomer(keys.securityKey, config.customer.vaultId);
     return c?.last4 ? { ...c, last4: c.last4 } : null;
   }
@@ -320,6 +334,8 @@ export function createRoutes(deps: Deps) {
         }
         const headers = new Headers();
         let workspace = known;
+        if (!workspace && db.countWorkspaces() >= HOSTED_WORKSPACE_LIMIT)
+          return Response.json({ error: "This server has no room for another workspace right now." }, { status: 503 });
         if (!workspace) {
           const made = workspaces.create();
           workspace = made.id;

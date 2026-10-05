@@ -59,13 +59,17 @@ export function createGateway(fetchImpl: typeof fetch = fetch) {
 
     /**
       Whether the gateway knows this security key. A query that reads nothing and charges nothing: it asks for a
-      vault customer that does not exist, and only a key the gateway rejects gets an error about the key back.
-      Throws GatewayUnreachable when the gateway could not be asked.
+      vault customer that does not exist. A known key gets an empty answer and a rejected one an error about
+      the key. Throws GatewayUnreachable when the gateway could not be asked, or complained about anything
+      else (being asked too often, say): that is no verdict on the key, and it must not pass for one.
     */
     async checkKey(securityKey: string): Promise<boolean> {
       const xml = await post("/api/query.php", form(securityKey, { report_type: "customer_vault", customer_vault_id: "key-check" }));
       if (!xml.includes("<nm_response>")) throw new GatewayUnreachable("unrecognized gateway response");
-      return !/API key|Authentication/i.test(xmlText(xml, "error_response") ?? "");
+      const error = xmlText(xml, "error_response");
+      if (!error) return true;
+      if (/API key|Authentication/i.test(error)) return false;
+      throw new GatewayUnreachable("the gateway could not check the key");
     },
 
     /**

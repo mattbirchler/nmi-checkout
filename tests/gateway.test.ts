@@ -96,8 +96,8 @@ test("a key check is a query that charges nothing, and tells a known key from an
 
   const unknown = createGateway(stub("<nm_response>\n\t<error_response>Specified API key not found REFID:1</error_response>\n</nm_response>"));
   expect(await unknown.checkKey("nope")).toBe(false);
-  // Some other complaint is not a verdict on the key.
-  const other = createGateway(stub("<nm_response><error_response>Invalid report type REFID:1</error_response></nm_response>"));
-  expect(await other.checkKey("key123")).toBe(true);
+  // Some other complaint is not a verdict on the key, either way.
+  const other = createGateway(stub("<nm_response><error_response>Too many requests REFID:1</error_response></nm_response>"));
+  await expect(other.checkKey("key123")).rejects.toBeInstanceOf(GatewayUnreachable);
   await expect(createGateway(stub("<html>Bad gateway</html>")).checkKey("key123")).rejects.toBeInstanceOf(GatewayUnreachable);
 });

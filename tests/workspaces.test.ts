@@ -4,7 +4,7 @@ import { asShown, startTestServer, json, STUB_KEYS, stubGateway } from "./helper
 import { createDb } from "../src/server/db";
 import { createSecretBox } from "../src/server/secretBox";
 import { createWorkspaces } from "../src/server/workspaces";
-import { HOSTED_CHECKOUT_LIMIT, KEY_SAVES_PER_MINUTE, WORKSPACE_COOKIE } from "../src/server/app";
+import { HOSTED_CHECKOUT_LIMIT, HOSTED_WORKSPACE_LIMIT, KEY_SAVES_PER_MINUTE, WORKSPACE_COOKIE } from "../src/server/app";
 import { KEYS_REQUIRED } from "../src/shared/access";
 
 /*
@@ -192,8 +192,32 @@ test("a change sent from another site's page is refused", async () => {
   expect((await from(ORIGIN)).status).toBe(201);
 });
 
-test("key saves are limited by the caller's address, as the proxy reports it", async () => {
+test("without a named proxy header, a caller cannot choose its own address", async () => {
   hosted();
+  const save = (ip: string) => fetch(`${s.url}/api/account/keys/test`, { ...json("PUT", { securityKey: "wrong" }), headers: { "Content-Type": "application/json", "x-real-ip": ip } });
+  for (let i = 0; i < KEY_SAVES_PER_MINUTE; i++) expect((await save(`203.0.113.${i}`)).status).toBe(422);
+  expect((await save("203.0.113.200")).status).toBe(429);
+});
+
+test("a proxy header that is not an address is not believed", async () => {
+  s = startTestServer({ hosted: { origin: ORIGIN, clientIpHeader: "x-real-ip" } });
+  const save = (ip: string) => fetch(`${s.url}/api/account/keys/test`, { ...json("PUT", { securityKey: "wrong" }), headers: { "Content-Type": "application/json", "x-real-ip": ip } });
+  for (let i = 0; i < KEY_SAVES_PER_MINUTE; i++) expect((await save(`not an address ${i}`)).status).toBe(422);
+  expect((await save("still not one")).status).toBe(429);
+});
+
+test("a server that is full makes no more workspaces, and lets the ones it has carry on", async () => {
+  hosted();
+  const a = await join(A);
+  for (let i = 1; i < HOSTED_WORKSPACE_LIMIT; i++) s.db.insertWorkspace(`ws_fill_${i}`, `hash_${i}`);
+  const full = await fetch(`${s.url}/api/account/keys/test`, json("PUT", B));
+  expect(full.status).toBe(503);
+  expect(full.headers.get("set-cookie")).toBeNull();
+  expect((await fetch(`${s.url}/api/account/keys/live`, withCookie(a, json("PUT", B)))).status).toBe(200);
+});
+
+test("key saves are limited by the caller's address, as the proxy reports it", async () => {
+  s = startTestServer({ hosted: { origin: ORIGIN, clientIpHeader: "x-real-ip" } });
   const save = (ip: string) => fetch(`${s.url}/api/account/keys/test`, { ...json("PUT", { securityKey: "wrong" }), headers: { "Content-Type": "application/json", "x-real-ip": ip } });
   for (let i = 0; i < KEY_SAVES_PER_MINUTE; i++) expect((await save("203.0.113.5")).status).toBe(422);
   expect((await save("203.0.113.5")).status).toBe(429);

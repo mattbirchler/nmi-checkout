@@ -164,9 +164,9 @@ The same server can run on the internet so that anyone with the address can try 
 - **Each visitor brings their own keys.** A first visit shows the "Connect your NMI account" screen. Saving keys makes a workspace for that browser, with four sample checkouts. Nobody sees another workspace's keys or checkouts, and the gateway keys in the server's own environment are ignored.
 - **A workspace belongs to a browser.** It is found by a cookie (HttpOnly, a year long). There are no accounts or passwords, so another browser, or the same one after its cookies are cleared, starts again. **API keys** has a button that deletes the workspace with its keys and checkouts.
 - **Saved keys are encrypted** with AES-256-GCM under `KEYS_SECRET`, which the server will not start without. A copy of the database alone does not give up the keys. Changing the secret makes every saved key unreadable, and people have to enter theirs again.
-- **The caller's address comes from the host's proxy** (the `X-Real-IP` header), which is what the rate limits count by and what the gateway is told for its fraud checks. Changes to a workspace are refused unless they come from the site's own pages.
+- **The caller's address comes from the host's proxy**, which is what the rate limits count by and what the gateway is told for its fraud checks. On Railway that is the `X-Real-IP` header, used without being asked. Anywhere else, name the header in `CLIENT_IP_HEADER`, and only if the proxy is the only way to reach the server. Changes to a workspace are refused unless they come from the site's own pages.
 
-A security key is checked with the gateway when it is saved, by a query that reads nothing and charges nothing. Saving keys is limited to 10 tries a minute per address, and a hosted workspace holds at most 200 checkouts.
+A security key is checked with the gateway when it is saved, by a query that reads nothing and charges nothing. Saving keys is limited to 10 tries a minute per address. A hosted server makes at most 2,000 workspaces, each holding at most 200 checkouts. Nothing removes a workspace whose browser never comes back, so its keys stay sealed in the database until it is deleted by hand.
 
 ### On Railway
 
@@ -182,6 +182,7 @@ Do not add the six gateway keys there: they would be ignored.
 | `KEYS_SECRET` | Required. Encrypts the keys visitors save. |
 | `PUBLIC_URL` | The address people open. Read from Railway's domain when left out. |
 | `DATA_DIR` | Where the database is kept. Read from Railway's volume when left out. |
+| `CLIENT_IP_HEADER` | The proxy header that carries the caller's address. `x-real-ip` on Railway when left out. |
 | `PORT` | Set by the host. |
 
 **This is still a concept build.** Anyone who opens the address can make a workspace and, with their own live keys, take real payments through it. The Developers panel's snippets call the API with the browser's cookie, so they run from the panel but not from your own terminal: there are no API tokens yet.

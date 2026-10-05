@@ -137,6 +137,9 @@ export function createDb(source: string | Database) {
     insertWorkspace(id: string, tokenHash: string | null) {
       db.query("INSERT INTO workspaces (id, token_hash, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING").run(id, tokenHash, now());
     },
+    countWorkspaces(): number {
+      return (db.query("SELECT COUNT(*) AS n FROM workspaces").get() as { n: number }).n;
+    },
     getWorkspace(id: string): WorkspaceRow | null {
       const r = db.query("SELECT * FROM workspaces WHERE id = ?").get(id);
       return r ? toWorkspace(r) : null;

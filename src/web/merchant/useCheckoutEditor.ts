@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseConfig, type CheckoutConfig, type FieldError } from "../../shared/config";
-import { BuilderLocalOnly, HttpError, merchantApi, type Account } from "./api";
+import { BuilderLocalOnly, HttpError, KeysRequired, merchantApi, type Account } from "./api";
 import { createSaveQueue, type SaveResult, type SaveStatus } from "./saveQueue";
 import { refreshAccount, useAccount } from "./accountStore";
 import { accountAnswerFor, settleSurcharge, type SurchargeAccount } from "./surchargeToggle";
@@ -63,7 +63,11 @@ export function useCheckoutEditor(id: string) {
         }
         setLoaded(view ? { url: view.url } : null);
       },
-      (error) => { if (current) setLoaded(error instanceof BuilderLocalOnly ? "local-only" : "failed"); },
+      (error) => {
+        // This browser's workspace is gone: the account says so, and the keys screen takes the builder's place.
+        if (error instanceof KeysRequired) void refreshAccount();
+        if (current) setLoaded(error instanceof BuilderLocalOnly ? "local-only" : "failed");
+      },
     );
     refreshAccount();
     return () => { current = false; };

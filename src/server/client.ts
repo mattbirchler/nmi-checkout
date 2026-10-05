@@ -41,6 +41,8 @@ export function isLoopback(address: string | null | undefined): boolean {
 
 /** Loose on purpose: enough to keep anything that is not an address out of the gateway request. */
 const ADDRESS = /^[0-9a-f:.]{2,45}$/i;
+/** Whether a header's value could be an address at all. What a proxy's header says is used only when it is. */
+export const looksLikeAddress = (value: string | null | undefined): value is string => !!value && ADDRESS.test(value);
 
 /**
   The customer's address as the gateway is told it (for its fraud checks), or "" when there is none worth

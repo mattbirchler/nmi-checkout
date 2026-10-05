@@ -5,6 +5,8 @@ export type Hosting = {
   origin: string | null;
   /** Where the database lives. On a host this must be a volume, or every deploy starts empty. */
   dataDir: string;
+  /** The header in which the host's proxy names the caller, or null to use the connection's own address. */
+  clientIpHeader: string | null;
   /** The secret that seals saved keys, when one is set. A local server without one makes its own. */
   secret: string | null;
   /** Why the server must not start, or null. */
@@ -35,5 +37,9 @@ export function readHosting(env: Env = process.env): Hosting {
     warnings.push("No volume is attached, so saved keys and checkouts will be lost on the next deploy. Attach a volume, or set DATA_DIR to a folder that persists.");
   if (origin && ["TEST_API", "LIVE_API"].some((name) => env[name]))
     warnings.push("The gateway keys in this server's environment are ignored when hosted. Each visitor adds their own in the builder.");
-  return { origin, dataDir, secret, error, warnings };
+  // Railway's edge is the only way in to a service and sets this header itself. Anywhere else it must be named.
+  const clientIpHeader = origin ? (env.CLIENT_IP_HEADER || (env.RAILWAY_PUBLIC_DOMAIN ? "x-real-ip" : "")).toLowerCase() || null : null;
+  if (origin && !clientIpHeader)
+    warnings.push("CLIENT_IP_HEADER is not set, so callers are told apart by their connection. Behind a proxy that is one address for everyone: set it to the header your proxy puts the caller's address in.");
+  return { origin, dataDir, clientIpHeader, secret, error, warnings };
 }
