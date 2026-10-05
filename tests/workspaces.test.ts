@@ -1,6 +1,6 @@
 import { test, expect, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { asShown, startTestServer, json, STUB_KEYS, stubGateway } from "./helpers";
+import { asShown, startTestServer, json, STUB_KEYS, STUB_LIVE_KEYS, stubGateway } from "./helpers";
 import { createDb } from "../src/server/db";
 import { createSecretBox } from "../src/server/secretBox";
 import { createWorkspaces } from "../src/server/workspaces";
@@ -19,7 +19,17 @@ const ORIGIN = "https://checkout.example";
 const A = { securityKey: "sec-key-of-a-1111", tokenizationKey: "tok-key-of-a", v4Key: "v4-key-of-a-2222" };
 const B = { securityKey: "sec-key-of-b-3333", tokenizationKey: "tok-key-of-b" };
 const fixed = { name: "Invoice", charge: { type: "fixed", amount: 2500 } };
-const hosted = (overrides: Parameters<typeof startTestServer>[0] = {}) => { s = startTestServer({ hosted: { origin: ORIGIN }, ...overrides }); };
+/** A hosted server with no test account of its own to lend, so each visitor has to bring keys. */
+const hosted = (overrides: Parameters<typeof startTestServer>[0] = {}) => { s = startTestServer({ hosted: { origin: ORIGIN }, keysFor: () => null, ...overrides }); };
+/** A hosted server whose environment holds a test account (STUB_KEYS) and a live one (STUB_LIVE_KEYS). */
+const lending = (overrides: Parameters<typeof startTestServer>[0] = {}) => {
+  s = startTestServer({ hosted: { origin: ORIGIN }, keysFor: (mode) => mode === "test" ? STUB_KEYS : STUB_LIVE_KEYS, ...overrides });
+};
+/** A first visit to a lending server, and the cookie it was given. */
+async function visit(): Promise<string> {
+  const res = await fetch(`${s.url}/api/account`);
+  return res.headers.get("set-cookie")!.split(";")[0]!;
+}
 const withCookie = (cookie: string, init: RequestInit = {}): RequestInit => ({ ...init, headers: { ...init.headers, cookie } });
 
 /** Saves a mode's keys from a browser with no workspace, and answers with the cookie it was given. */
@@ -37,7 +47,8 @@ test("a browser with no workspace is told so, and sees no keys from the environm
   hosted();
   const account = await (await fetch(`${s.url}/api/account`)).json();
   expect(account).toEqual({
-    hosted: true, modes: { test: false, live: false }, env: { test: false, live: false }, keys: { test: null, live: null }, lanOrigin: null,
+    hosted: true, modes: { test: false, live: false }, env: { test: false, live: false }, shared: { test: false, live: false },
+    keys: { test: null, live: null }, lanOrigin: null,
   });
   for (const path of ["/api/checkouts", "/api/templates", "/api/account/surcharge?mode=test"]) {
     const res = await fetch(`${s.url}${path}`);
@@ -207,7 +218,7 @@ test("without a named proxy header, a caller cannot choose its own address", asy
 });
 
 test("a proxy header that is not an address is not believed", async () => {
-  s = startTestServer({ hosted: { origin: ORIGIN, clientIpHeader: "x-real-ip" } });
+  s = startTestServer({ hosted: { origin: ORIGIN, clientIpHeader: "x-real-ip" }, keysFor: () => null });
   const save = (ip: string) => fetch(`${s.url}/api/account/keys/test`, { ...json("PUT", { securityKey: "wrong" }), headers: { "Content-Type": "application/json", "x-real-ip": ip } });
   for (let i = 0; i < KEY_SAVES_PER_MINUTE; i++) expect((await save(`not an address ${i}`)).status).toBe(422);
   expect((await save("still not one")).status).toBe(429);
@@ -224,7 +235,7 @@ test("a server that is full makes no more workspaces, and lets the ones it has c
 });
 
 test("key saves are limited by the caller's address, as the proxy reports it", async () => {
-  s = startTestServer({ hosted: { origin: ORIGIN, clientIpHeader: "x-real-ip" } });
+  s = startTestServer({ hosted: { origin: ORIGIN, clientIpHeader: "x-real-ip" }, keysFor: () => null });
   const save = (ip: string) => fetch(`${s.url}/api/account/keys/test`, { ...json("PUT", { securityKey: "wrong" }), headers: { "Content-Type": "application/json", "x-real-ip": ip } });
   for (let i = 0; i < KEY_SAVES_PER_MINUTE; i++) expect((await save("203.0.113.5")).status).toBe(422);
   expect((await save("203.0.113.5")).status).toBe(429);
@@ -260,4 +271,103 @@ test("on a local server keys saved in the builder take the place of the environm
   // Removed, the environment's are used again.
   account = await (await fetch(`${s.url}/api/account/keys/test`, { method: "DELETE" })).json();
   expect(account).toMatchObject({ modes: { test: true }, env: { test: true }, keys: { test: null } });
+});
+
+/* ---- A hosted server that lends its test account ---- */
+
+test("a first visit starts a workspace on the shared test account, with samples and no keys asked for", async () => {
+  lending();
+  const res = await fetch(`${s.url}/api/account`);
+  const text = await res.text();
+  for (const secret of [STUB_KEYS.securityKey, STUB_KEYS.v4Key, STUB_LIVE_KEYS.securityKey, STUB_LIVE_KEYS.tokenizationKey]) expect(text).not.toContain(secret);
+  expect(JSON.parse(text)).toEqual({
+    hosted: true, modes: { test: true, live: false }, env: { test: true, live: false }, shared: { test: true, live: false },
+    keys: { test: null, live: null }, lanOrigin: null,
+  });
+  const set = res.headers.get("set-cookie")!;
+  expect(set).toContain("HttpOnly");
+  const cookie = set.split(";")[0]!;
+  const list = await (await fetch(`${s.url}/api/checkouts`, withCookie(cookie))).json() as any;
+  expect(list.checkouts).toHaveLength(4);
+  // The same browser coming back is the same workspace, and is given no new cookie.
+  const again = await fetch(`${s.url}/api/account`, withCookie(cookie));
+  expect(again.headers.get("set-cookie")).toBeNull();
+  expect(s.db.countWorkspaces()).toBe(1);
+});
+
+test("visitors share the test gateway but not each other's checkouts", async () => {
+  const gateway = stubGateway();
+  const keysUsed: string[] = [];
+  const transact = gateway.transact;
+  gateway.transact = async (key, params) => { keysUsed.push(key); return transact(key, params); };
+  lending({ gateway });
+  const a = await visit(), b = await visit();
+  const made = await (await fetch(`${s.url}/api/checkouts`, withCookie(a, json("POST", fixed)))).json() as any;
+  expect((await fetch(`${s.url}/api/checkouts/${made.id}`, withCookie(b))).status).toBe(404);
+  expect((await fetch(`${s.url}/api/checkouts/${made.id}`, withCookie(b, { method: "DELETE" }))).status).toBe(404);
+  const pub = await (await fetch(`${s.url}/api/checkouts/${made.id}/public`)).json() as any;
+  expect(pub.tokenizationKey).toBe(STUB_KEYS.tokenizationKey);
+  const body = asShown(s.db, made.id, { attemptId: crypto.randomUUID(), paymentToken: "tok_1", name: "Ada Lovelace", email: "ada@example.com" });
+  expect((await fetch(`${s.url}/api/checkouts/${made.id}/pay`, json("POST", body))).status).toBe(200);
+  expect(keysUsed).toEqual([STUB_KEYS.securityKey]);
+});
+
+test("the server's live account is never lent: a live checkout takes nothing until the visitor adds live keys", async () => {
+  const gateway = stubGateway();
+  const keysUsed: string[] = [];
+  const transact = gateway.transact;
+  gateway.transact = async (key, params) => { keysUsed.push(key); return transact(key, params); };
+  lending({ gateway });
+  const a = await visit();
+  const live = await (await fetch(`${s.url}/api/checkouts`, withCookie(a, json("POST", { ...fixed, mode: "live" })))).json() as any;
+  expect((await (await fetch(`${s.url}/api/checkouts/${live.id}/public`)).json() as any).tokenizationKey).toBeNull();
+  const pay = () => fetch(`${s.url}/api/checkouts/${live.id}/pay`, json("POST", asShown(s.db, live.id, { attemptId: crypto.randomUUID(), paymentToken: "tok_1", name: "Ada Lovelace", email: "ada@example.com" })));
+  expect((await pay()).status).toBe(503);
+  expect(keysUsed).toEqual([]);
+  const account = await (await fetch(`${s.url}/api/account/keys/live`, withCookie(a, json("PUT", { securityKey: "their-live-sec-9999", tokenizationKey: "their-live-tok" })))).json() as any;
+  expect(account.modes).toEqual({ test: true, live: true });
+  expect(account.env).toEqual({ test: true, live: false });
+  expect((await pay()).status).toBe(200);
+  expect(keysUsed).toEqual(["their-live-sec-9999"]);
+});
+
+test("a visitor's own test keys take the place of the shared account, and removing them goes back to it", async () => {
+  lending();
+  const a = await visit(), b = await visit();
+  let account = await (await fetch(`${s.url}/api/account/keys/test`, withCookie(a, json("PUT", A)))).json() as any;
+  expect(account).toMatchObject({ env: { test: false }, shared: { test: true }, keys: { test: { securityKeyEnding: "1111" } } });
+  const made = await (await fetch(`${s.url}/api/checkouts`, withCookie(a, json("POST", fixed)))).json() as any;
+  expect((await (await fetch(`${s.url}/api/checkouts/${made.id}/public`)).json() as any).tokenizationKey).toBe(A.tokenizationKey);
+  // The other visitor is still on the shared account.
+  expect((await (await fetch(`${s.url}/api/account`, withCookie(b))).json() as any).env.test).toBe(true);
+  account = await (await fetch(`${s.url}/api/account/keys/test`, withCookie(a, { method: "DELETE" }))).json();
+  expect(account).toMatchObject({ modes: { test: true }, env: { test: true }, keys: { test: null } });
+  expect((await (await fetch(`${s.url}/api/checkouts/${made.id}/public`)).json() as any).tokenizationKey).toBe(STUB_KEYS.tokenizationKey);
+});
+
+test("first visits are limited by address, and a full server shows the keys screen instead of failing", async () => {
+  lending();
+  for (let i = 0; i < KEY_SAVES_PER_MINUTE; i++) await visit();
+  const limited = await fetch(`${s.url}/api/account`);
+  expect(limited.status).toBe(200);
+  expect(limited.headers.get("set-cookie")).toBeNull();
+  expect(s.db.countWorkspaces()).toBe(KEY_SAVES_PER_MINUTE);
+  s.stop();
+
+  lending();
+  for (let i = 0; i < HOSTED_WORKSPACE_LIMIT; i++) s.db.insertWorkspace(`ws_fill_${i}`, `hash_${i}`);
+  const full = await fetch(`${s.url}/api/account`);
+  expect(full.status).toBe(200);
+  expect(full.headers.get("set-cookie")).toBeNull();
+});
+
+test("deleting a workspace on a lending server starts a fresh one on the next visit", async () => {
+  lending();
+  const a = await visit();
+  const gone = await fetch(`${s.url}/api/account`, withCookie(a, { method: "DELETE" }));
+  expect(gone.headers.get("set-cookie")).toContain("Max-Age=0");
+  expect((await fetch(`${s.url}/api/checkouts`, withCookie(a))).status).toBe(401);
+  const b = await visit();
+  expect(b).not.toBe(a);
+  expect(((await (await fetch(`${s.url}/api/checkouts`, withCookie(b))).json()) as any).checkouts).toHaveLength(4);
 });

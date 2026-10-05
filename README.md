@@ -160,7 +160,8 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 
 The same server can run on the internet so that anyone with the address can try it. It is "hosted" when it knows its public address, and then it behaves differently in four ways:
 
-- **Each visitor brings their own keys.** A first visit shows the "Connect your NMI account" screen. Saving keys makes a workspace for that browser, with four sample checkouts. Nobody sees another workspace's keys or checkouts, and the gateway keys in the server's own environment are ignored.
+- **Each visitor gets their own workspace, on a shared test account.** With `TEST_API` and `TEST_PUBLIC` set on the server, a first visit goes straight to the builder with four sample checkouts, and every visitor's test payments run on that one test gateway account. Nobody sees another workspace's checkouts or keys. Without those two variables, a first visit shows the "Connect your NMI account" screen instead.
+- **Live payments need the visitor's own keys.** The server's `LIVE_*` variables are ignored when hosted, so a live checkout takes nothing until its owner adds live keys under **API keys**. A visitor can also swap the shared test account for their own there.
 - **A workspace belongs to a browser.** It is found by a cookie (HttpOnly, a year long). There are no accounts or passwords, so another browser, or the same one after its cookies are cleared, starts again. **API keys** has a button that deletes the workspace with its keys and checkouts.
 - **Saved keys are encrypted** with AES-256-GCM under `KEYS_SECRET`, which the server will not start without. A copy of the database alone does not give up the keys. Changing the secret makes every saved key unreadable, and people have to enter theirs again.
 - **The caller's address comes from the host's proxy**, which is what the rate limits count by and what the gateway is told for its fraud checks. On Railway that is the `X-Real-IP` header, used without being asked. Anywhere else, name the header in `CLIENT_IP_HEADER`, and only if the proxy is the only way to reach the server. Changes to a workspace are refused unless they come from the site's own pages.
@@ -171,20 +172,21 @@ A security key is checked with the gateway when it is saved, by a query that rea
 
 1. Create a project from this repository. `railway.json` sets the start command (`bun run start`) and the health check.
 2. Add a **volume** to the service, mounted anywhere (`/data` is fine). The database goes there. Without one, every deploy starts empty, and the server says so in its log.
-3. Add one variable: `KEYS_SECRET`, at least 32 random characters. `openssl rand -base64 48` makes one.
+3. Add three variables: `KEYS_SECRET` (at least 32 random characters, `openssl rand -base64 48` makes one), and `TEST_API` and `TEST_PUBLIC` for the test account every visitor starts on.
 4. Under Networking, generate a domain. The server reads its address from it. For a custom domain, set `PUBLIC_URL` to that address instead.
 
-Do not add the gateway keys there: they would be ignored.
+Leave the `LIVE_*` keys out: they would be ignored.
 
 | Variable | When hosted |
 |---|---|
 | `KEYS_SECRET` | Required. Encrypts the keys visitors save. |
+| `TEST_API`, `TEST_PUBLIC` | The shared test account. Left out, each visitor is asked for their own keys first. |
 | `PUBLIC_URL` | The address people open. Read from Railway's domain when left out. |
 | `DATA_DIR` | Where the database is kept. Read from Railway's volume when left out. |
 | `CLIENT_IP_HEADER` | The proxy header that carries the caller's address. `x-real-ip` on Railway when left out. |
 | `PORT` | Set by the host. |
 
-**This is still a concept build.** Anyone who opens the address can make a workspace and, with their own live keys, take real payments through it. The Developers panel's snippets call the API with the browser's cookie, so they run from the panel but not from your own terminal: there are no API tokens yet.
+**This is still a concept build.** Anyone who opens the address gets a workspace and can run test payments on the shared test account, look up a Customer Vault ID in it, and, with their own live keys, take real payments. Share the address only with people you mean to. The Developers panel's snippets call the API with the browser's cookie, so they run from the panel but not from your own terminal: there are no API tokens yet.
 
 ## What works
 

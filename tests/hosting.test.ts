@@ -20,8 +20,13 @@ test("a hosted server will not start without a long enough secret", () => {
   expect(readHosting({ PUBLIC_URL: "not an address", KEYS_SECRET: SECRET }).error).toContain("PUBLIC_URL");
 });
 
-test("a hosted server is warned about a missing volume and about keys in its environment", () => {
-  const { warnings, error } = readHosting({ PUBLIC_URL: "https://pay.example.com", KEYS_SECRET: SECRET, TEST_API: "key" });
+test("the test account in a hosted server's environment is expected, and raises no warning", () => {
+  const { warnings } = readHosting({ PUBLIC_URL: "https://pay.example.com", KEYS_SECRET: SECRET, DATA_DIR: "/data", CLIENT_IP_HEADER: "x-real-ip", TEST_API: "key", TEST_PUBLIC: "key" });
+  expect(warnings).toEqual([]);
+});
+
+test("a hosted server is warned about a missing volume and about live keys in its environment", () => {
+  const { warnings, error } = readHosting({ PUBLIC_URL: "https://pay.example.com", KEYS_SECRET: SECRET, LIVE_API: "key" });
   expect(error).toBeNull();
   expect(warnings).toHaveLength(3);
   expect(warnings[0]).toContain("volume");

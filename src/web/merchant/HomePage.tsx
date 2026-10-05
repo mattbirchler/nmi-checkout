@@ -232,6 +232,7 @@ export function HomePage() {
 
   // The server answers the builder only on its own machine, and this is another one.
   const [localOnly, setLocalOnly] = useState(false);
+  const retried = useRef(false);
 
   const load = () => {
     merchantApi.listCheckouts().then(
@@ -239,7 +240,13 @@ export function HomePage() {
       (error) => {
         if (error instanceof BuilderLocalOnly) setLocalOnly(true);
         // This browser's workspace is gone (removed, or its cookie cleared): the account says so, and the keys screen takes over.
-        else if (error instanceof KeysRequired) { lastSeen = null; void refreshAccount(); }
+        // Where the server lends a test account, asking gives this browser a new workspace: the list is read once more.
+        else if (error instanceof KeysRequired) {
+          lastSeen = null;
+          const again = !retried.current;
+          retried.current = true;
+          void refreshAccount().then(() => { if (again) load(); });
+        }
         // A list already on the page stays there if refreshing it fails.
         else setCheckouts((current) => current ?? null);
       },
