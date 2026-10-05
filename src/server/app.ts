@@ -2,13 +2,17 @@ import { parseConfig, type CheckoutConfig } from "../shared/config";
 import { toPublicCheckout, type PayResponse, type PublicCheckout, type Receipt, type SavedCard } from "../shared/public";
 import { z } from "zod";
 import { AmountError, computeTotals } from "../shared/amount";
-import { newId, type Db, type ReceiptSnapshot } from "./db";
+import { LOCAL_WORKSPACE, newId, type CheckoutRow, type Db, type ReceiptSnapshot } from "./db";
 import type { Gateway, VaultCustomer } from "./gateway";
 import type { Keys } from "./env";
 import { parsedTemplates } from "../shared/templates";
 import { handlePay, receiptSnapshot, serverSurcharge } from "./pay";
 import { cachedAccountLookup, type AccountSurcharge, type SurchargeClient } from "./surcharge";
-import { BUILDER_LOCAL_ONLY } from "../shared/access";
+import { BUILDER_LOCAL_ONLY, KEYS_REQUIRED } from "../shared/access";
+import { createSecretBox } from "./secretBox";
+import { createWorkspaces, type KeySummary, type Mode, type Workspaces } from "./workspaces";
+import { seedWorkspace } from "./seed";
+import { GatewayUnreachable } from "./gateway";
 import { customerIp, isLoopback } from "./client";
 import { createRateLimiter, type RateLimiter } from "./rateLimit";
 import { cachedVaultLookup, type VaultLookup } from "./vaultCache";
@@ -17,7 +21,16 @@ import { cachedVaultLookup, type VaultLookup } from "./vaultCache";
 export type Peer = { requestIP(req: Request): { address: string } | null };
 
 export type Deps = {
+  /** `keysFor` is the keys in the server's own environment. Only a server that is not hosted falls back to them. */
   db: Db; gateway: Gateway; surcharge: SurchargeClient; keysFor: (mode: "test" | "live") => Keys | null;
+  /** The keys people saved, by workspace. Left out, a store over `db` that nothing else can read. */
+  workspaces?: Workspaces;
+  /**
+    Set when the server is on the public internet, with the origin people reach it at. Each browser then has
+    its own workspace (keys and checkouts, found by a cookie), the caller's address is read from the proxy's
+    header, and the environment's keys are not used. Left out, the server is someone's own computer.
+  */
+  hosted?: { origin: string };
   /** How long a surcharge quote may take before it counts as no surcharge. Left out, the pay code's own limit applies. */
   surchargeLimitMs?: number;
   /** The address a request came from, or null when it cannot be told. Left out, the server's own reading of the connection. */
@@ -25,7 +38,7 @@ export type Deps = {
   /** Serve the builder's routes to callers on the network as well as to this machine. Off unless set. */
   allowRemoteBuilder?: boolean;
   /** The limits on the customer routes that use the merchant's keys. Left out, PAY_PER_MINUTE and QUOTES_PER_MINUTE. */
-  limits?: { pay: RateLimiter; quote: RateLimiter };
+  limits?: { pay: RateLimiter; quote: RateLimiter; keys?: RateLimiter };
   /** The remembered vault lookups behind the checkout page's saved card. Left out, a cache of one minute. */
   vaultLookup?: VaultLookup;
   /** How long the checkout page waits for its saved card before it loads without one. */
@@ -38,13 +51,35 @@ export type Deps = {
 
 export const PAY_PER_MINUTE = 10;
 export const QUOTES_PER_MINUTE = 30;
+/** Each save of a security key is a call to the gateway, and on a hosted server the first one makes a workspace. */
+export const KEY_SAVES_PER_MINUTE = 10;
+/** The most checkouts one hosted workspace may hold. */
+export const HOSTED_CHECKOUT_LIMIT = 200;
+export const WORKSPACE_COOKIE = "nmi_ws";
 /** The checkout page should not wait on the gateway for a saved card: after this it loads with new card entry. */
 const SAVED_CARD_LIMIT_MS = 2_000;
 const TOO_MANY = "Too many attempts. Wait a minute and try again.";
 
 type Req = Request & { params: Record<string, string> };
+/** A checkout's configuration with the workspace whose keys it is charged with. */
+type Owned = { config: CheckoutConfig; workspaceId: string };
 const notFound = () => Response.json({ error: "Not found" }, { status: 404 });
 const builderOnly = () => Response.json({ error: BUILDER_LOCAL_ONLY }, { status: 403 });
+const keysRequired = () => Response.json({ error: KEYS_REQUIRED }, { status: 401 });
+
+function cookie(req: Request, name: string): string | null {
+  for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+    const at = part.indexOf("=");
+    if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+  }
+  return null;
+}
+
+const key = (message: string) => z.string({ invalid_type_error: message }).trim().max(200, "This is too long to be a key").optional();
+/** A mode's keys as the builder sends them. A field left out (or, for the two required ones, left empty) keeps what is saved. */
+const keysSchema = z.object({
+  securityKey: key("Enter the security key"), tokenizationKey: key("Enter the tokenization key"), v4Key: key("Enter the v4 API key"),
+});
 
 /**
   What the server answers when a route throws: a plain sentence and nothing of the error, which could name files
@@ -95,29 +130,78 @@ const NO_QUOTE = { surcharge: 0, percent: null, reason: "unavailable" };
 export function createRoutes(deps: Deps) {
   const { db, gateway, keysFor } = deps;
   const now = deps.now ?? Date.now;
-  const clientAddress = deps.clientAddress ?? ((req: Request, server: Peer) => server.requestIP(req)?.address ?? null);
+  const hosted = deps.hosted ?? null;
+  // Behind the host's proxy every connection comes from the proxy, which names the real caller in this header.
+  const clientAddress = deps.clientAddress ?? ((req: Request, server: Peer) =>
+    (hosted ? req.headers.get("x-real-ip") : null) ?? server.requestIP(req)?.address ?? null);
   const limits = deps.limits ?? {
     pay: createRateLimiter({ limit: PAY_PER_MINUTE, windowMs: 60_000, now }),
     quote: createRateLimiter({ limit: QUOTES_PER_MINUTE, windowMs: 60_000, now }),
   };
+  const keyLimit = limits.keys ?? createRateLimiter({ limit: KEY_SAVES_PER_MINUTE, windowMs: 60_000, now });
+  const workspaces = deps.workspaces ?? createWorkspaces(db, createSecretBox(crypto.randomUUID()));
+  /** The keys a workspace's checkouts are charged with: the ones it saved, or on a local server the environment's. */
+  const keysOf = (workspaceId: string, mode: Mode): Keys | null =>
+    workspaces.keysFor(workspaceId, mode) ?? (hosted ? null : keysFor(mode));
   // One cache per set of routes, like the account lookup below.
   const lookUpVault = deps.vaultLookup ?? cachedVaultLookup((key, vaultId) => gateway.getVaultCustomer(key, vaultId), now);
   const savedCardLimitMs = deps.savedCardLimitMs ?? SAVED_CARD_LIMIT_MS;
 
   /**
-    Wraps a merchant route (the builder and everything it calls) so it answers only this machine. The server
-    listens on every interface so a phone can open a checkout link, and without this the same link would open
-    the builder. The decision is made on the connection's own address, never on a header.
+    Whose builder a request is for, or the refusal it gets. On a local server that is the one local workspace,
+    and only for this machine: the server listens on every interface so a phone can open a checkout link, and
+    without this the same link would open the builder. That decision is made on the connection's own address,
+    never on a header. On a hosted server it is the workspace the browser's cookie opens, and null for a browser
+    that has none yet. A request that changes something must also come from this site's own pages.
   */
-  const merchant = <R extends Request>(handler: (req: R, server: Peer) => Response | Promise<Response>) =>
-    (req: R, server: Peer): Response | Promise<Response> =>
-      deps.allowRemoteBuilder || isLoopback(clientAddress(req, server)) ? handler(req, server) : builderOnly();
+  function workspaceOf(req: Request, server: Peer): { workspace: string | null } | { refused: Response } {
+    const origin = req.headers.get("origin");
+    if (req.method !== "GET" && origin && origin !== (hosted?.origin ?? new URL(req.url).origin))
+      return { refused: Response.json({ error: "Not allowed from this origin" }, { status: 403 }) };
+    if (hosted) return { workspace: workspaces.byToken(cookie(req, WORKSPACE_COOKIE)) };
+    return deps.allowRemoteBuilder || isLoopback(clientAddress(req, server)) ? { workspace: LOCAL_WORKSPACE } : { refused: builderOnly() };
+  }
+
+  /** Wraps a merchant route (the builder and everything it calls) so it is handed the caller's workspace, or never runs. */
+  const merchant = <R extends Request>(handler: (req: R, workspace: string, server: Peer) => Response | Promise<Response>) =>
+    (req: R, server: Peer): Response | Promise<Response> => {
+      const who = workspaceOf(req, server);
+      if ("refused" in who) return who.refused;
+      return who.workspace ? handler(req, who.workspace, server) : keysRequired();
+    };
+  /** The same, for the routes a browser needs before it has a workspace: reading the account and saving its first keys. */
+  const visitor = <R extends Request>(handler: (req: R, workspace: string | null, server: Peer) => Response | Promise<Response>) =>
+    (req: R, server: Peer): Response | Promise<Response> => {
+      const who = workspaceOf(req, server);
+      return "refused" in who ? who.refused : handler(req, who.workspace, server);
+    };
+  /** A checkout, for the workspace that owns it. Another workspace's checkout is not there. */
+  const owned = (workspace: string, id: string): CheckoutRow | null => {
+    const row = db.getCheckout(id);
+    return row && row.workspaceId === workspace ? row : null;
+  };
+
+  const summaryOf = (workspace: string | null, mode: Mode): KeySummary | null => workspace ? workspaces.summary(workspace, mode) : null;
+  /** What the builder is told about the account: which modes can take payments and what is saved, never a secret key. */
+  const account = (workspace: string | null) => {
+    const keys = { test: summaryOf(workspace, "test"), live: summaryOf(workspace, "live") };
+    const fromEnv = (mode: Mode) => !hosted && !keys[mode] && keysFor(mode) !== null;
+    const env = { test: fromEnv("test"), live: fromEnv("live") };
+    return {
+      hosted: hosted !== null, keys, env,
+      modes: { test: keys.test !== null || env.test, live: keys.live !== null || env.live },
+      // `lanOrigin` is what "Get link" puts in its QR code, so a phone can open a checkout the builder made on localhost.
+      lanOrigin: hosted ? null : deps.lanOrigin?.() ?? null,
+    };
+  };
+  const workspaceCookie = (token: string, maxAge: number) =>
+    `${WORKSPACE_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${hosted?.origin.startsWith("https:") ? "; Secure" : ""}`;
 
   /** Whether this caller may use a limited customer route on this checkout once more. Counted per checkout and address. */
   const within = (limiter: RateLimiter, req: Req, server: Peer) =>
     limiter.allow(`${req.params.id}|${clientAddress(req, server) ?? "unknown"}`);
   const view = (req: Request, id: string, config: CheckoutConfig) =>
-    ({ id, url: `${new URL(req.url).origin}/c/${id}`, config });
+    ({ id, url: `${hosted?.origin ?? new URL(req.url).origin}/c/${id}`, config });
 
   const templates = parsedTemplates();
 
@@ -127,18 +211,18 @@ export function createRoutes(deps: Deps) {
     customer. `remembered` answers from the minute-long cache, which is what the customer routes use; the builder
     asks afresh. Throws when the gateway cannot be reached.
   */
-  async function vaultCardFor(config: CheckoutConfig, remembered = false): Promise<(VaultCustomer & { last4: string }) | null> {
-    const keys = keysFor(config.mode);
+  async function vaultCardFor({ config, workspaceId }: Owned, remembered = false): Promise<(VaultCustomer & { last4: string }) | null> {
+    const keys = keysOf(workspaceId, config.mode);
     if (!keys || !config.customer.vaultId) return null;
     const c = remembered
-      ? await lookUpVault(config.mode, keys.securityKey, config.customer.vaultId)
+      ? await lookUpVault(`${workspaceId}:${config.mode}`, keys.securityKey, config.customer.vaultId)
       : await gateway.getVaultCustomer(keys.securityKey, config.customer.vaultId);
     return c?.last4 ? { ...c, last4: c.last4 } : null;
   }
 
   /** That card as the customer is shown it: brand, last four and expiry. The vault ID and the BIN stay here. */
-  async function savedCardFor(config: CheckoutConfig, remembered = false): Promise<SavedCard | null> {
-    const c = await vaultCardFor(config, remembered);
+  async function savedCardFor(row: Owned, remembered = false): Promise<SavedCard | null> {
+    const c = await vaultCardFor(row, remembered);
     return c ? { brand: c.brand, last4: c.last4, exp: c.exp } : null;
   }
 
@@ -147,11 +231,12 @@ export function createRoutes(deps: Deps) {
     or has not answered within `savedCardLimitMs`, is no saved card: the customer types a card instead. A slow
     lookup keeps running and is remembered for the next load.
   */
-  async function savedCardForPage(id: string, config: CheckoutConfig): Promise<SavedCard | null> {
+  async function savedCardForPage(row: CheckoutRow): Promise<SavedCard | null> {
+    const id = row.id;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), savedCardLimitMs); });
-      return await Promise.race([savedCardFor(config, true), late]);
+      return await Promise.race([savedCardFor(row, true), late]);
     } catch (e) {
       // The error's name only, as on the saved card route: its message could carry the security key.
       console.error(`[public] ${id} saved card lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);
@@ -165,9 +250,9 @@ export function createRoutes(deps: Deps) {
   const lookUpAccount = cachedAccountLookup((v4Key) => deps.surcharge.getAccount(v4Key));
 
   /** The account's surcharge setting for a mode. Null without keys for it, or when the gateway could not be asked. */
-  async function accountSurcharge(mode: "test" | "live"): Promise<AccountSurcharge | null> {
-    const keys = keysFor(mode);
-    return keys ? lookUpAccount(mode, keys.v4Key) : null;
+  async function accountSurcharge(workspaceId: string, mode: Mode): Promise<AccountSurcharge | null> {
+    const keys = keysOf(workspaceId, mode);
+    return keys?.v4Key ? lookUpAccount(mode, keys.v4Key) : null;
   }
 
   /**
@@ -175,39 +260,92 @@ export function createRoutes(deps: Deps) {
     the checkout is live, the merchant switched surcharging on, the charge is not a subscription, and the account
     has it enabled. A failed lookup counts as not enabled, and the gateway is asked only once the rest holds.
   */
-  async function surchargingAccount(config: CheckoutConfig): Promise<AccountSurcharge | null> {
+  async function surchargingAccount({ config, workspaceId }: Owned): Promise<AccountSurcharge | null> {
     if (config.mode !== "live" || !config.surcharge.enabled || config.charge.type === "subscription") return null;
-    const account = await accountSurcharge("live");
+    const account = await accountSurcharge(workspaceId, "live");
     return account?.enabled ? account : null;
   }
-  const surchargeApplies = async (config: CheckoutConfig) => (await surchargingAccount(config)) !== null;
+  const surchargeApplies = async (row: Owned) => (await surchargingAccount(row)) !== null;
 
   /** What the checkout page is told about surcharging. Non-null only when a surcharge can apply. */
-  async function publicSurcharge(config: CheckoutConfig): Promise<PublicCheckout["surcharge"]> {
-    const account = await surchargingAccount(config);
+  async function publicSurcharge(row: Owned): Promise<PublicCheckout["surcharge"]> {
+    const account = await surchargingAccount(row);
     return account ? { displayPercent: account.displayPercent } : null;
   }
 
   return {
     "/api/health": { GET: () => Response.json({ ok: true }) },
 
-    // Whether each mode has its keys, never the keys themselves, and the server's address on the network.
+    // Whether each mode has its keys, never the secret ones themselves, and the server's address on the network.
     "/api/account": {
-      // `lanOrigin` is what "Get link" puts in its QR code, so a phone can open a checkout the builder made on localhost.
-      GET: merchant(() => Response.json({
-        modes: { test: keysFor("test") !== null, live: keysFor("live") !== null }, lanOrigin: deps.lanOrigin?.() ?? null,
-      })),
+      GET: visitor((_req: Request, workspace) => Response.json(account(workspace))),
+      // Hosted only: forgets this browser's workspace, its keys and its checkouts.
+      DELETE: merchant((_req: Request, workspace) => {
+        if (!hosted) return Response.json({ error: "Only a hosted workspace can be removed" }, { status: 400 });
+        workspaces.remove(workspace);
+        return Response.json(account(null), { headers: { "Set-Cookie": workspaceCookie("", 0) } });
+      }),
+    },
+
+    // Saves or removes one mode's keys. On a hosted server, a browser's first save is what makes its workspace.
+    "/api/account/keys/:mode": {
+      PUT: visitor(async (req: Req, known, server) => {
+        const mode = req.params.mode;
+        if (mode !== "test" && mode !== "live") return notFound();
+        if (!keyLimit.allow(clientAddress(req, server) ?? "unknown")) return Response.json({ error: TOO_MANY }, { status: 429 });
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        const parsed = keysSchema.safeParse(body.value);
+        if (!parsed.success)
+          return Response.json({ errors: parsed.error.issues.map((i) => ({ field: i.path.join("."), message: i.message })) }, { status: 422 });
+        const saved = known ? workspaces.keysFor(known, mode) : null;
+        const next: Keys = {
+          securityKey: parsed.data.securityKey || saved?.securityKey || "",
+          tokenizationKey: parsed.data.tokenizationKey || saved?.tokenizationKey || "",
+          v4Key: parsed.data.v4Key ?? saved?.v4Key ?? "",
+        };
+        const errors: { field: string; message: string }[] = [];
+        if (!next.securityKey) errors.push({ field: "securityKey", message: "Enter the security key" });
+        if (!next.tokenizationKey) errors.push({ field: "tokenizationKey", message: "Enter the tokenization key" });
+        if (errors.length) return Response.json({ errors }, { status: 422 });
+        // A security key that is new here is checked with the gateway, by a query that reads and charges nothing.
+        if (next.securityKey !== saved?.securityKey) {
+          try {
+            if (!(await gateway.checkKey(next.securityKey)))
+              return Response.json({ errors: [{ field: "securityKey", message: "The gateway does not recognize this key. Check that you copied the whole security key." }] }, { status: 422 });
+          } catch (e) {
+            if (!(e instanceof GatewayUnreachable)) throw e;
+            return Response.json({ error: "The gateway could not be reached to check this key. Try again in a moment." }, { status: 502 });
+          }
+        }
+        const headers = new Headers();
+        let workspace = known;
+        if (!workspace) {
+          const made = workspaces.create();
+          workspace = made.id;
+          seedWorkspace(db, workspace);
+          headers.set("Set-Cookie", workspaceCookie(made.token, 60 * 60 * 24 * 365));
+        }
+        workspaces.setKeys(workspace, mode, next);
+        return Response.json(account(workspace), { headers });
+      }),
+      DELETE: merchant((req: Req, workspace) => {
+        const mode = req.params.mode;
+        if (mode !== "test" && mode !== "live") return notFound();
+        workspaces.setKeys(workspace, mode, null);
+        return Response.json(account(workspace));
+      }),
     },
 
     // For the builder: whether this mode's account can surcharge, and the most it adds. `available` is false
     // when the mode has no keys or the gateway could not be asked.
     "/api/account/surcharge": {
-      GET: merchant(async (req: Request) => {
+      GET: merchant(async (req: Request, workspace) => {
         const modes = new URL(req.url).searchParams.getAll("mode");
         const mode = modes[0];
         if (modes.length !== 1 || (mode !== "test" && mode !== "live"))
           return Response.json({ error: "mode must be test or live" }, { status: 400 });
-        const account = await accountSurcharge(mode);
+        const account = await accountSurcharge(workspace, mode);
         return Response.json({
           available: account !== null,
           enabled: account?.enabled ?? false,
@@ -219,30 +357,32 @@ export function createRoutes(deps: Deps) {
     "/api/templates": { GET: merchant(() => Response.json({ templates })) },
 
     "/api/checkouts": {
-      GET: merchant((req: Request) => Response.json({
-        checkouts: db.listCheckouts().map((c) => ({
+      GET: merchant((req: Request, workspace) => Response.json({
+        checkouts: db.listCheckouts(workspace).map((c) => ({
           ...view(req, c.id, c.config), createdAt: c.createdAt, updatedAt: c.updatedAt,
         })),
       })),
-      POST: merchant(async (req: Request) => {
+      POST: merchant(async (req: Request, workspace) => {
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
         const parsed = parseConfig(body.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
+        if (hosted && db.countCheckouts(workspace) >= HOSTED_CHECKOUT_LIMIT)
+          return Response.json({ error: `A workspace holds at most ${HOSTED_CHECKOUT_LIMIT} checkouts. Delete one to make another.` }, { status: 409 });
         const id = newId("co");
-        db.insertCheckout(id, parsed.config);
+        db.insertCheckout(id, parsed.config, workspace);
         return Response.json(view(req, id, parsed.config), { status: 201 });
       }),
     },
 
     // The full configuration, vault ID included: for the builder. The checkout page reads /public below.
     "/api/checkouts/:id": {
-      GET: merchant((req: Req) => {
-        const row = db.getCheckout(req.params.id!);
+      GET: merchant((req: Req, workspace) => {
+        const row = owned(workspace, req.params.id!);
         return row ? Response.json(view(req, row.id, row.config)) : notFound();
       }),
-      PATCH: merchant(async (req: Req) => {
-        const row = db.getCheckout(req.params.id!);
+      PATCH: merchant(async (req: Req, workspace) => {
+        const row = owned(workspace, req.params.id!);
         if (!row) return notFound();
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
@@ -251,7 +391,8 @@ export function createRoutes(deps: Deps) {
         db.updateCheckout(row.id, parsed.config);
         return Response.json(view(req, row.id, parsed.config));
       }),
-      DELETE: merchant((req: Req) => db.deleteCheckout(req.params.id!) ? new Response(null, { status: 204 }) : notFound()),
+      DELETE: merchant((req: Req, workspace) =>
+        owned(workspace, req.params.id!) && db.deleteCheckout(req.params.id!) ? new Response(null, { status: 204 }) : notFound()),
     },
 
     // ---- Customer routes: open to any caller that has the checkout's link. ----
@@ -260,8 +401,8 @@ export function createRoutes(deps: Deps) {
       GET: async (req: Req) => {
         const row = db.getCheckout(req.params.id!);
         if (!row) return notFound();
-        const keys = keysFor(row.config.mode);
-        const [savedCard, surcharge] = await Promise.all([savedCardForPage(row.id, row.config), publicSurcharge(row.config)]);
+        const keys = keysOf(row.workspaceId, row.config.mode);
+        const [savedCard, surcharge] = await Promise.all([savedCardForPage(row), publicSurcharge(row)]);
         return Response.json(toPublicCheckout(row.id, row.config, keys?.tokenizationKey ?? null, savedCard, surcharge));
       },
     },
@@ -269,12 +410,12 @@ export function createRoutes(deps: Deps) {
     // For the builder (a merchant route): the card a returning customer would be offered, asked afresh each time.
     // Only what the checkout page itself shows.
     "/api/checkouts/:id/saved-card": {
-      GET: merchant(async (req: Req) => {
-        const row = db.getCheckout(req.params.id!);
+      GET: merchant(async (req: Req, workspace) => {
+        const row = owned(workspace, req.params.id!);
         if (!row) return notFound();
         let savedCard: SavedCard | null = null;
         try {
-          savedCard = await savedCardFor(row.config);
+          savedCard = await savedCardFor(row);
         } catch (e) {
           // The error's name only. Its message could carry details of the request, and the request holds the security key.
           console.error(`[saved-card] ${row.id} lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);
@@ -289,12 +430,19 @@ export function createRoutes(deps: Deps) {
         // the same payment can be tried again once the minute has passed.
         // Only a checkout that exists is counted: requests for made-up ids get their 404 from handlePay and take
         // no room in the limiter.
-        if (db.getCheckout(req.params.id!) && !within(limits.pay, req, server))
+        const row = db.getCheckout(req.params.id!);
+        if (row && !within(limits.pay, req, server))
           return Response.json({ status: "error", code: "rate_limited", message: TOO_MANY } satisfies PayResponse, { status: 429 });
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
-        const ip = customerIp(clientAddress(req, server), req.headers.get("x-forwarded-for"));
-        const r = await handlePay(deps, req.params.id!, body.value, ip, surchargeApplies, new Date(now()));
+        // On a hosted server the address is already the caller's own, as the proxy gave it.
+        const ip = customerIp(clientAddress(req, server), hosted ? null : req.headers.get("x-forwarded-for"));
+        // The checkout is charged with its own workspace's keys. With no such checkout, handlePay answers before it asks for any.
+        const workspaceId = row?.workspaceId ?? LOCAL_WORKSPACE;
+        const r = await handlePay(
+          { ...deps, keysFor: (mode) => keysOf(workspaceId, mode) }, req.params.id!, body.value, ip,
+          (config) => surchargeApplies({ config, workspaceId }), new Date(now()),
+        );
         return Response.json(r.body, { status: r.status });
       },
     },
@@ -323,14 +471,14 @@ export function createRoutes(deps: Deps) {
           if (!(e instanceof AmountError)) throw e;
           return Response.json({ errors: [{ field: "customAmount", message: e.message }] }, { status: 422 });
         }
-        const keys = keysFor(config.mode);
-        if (!keys || !(await surchargeApplies(config))) return Response.json(NO_QUOTE);
+        const keys = keysOf(row.workspaceId, config.mode);
+        if (!keys || !(await surchargeApplies(row))) return Response.json(NO_QUOTE);
 
         // A typed card is quoted on the BIN the page sends. The saved card is quoted on the vault's, whatever was sent.
         let bin: string | null = parsed.data.card === "new" ? parsed.data.bin ?? null : null;
         if (parsed.data.card === "saved") {
           try {
-            bin = (await vaultCardFor(config, true))?.bin ?? null;
+            bin = (await vaultCardFor(row, true))?.bin ?? null;
           } catch (e) {
             // The error's name only, as on the saved card route: its message could carry the security key.
             console.error(`[surcharge-quote] ${row.id} saved card lookup failed: ${e instanceof Error ? e.name : "unknown error"}`);

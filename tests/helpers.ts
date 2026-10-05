@@ -18,6 +18,7 @@ export function stubGateway(results: Partial<GatewayResult>[] = []) {
       calls.push(params);
       return { ...approved, ...(queue.shift() ?? {}) };
     },
+    async checkKey(key: string) { return !key.startsWith("wrong"); },
     async getVaultCustomer(_key: string, vaultId: string) {
       return vaultId === "vault_ok" ? { brand: "visa", last4: "1111", exp: "1029", bin: "411111" } : null;
     },

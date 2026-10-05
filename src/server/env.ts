@@ -1,3 +1,4 @@
+/** `v4Key` is "" for an account saved without one: everything works but surcharging. */
 export type Keys = { securityKey: string; v4Key: string; tokenizationKey: string };
 
 export function keysFor(

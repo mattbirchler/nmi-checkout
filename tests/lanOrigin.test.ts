@@ -49,7 +49,7 @@ afterEach(() => { s?.stop(); });
 
 test("the account answer carries the network origin, or null when there is none", async () => {
   s = startTestServer({ lanOrigin: () => "http://192.168.1.20:3000" });
-  expect(await (await fetch(`${s.url}/api/account`)).json()).toEqual({ modes: { test: true, live: expect.any(Boolean) }, lanOrigin: "http://192.168.1.20:3000" });
+  expect(await (await fetch(`${s.url}/api/account`)).json()).toMatchObject({ modes: { test: true, live: false }, lanOrigin: "http://192.168.1.20:3000" });
   s.stop();
   s = startTestServer();
   expect((await (await fetch(`${s.url}/api/account`)).json() as any).lanOrigin).toBeNull();
