@@ -10,7 +10,10 @@ You need [Bun](https://bun.sh). The project was built with Bun 1.4.
 bun install
 ```
 
-Copy `.env.example` to `.env` in the project root and fill in these six variables. Bun loads `.env` on start. The file is gitignored, so keep it that way.
+The gateway keys can be given in two ways:
+
+- **In the builder.** Start the server and open it. With no keys yet, it asks for them on a "Connect your NMI account" screen, for the test account, the live account or both. They can be replaced or removed later from **API keys** in the top bar of the checkouts page. Keys saved this way are encrypted in the database and are never sent back to the browser.
+- **In `.env`.** Copy `.env.example` to `.env` in the project root and fill in these six variables. Bun loads `.env` on start. The file is gitignored, so keep it that way. Keys saved in the builder take the place of these for that mode.
 
 | Variable | What it is |
 |---|---|
@@ -21,7 +24,7 @@ Copy `.env.example` to `.env` in the project root and fill in these six variable
 | `LIVE_V4` | v4 API key for the live account. Stays on the server. Used for surcharging: the account's settings and the check of each card. Both are read-only. |
 | `LIVE_PUBLIC` | Collect.js tokenization key for the live account. Sent to the browser. |
 
-A checkout uses the test keys unless it is switched to Live (`"mode": "live"` in its configuration). All three keys for a mode must be present, or checkouts in that mode show "This checkout isn't able to take payments right now." Without `LIVE_API`, `LIVE_V4` and `LIVE_PUBLIC`, the builder's Live switch says that live payments aren't set up on the account and leaves the checkout in Test.
+A checkout uses the test keys unless it is switched to Live (`"mode": "live"` in its configuration). In `.env` all three keys for a mode must be present. In the builder the v4 key is optional: without it everything works except surcharging. A mode with no keys shows "This checkout isn't able to take payments right now" on its checkouts, and without live keys the builder's Live switch says they are needed and leaves the checkout in Test.
 
 **The live keys charge real cards.** Never use a live checkout for a test payment. Everything in this README uses test mode, which is the default, except [Surcharging](#surcharging), which needs a live checkout and says how to look at it without paying.
 
@@ -33,7 +36,7 @@ bun run dev     # the API and the page on http://localhost:3000
 
 Set `PORT` to use another port. The first time a database is used the server adds four sample checkouts (one per template) and logs how many. That happens once per database: samples you delete stay deleted.
 
-The database is `data/checkout.sqlite`. It is created on start and safe to delete. Columns added to an existing table later are added automatically on start, so an older database keeps working without being deleted.
+The database is `data/checkout.sqlite`, beside `data/keys.secret`, which encrypts keys saved in the builder. Both are created on start and safe to delete (deleting either forgets the saved keys). Columns added to an existing table later are added automatically on start, so an older database keeps working without being deleted.
 
 ### Who can reach what
 
@@ -154,6 +157,35 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 - Not available on subscriptions or in Test.
 - A surcharged payment has never been sent to the live gateway from this project, because no live payment is ever made from it. The quotes above are real. The sale itself is covered by tests against a stand-in gateway only.
 
+## Hosting it
+
+The same server can run on the internet so that anyone with the address can try it. It is "hosted" when it knows its public address, and then it behaves differently in four ways:
+
+- **Each visitor brings their own keys.** A first visit shows the "Connect your NMI account" screen. Saving keys makes a workspace for that browser, with four sample checkouts. Nobody sees another workspace's keys or checkouts, and the gateway keys in the server's own environment are ignored.
+- **A workspace belongs to a browser.** It is found by a cookie (HttpOnly, a year long). There are no accounts or passwords, so another browser, or the same one after its cookies are cleared, starts again. **API keys** has a button that deletes the workspace with its keys and checkouts.
+- **Saved keys are encrypted** with AES-256-GCM under `KEYS_SECRET`, which the server will not start without. A copy of the database alone does not give up the keys. Changing the secret makes every saved key unreadable, and people have to enter theirs again.
+- **The caller's address comes from the host's proxy** (the `X-Real-IP` header), which is what the rate limits count by and what the gateway is told for its fraud checks. Changes to a workspace are refused unless they come from the site's own pages.
+
+A security key is checked with the gateway when it is saved, by a query that reads nothing and charges nothing. Saving keys is limited to 10 tries a minute per address, and a hosted workspace holds at most 200 checkouts.
+
+### On Railway
+
+1. Create a project from this repository. `railway.json` sets the start command (`bun run start`) and the health check.
+2. Add a **volume** to the service, mounted anywhere (`/data` is fine). The database goes there. Without one, every deploy starts empty, and the server says so in its log.
+3. Add one variable: `KEYS_SECRET`, at least 32 random characters. `openssl rand -base64 48` makes one.
+4. Under Networking, generate a domain. The server reads its address from it. For a custom domain, set `PUBLIC_URL` to that address instead.
+
+Do not add the six gateway keys there: they would be ignored.
+
+| Variable | When hosted |
+|---|---|
+| `KEYS_SECRET` | Required. Encrypts the keys visitors save. |
+| `PUBLIC_URL` | The address people open. Read from Railway's domain when left out. |
+| `DATA_DIR` | Where the database is kept. Read from Railway's volume when left out. |
+| `PORT` | Set by the host. |
+
+**This is still a concept build.** Anyone who opens the address can make a workspace and, with their own live keys, take real payments through it. The Developers panel's snippets call the API with the browser's cookie, so they run from the panel but not from your own terminal: there are no API tokens yet.
+
 ## What works
 
 - The builder: a list of checkouts, four templates, a visual editor with a live preview of the real page at desktop and phone sizes, automatic saving, and "Get link" with a QR code.
@@ -169,10 +201,12 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 - Declines keep what the customer typed. A payment whose outcome is unknown locks the form so it cannot be charged twice, and a repeated request for the same attempt is never charged again.
 - A receipt page that can be printed. It is a snapshot taken at payment time.
 - A test mode ribbon, a loading skeleton, a "This checkout isn't available" page, and a "Couldn't load this page" page with a button to try again when the checkout could not be fetched.
-- Merchant routes answer only to the machine running the server, and the customer's payment and surcharge quote requests are rate limited. See [Who can reach what](#who-can-reach-what).
+- Keys entered in the browser: a first-visit screen for the test and live accounts, and an API keys dialog to replace or remove them later. See [Setup](#setup).
+- Hosting: a workspace per browser with its own encrypted keys and checkouts. See [Hosting it](#hosting-it).
+- On your own computer, merchant routes answer only to the machine running the server, and the customer's payment and surcharge quote requests are rate limited. See [Who can reach what](#who-can-reach-what).
 
 ## Not yet built
 
 - Surcharging on subscriptions.
 - Email receipts and refunds.
-- Authentication for the builder and the API. Until then they answer only to the machine running the server.
+- Accounts, and API tokens for calling the API from your own code. On your own computer the builder answers only that machine. When hosted, a workspace is tied to one browser by a cookie.
