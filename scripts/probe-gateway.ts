@@ -3,7 +3,7 @@ import { keysFor } from "../src/server/env";
 import { nextBillingDate, gatewayDate, frequencyParams } from "../src/shared/schedule";
 
 const keys = keysFor("test");
-if (!keys) throw new Error("TEST_API, TEST_V4 and TEST_PUBLIC must be set in .env");
+if (!keys) throw new Error("TEST_API and TEST_PUBLIC must be set in .env");
 const gw = createGateway();
 const card = { ccnumber: "4111111111111111", ccexp: "1029", cvv: "999" };
 const show = (label: string, value: unknown) => console.log(`\n== ${label}\n`, value);

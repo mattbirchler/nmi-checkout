@@ -65,6 +65,9 @@ test("keysFor", () => {
   const env = { TEST_API: "a", TEST_V4: "b", TEST_PUBLIC: "c", LIVE_API: "d" };
   expect(keysFor("test", env)).toEqual({ securityKey: "a", v4Key: "b", tokenizationKey: "c" });
   expect(keysFor("live", env)).toBeNull();
+  // The test account does not surcharge, so it needs no v4 key. The live one still does.
+  expect(keysFor("test", { TEST_API: "a", TEST_PUBLIC: "c" })).toEqual({ securityKey: "a", v4Key: "", tokenizationKey: "c" });
+  expect(keysFor("live", { LIVE_API: "a", LIVE_PUBLIC: "c" })).toBeNull();
 });
 
 test("add_subscription falls back to transactionid for subscriptionId", async () => {
@@ -83,4 +86,21 @@ test("a plain sale never gets a subscriptionId from transactionid", async () => 
   const r = await createGateway(stub("response=1&transactionid=555&response_code=100"))
     .transact("k", { type: "sale", amount: "1.00" });
   expect(r.subscriptionId).toBeNull();
+});
+
+test("a key check is a query that charges nothing, and tells a known key from an unknown one", async () => {
+  let url = "", sent = "";
+  const known = createGateway(stub("<?xml version=\"1.0\"?>\n<nm_response><customer_vault></customer_vault></nm_response>",
+    (u, init) => { url = u; sent = String(init.body); }));
+  expect(await known.checkKey("key123")).toBe(true);
+  expect(url).toBe("https://secure.nmi.com/api/query.php");
+  expect(new URLSearchParams(sent).get("report_type")).toBe("customer_vault");
+  expect(sent).not.toContain("sale");
+
+  const unknown = createGateway(stub("<nm_response>\n\t<error_response>Specified API key not found REFID:1</error_response>\n</nm_response>"));
+  expect(await unknown.checkKey("nope")).toBe(false);
+  // Some other complaint is not a verdict on the key, either way.
+  const other = createGateway(stub("<nm_response><error_response>Too many requests REFID:1</error_response></nm_response>"));
+  await expect(other.checkKey("key123")).rejects.toBeInstanceOf(GatewayUnreachable);
+  await expect(createGateway(stub("<html>Bad gateway</html>")).checkKey("key123")).rejects.toBeInstanceOf(GatewayUnreachable);
 });

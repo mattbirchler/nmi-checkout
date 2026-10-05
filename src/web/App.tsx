@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { PublicCheckout } from "../shared/public";
 import { fetchPublicCheckout } from "./checkout/api";
 import { CheckoutPage } from "./checkout/CheckoutPage";
@@ -8,6 +8,9 @@ import { BuilderPage } from "./merchant/BuilderPage";
 import { HomePage } from "./merchant/HomePage";
 import { MerchantShell } from "./merchant/MerchantShell";
 import { followLink, usePathname } from "./navigate";
+import { hasKeys, useAccountState } from "./merchant/accountStore";
+import { BuilderUnavailable } from "./merchant/BuilderUnavailable";
+import { KeysWelcome } from "./merchant/keys/KeysWelcome";
 
 type Route =
   | { name: "checkout"; id: string }
@@ -81,6 +84,23 @@ function MissingPage({ title, text }: { title: string; text: string }) {
   );
 }
 
+/**
+  What stands in front of every merchant page. A visitor whose account has no keys in either mode is shown the
+  keys screen first, and it stays until they choose to go on, so both accounts can be connected in one sitting.
+  If the account cannot be read at all, the page is shown and reports its own failure.
+*/
+function MerchantGate({ children }: { children: ReactNode }) {
+  const account = useAccountState();
+  const [welcoming, setWelcoming] = useState(false);
+  const needsKeys = Boolean(account && account !== "local-only" && !hasKeys(account));
+  useEffect(() => { if (needsKeys) setWelcoming(true); }, [needsKeys]);
+
+  if (account === undefined) return <div className="merchant" aria-busy="true" />;
+  if (account === "local-only") return <BuilderUnavailable />;
+  if (account && (needsKeys || welcoming)) return <KeysWelcome account={account} onDone={() => setWelcoming(false)} />;
+  return <>{children}</>;
+}
+
 export function App() {
   const route = matchRoute(usePathname());
   switch (route.name) {
@@ -89,10 +109,10 @@ export function App() {
     case "receipt":
       return <ReceiptPage checkoutId={route.id} paymentId={new URLSearchParams(location.search).get("payment")} />;
     case "home":
-      return <HomePage />;
+      return <MerchantGate><HomePage /></MerchantGate>;
     case "builder":
       // Keyed, so opening another checkout starts a fresh editor instead of carrying this one's state over.
-      return <BuilderPage key={route.id} id={route.id} />;
+      return <MerchantGate><BuilderPage key={route.id} id={route.id} /></MerchantGate>;
     case "missing":
       return <MissingPage title="Page not found" text="There is nothing at this address." />;
   }

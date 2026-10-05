@@ -93,6 +93,20 @@ test("a forwarded header does not make a network caller local, nor a local calle
   expect(local.status).toBe(200);
 });
 
+test("a page that reaches this machine under another site's name is refused the builder", async () => {
+  start();
+  const id = await create();
+  // A loopback connection, but the browser asked for evil.example: the name was pointed at 127.0.0.1.
+  const as = (init: RequestInit = {}) => ({ ...init, headers: { ...init.headers, host: "evil.example:3000", origin: "http://evil.example:3000" } });
+  expect((await fetch(`${s.url}/api/checkouts`, as())).status).toBe(403);
+  const keys = await fetch(`${s.url}/api/account/keys/test`, as(json("PUT", { securityKey: "theirs", tokenizationKey: "theirs" })));
+  expect(keys.status).toBe(403);
+  expect((await fetch(`${s.url}/api/checkouts/${id}`, as({ method: "DELETE" }))).status).toBe(403);
+  expect(s.db.getCheckout(id)).not.toBeNull();
+  // The customer's side still answers under any name.
+  expect((await fetch(`${s.url}/api/checkouts/${id}/public`, as())).status).toBe(200);
+});
+
 test("the customer routes answer a caller on the network", async () => {
   start();
   const id = await create({ ...fixed, fields: { billingAddress: "required" } });

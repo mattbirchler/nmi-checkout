@@ -18,3 +18,10 @@ export function seedOnce(db: Db): number {
     return templates.length;
   });
 }
+
+/** The same samples for a hosted workspace, added once when it is made. */
+export function seedWorkspace(db: Db, workspaceId: string): number {
+  const templates = parsedTemplates();
+  db.transaction(() => { for (const t of templates) db.insertCheckout(newId("co"), t.config, workspaceId); });
+  return templates.length;
+}

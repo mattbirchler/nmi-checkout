@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseConfig, type CheckoutConfig, type FieldError } from "../../shared/config";
-import { BuilderLocalOnly, HttpError, merchantApi, type Account } from "./api";
+import { BuilderLocalOnly, HttpError, KeysRequired, merchantApi, type Account } from "./api";
 import { createSaveQueue, type SaveResult, type SaveStatus } from "./saveQueue";
+import { refreshAccount, useAccount } from "./accountStore";
 import { accountAnswerFor, settleSurcharge, type SurchargeAccount } from "./surchargeToggle";
 
 const SAVE_DELAY_MS = 400;
@@ -27,7 +28,8 @@ export function useCheckoutEditor(id: string) {
   const [queueStatus, setQueueStatus] = useState<SaveStatus>(SAVED);
   // Set while the draft fails validation here. It is not sent, so the queue's own status says nothing about it.
   const [localErrors, setLocalErrors] = useState<FieldError[] | null>(null);
-  const [account, setAccount] = useState<Account | null>(null);
+  // Without an answer the builder treats live as unavailable, which is the safe side.
+  const account: Account | null = useAccount() ?? null;
   // What an account last said about surcharging, with the mode it was asked for. The answer is null when none came.
   const [surchargeAnswer, setSurchargeAnswer] = useState<{ mode: CheckoutConfig["mode"]; answer: SurchargeAccount | null } | null>(null);
   const [surchargeAsked, setSurchargeAsked] = useState(0);
@@ -61,10 +63,13 @@ export function useCheckoutEditor(id: string) {
         }
         setLoaded(view ? { url: view.url } : null);
       },
-      (error) => { if (current) setLoaded(error instanceof BuilderLocalOnly ? "local-only" : "failed"); },
+      (error) => {
+        // This browser's workspace is gone: the account says so, and the keys screen takes the builder's place.
+        if (error instanceof KeysRequired) void refreshAccount();
+        if (current) setLoaded(error instanceof BuilderLocalOnly ? "local-only" : "failed");
+      },
     );
-    // Without an answer the builder treats live as unavailable, which is the safe side.
-    merchantApi.getAccount().then((a) => { if (current) setAccount(a); }, () => {});
+    refreshAccount();
     return () => { current = false; };
   }, [id]);
 

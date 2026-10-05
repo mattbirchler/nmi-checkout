@@ -106,11 +106,11 @@ function ModeSwitch({ mode, account, onChange }: {
         ) : (
           <>
             <h2 className="modal-title" id={`${ids}-title`}>
-              {asking === "not-set-up" ? "Live payments aren't set up on this account yet" : "We couldn't check this account"}
+              {asking === "not-set-up" ? "Live payments need your live API keys" : "We couldn't check this account"}
             </h2>
             <p className="modal-text" id={`${ids}-text`}>
               {asking === "not-set-up"
-                ? "This checkout can take test payments in the meantime. Once live payments are turned on for the account, you can switch it to Live here."
+                ? "This checkout can take test payments in the meantime. Add your live API keys from the Checkouts page, under API keys, and you can switch it to Live here."
                 : "We couldn't confirm that live payments are set up. Reload the page and try again."}
             </p>
             <div className="modal-actions">

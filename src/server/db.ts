@@ -2,7 +2,11 @@ import { Database } from "bun:sqlite";
 import type { CheckoutConfig } from "../shared/config";
 import type { Totals } from "../shared/amount";
 
-export type CheckoutRow = { id: string; config: CheckoutConfig; createdAt: string; updatedAt: string };
+/** The workspace of a server on someone's own computer: one builder, one set of checkouts, no sign-in. */
+export const LOCAL_WORKSPACE = "local";
+export type CheckoutRow = { id: string; config: CheckoutConfig; createdAt: string; updatedAt: string; workspaceId: string };
+/** `keys` is the workspace's gateway keys as sealed by the secret box, or "" when it has none. */
+export type WorkspaceRow = { id: string; keys: string; createdAt: string };
 export type PaymentStatus = "pending" | "paid" | "failed" | "unknown";
 /** What a receipt shows from the checkout's configuration, as it was when the payment was made. */
 export type ReceiptSnapshot = {
@@ -29,7 +33,7 @@ export type NewPayment = Pick<PaymentRow, "id" | "checkoutId" | "attemptId" | "a
   & Partial<Pick<PaymentRow, "surcharge" | "surchargeRequestId">>;
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-export function newId(prefix: "co" | "pay" | "cv"): string {
+export function newId(prefix: "co" | "pay" | "cv" | "ws"): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return `${prefix}_${Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("")}`;
 }
@@ -43,7 +47,7 @@ const COLUMNS: Record<keyof PaymentPatch, string> = {
 
 /** Columns added after the first release, each nullable or with a default. A database file created earlier is brought up to date at startup. */
 const ADDED_COLUMNS: Record<string, Record<string, string>> = {
-  checkouts: {},
+  checkouts: { workspace_id: `TEXT NOT NULL DEFAULT '${LOCAL_WORKSPACE}'` },
   payments: {
     customer_vault_id: "TEXT", totals: "TEXT", snapshot: "TEXT", failure_kind: "TEXT",
     surcharge: "INTEGER NOT NULL DEFAULT 0", surcharge_request_id: "TEXT",
@@ -62,7 +66,11 @@ function addMissingColumns(db: Database) {
 export function createDb(source: string | Database) {
   const db = typeof source === "string" ? new Database(source, { create: true }) : source;
   db.run(`CREATE TABLE IF NOT EXISTS checkouts (
-    id TEXT PRIMARY KEY, config TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+    id TEXT PRIMARY KEY, config TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    workspace_id TEXT NOT NULL DEFAULT '${LOCAL_WORKSPACE}')`);
+  // Whose checkouts are whose. A hosted workspace is found by the hash of the token in its browser's cookie.
+  db.run(`CREATE TABLE IF NOT EXISTS workspaces (
+    id TEXT PRIMARY KEY, token_hash TEXT UNIQUE, keys TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`);
   db.run(`CREATE TABLE IF NOT EXISTS payments (
     id TEXT PRIMARY KEY, checkout_id TEXT NOT NULL, attempt_id TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'pending', amount INTEGER NOT NULL,
@@ -76,8 +84,9 @@ export function createDb(source: string | Database) {
   addMissingColumns(db);
 
   const toCheckout = (r: any): CheckoutRow => ({
-    id: r.id, config: JSON.parse(r.config), createdAt: r.created_at, updatedAt: r.updated_at,
+    id: r.id, config: JSON.parse(r.config), createdAt: r.created_at, updatedAt: r.updated_at, workspaceId: r.workspace_id,
   });
+  const toWorkspace = (r: any): WorkspaceRow => ({ id: r.id, keys: r.keys, createdAt: r.created_at });
   const toPayment = (r: any): PaymentRow => ({
     id: r.id, checkoutId: r.checkout_id, attemptId: r.attempt_id, status: r.status, amount: r.amount,
     transactionId: r.transaction_id, subscriptionId: r.subscription_id,
@@ -102,8 +111,9 @@ export function createDb(source: string | Database) {
     setMeta(key: string, value: string) {
       db.query("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
     },
-    insertCheckout(id: string, config: CheckoutConfig) {
-      db.query("INSERT INTO checkouts VALUES (?, ?, ?, ?)").run(id, JSON.stringify(config), now(), now());
+    insertCheckout(id: string, config: CheckoutConfig, workspaceId: string = LOCAL_WORKSPACE) {
+      db.query("INSERT INTO checkouts (id, config, created_at, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)")
+        .run(id, JSON.stringify(config), now(), now(), workspaceId);
     },
     getCheckout(id: string): CheckoutRow | null {
       const r = db.query("SELECT * FROM checkouts WHERE id = ?").get(id);
@@ -117,8 +127,36 @@ export function createDb(source: string | Database) {
     deleteCheckout(id: string): boolean {
       return db.query("DELETE FROM checkouts WHERE id = ?").run(id).changes > 0;
     },
-    listCheckouts(): CheckoutRow[] {
-      return db.query("SELECT * FROM checkouts ORDER BY created_at DESC").all().map(toCheckout);
+    listCheckouts(workspaceId: string = LOCAL_WORKSPACE): CheckoutRow[] {
+      return db.query("SELECT * FROM checkouts WHERE workspace_id = ? ORDER BY created_at DESC").all(workspaceId).map(toCheckout);
+    },
+    countCheckouts(workspaceId: string): number {
+      return (db.query("SELECT COUNT(*) AS n FROM checkouts WHERE workspace_id = ?").get(workspaceId) as { n: number }).n;
+    },
+    /** `tokenHash` is null for a workspace that no cookie leads to: the local one. */
+    insertWorkspace(id: string, tokenHash: string | null) {
+      db.query("INSERT INTO workspaces (id, token_hash, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING").run(id, tokenHash, now());
+    },
+    countWorkspaces(): number {
+      return (db.query("SELECT COUNT(*) AS n FROM workspaces").get() as { n: number }).n;
+    },
+    getWorkspace(id: string): WorkspaceRow | null {
+      const r = db.query("SELECT * FROM workspaces WHERE id = ?").get(id);
+      return r ? toWorkspace(r) : null;
+    },
+    getWorkspaceByTokenHash(tokenHash: string): WorkspaceRow | null {
+      const r = db.query("SELECT * FROM workspaces WHERE token_hash = ?").get(tokenHash);
+      return r ? toWorkspace(r) : null;
+    },
+    setWorkspaceKeys(id: string, keys: string) {
+      db.query("UPDATE workspaces SET keys = ? WHERE id = ?").run(keys, id);
+    },
+    /** The workspace and its checkouts. Payments stay, so a receipt already handed out still opens. */
+    deleteWorkspace(id: string) {
+      db.transaction(() => {
+        db.query("DELETE FROM checkouts WHERE workspace_id = ?").run(id);
+        db.query("DELETE FROM workspaces WHERE id = ?").run(id);
+      })();
     },
     /** False when this attempt already has a payment. Any other constraint failure throws. */
     insertPayment(p: NewPayment): boolean {
