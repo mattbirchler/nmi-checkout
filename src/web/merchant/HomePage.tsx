@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { followLink } from "../navigate";
-import { BuilderLocalOnly, merchantApi, type CheckoutSummary } from "./api";
+import { BuilderLocalOnly, KeysRequired, merchantApi, type CheckoutSummary } from "./api";
+import { refreshAccount } from "./accountStore";
 import { BuilderUnavailable } from "./BuilderUnavailable";
 import { CheckoutThumb } from "./CheckoutThumb";
 import { describeCharge, describeEdited } from "./describe";
@@ -237,6 +238,8 @@ export function HomePage() {
       setCheckouts,
       (error) => {
         if (error instanceof BuilderLocalOnly) setLocalOnly(true);
+        // This browser's workspace is gone (removed, or its cookie cleared): the account says so, and the keys screen takes over.
+        else if (error instanceof KeysRequired) { lastSeen = null; void refreshAccount(); }
         // A list already on the page stays there if refreshing it fails.
         else setCheckouts((current) => current ?? null);
       },

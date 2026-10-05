@@ -889,6 +889,286 @@
   margin-top: var(--space-5);
 }
 
+/* ---------- API keys: the first-visit screen and the dialog ---------- */
+
+:where(.merchant) .topbar { justify-content: space-between; }
+:where(.merchant) .topbar-keys { color: var(--m-muted); }
+:where(.merchant) .topbar-keys:hover { color: var(--m-text); }
+
+:where(.merchant) .welcome {
+  max-width: calc(560px + 2 * var(--m-gutter));
+  margin-inline: auto;
+  padding: var(--space-7) var(--m-gutter) var(--space-9);
+}
+:where(.merchant) .welcome-step {
+  color: var(--m-accent);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-semibold);
+}
+:where(.merchant) .welcome-title {
+  margin-top: 6px;
+  font-size: 30px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+:where(.merchant) .welcome-lead {
+  margin-top: var(--space-3);
+  color: var(--m-muted);
+  font-size: 15px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+:where(.merchant) .welcome .keys-stack { margin-top: var(--space-6); }
+:where(.merchant) .welcome-go {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+:where(.merchant) .welcome-continue {
+  height: 40px;
+  padding-inline: 18px;
+}
+:where(.merchant) .welcome-wait {
+  color: var(--m-faint);
+  font-size: var(--m-text-ui);
+}
+:where(.merchant) .welcome-notes {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--m-border);
+}
+:where(.merchant) .welcome-safe {
+  display: flex;
+  gap: 10px;
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+:where(.merchant) .welcome-safe svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--m-faint);
+}
+:where(.merchant) .keys-help {
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+:where(.merchant) .welcome .keys-help { padding-left: 26px; }
+:where(.merchant) .keys-help strong {
+  color: var(--m-text);
+  font-weight: var(--weight-medium);
+}
+
+:where(.merchant) .keys-stack {
+  display: grid;
+  gap: var(--space-3);
+}
+:where(.merchant) .keys-card {
+  padding: 18px 20px;
+  border: 1px solid var(--m-border);
+  border-radius: 12px;
+  background: var(--m-panel);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+}
+:where(.merchant) .keys-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* Empty until the account is connected, then a tick: amber's place is taken by blue for test and green for live. */
+:where(.merchant) .keys-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px dashed var(--m-border-strong);
+  border-radius: 50%;
+  color: #FFFFFF;
+}
+:where(.merchant) .keys-card[data-connected] .keys-mark {
+  border: 0;
+  background: var(--m-accent);
+  animation: merchant-keys-pop 320ms var(--ease-out);
+}
+:where(.merchant) .keys-card[data-connected][data-mode="live"] .keys-mark { background: var(--m-live); }
+:where(.merchant) .keys-card-text {
+  flex: 1;
+  min-width: 0;
+}
+:where(.merchant) .keys-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+  letter-spacing: -0.005em;
+}
+:where(.merchant) .keys-card-about {
+  margin-top: 1px;
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  line-height: 18px;
+  text-wrap: pretty;
+}
+:where(.merchant) .keys-card[data-connected] .keys-card-about { color: var(--m-accent); font-weight: var(--weight-medium); }
+:where(.merchant) .keys-card[data-connected][data-mode="live"] .keys-card-about { color: var(--m-live-ink); }
+
+:where(.merchant) .keys-saved {
+  display: grid;
+  margin: 14px 0 0;
+  border-top: 1px solid var(--m-border);
+}
+:where(.merchant) .keys-saved > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--m-border);
+  font-size: var(--m-text-ui);
+}
+:where(.merchant) .keys-saved dt { color: var(--m-muted); }
+:where(.merchant) .keys-saved dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: var(--m-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.merchant) .keys-saved dd:not([data-absent]):last-child { font-family: inherit; }
+:where(.merchant) .keys-saved dd[data-absent] {
+  color: var(--m-faint);
+  font-family: inherit;
+}
+:where(.merchant) .keys-dots {
+  margin-right: 3px;
+  color: var(--m-faint);
+  letter-spacing: 0.08em;
+}
+
+:where(.merchant) .keys-form {
+  display: grid;
+  gap: 14px;
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--m-border);
+}
+:where(.merchant) .keys-optional {
+  margin-left: 4px;
+  color: var(--m-faint);
+  font-weight: 400;
+}
+:where(.merchant) .keys-input { position: relative; }
+:where(.merchant) .keys-input .ed-input {
+  height: 38px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: var(--m-text-ui);
+}
+:where(.merchant) .keys-input .ed-input::placeholder { font-family: var(--m-font); }
+:where(.merchant) .keys-input:has(.keys-reveal) .ed-input { padding-right: 40px; }
+:where(.merchant) .keys-reveal {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
+:where(.merchant) .keys-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+:where(.merchant) .keys-form .keys-actions { margin-top: 2px; }
+:where(.merchant) .keys-submit { padding-left: 14px; }
+:where(.merchant) .keys-problem {
+  padding: 9px 12px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-danger-tint);
+  color: var(--m-danger);
+  font-size: var(--m-text-ui);
+  font-weight: var(--weight-medium);
+  text-wrap: pretty;
+}
+
+:where(.merchant) .keys-remove {
+  margin: 10px 0 -4px -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--m-radius-item);
+  background: none;
+  color: var(--m-muted);
+  font-size: var(--m-text-ui);
+  cursor: pointer;
+}
+:where(.merchant) .keys-remove:hover { color: var(--m-danger); }
+:where(.merchant) .keys-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+:where(.merchant) .keys-confirm {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-canvas);
+  font-size: var(--m-text-ui);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+:where(.merchant) .keys-dialog {
+  width: min(540px, calc(100vw - 32px));
+  background: var(--m-canvas);
+}
+:where(.merchant) .keys-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+:where(.merchant) .keys-dialog-head .icon-button { margin: -4px -6px 0 0; }
+:where(.merchant) .keys-dialog .keys-help { margin-top: var(--space-4); }
+:where(.merchant) .keys-leave {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--m-border);
+  color: var(--m-faint);
+  font-size: var(--m-text-sm);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+:where(.merchant) .keys-leave .keys-remove { margin-top: 6px; }
+:where(.merchant) .keys-leave .keys-confirm {
+  margin-top: 0;
+  background: var(--m-panel);
+  color: var(--m-text);
+}
+
+@keyframes merchant-keys-pop {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@media (max-width: 560px) {
+  :where(.merchant) .welcome { padding: var(--space-6) 16px var(--space-8); }
+  :where(.merchant) .welcome-title { font-size: 25px; }
+  :where(.merchant) .keys-card { padding: 16px; }
+  :where(.merchant) .keys-card-head { flex-wrap: wrap; }
+  :where(.merchant) .keys-card-head > .button { margin-left: 40px; }
+  :where(.merchant) .welcome-go { flex-direction: column; align-items: stretch; }
+  :where(.merchant) .welcome .keys-help { padding-left: 0; }
+}
+
 /* ---------- Get link ---------- */
 
 :where(.merchant) .share { width: min(560px, calc(100vw - 32px)); }
@@ -2989,6 +3269,7 @@
   :where(.merchant) :is(.popover, .picker, .modal, .toast, .card-loading, .choice-loading, .live-flag, .editor-loading),
   :where(.merchant) :is(.picker, .modal)::backdrop { animation: none; }
   :where(.merchant) :is(.card, .choice, .button, .icon-button, .thumb-sheet, .save-state-fix, .share-copy, .share-copy-label, .preview-more) { transition: none; }
+  :where(.merchant) .keys-card[data-connected] .keys-mark { animation: none; }
   :where(.merchant) :is(.segmented-thumb, .panel-reveal, .panel-head svg),
   :where(.merchant) :is(.ed-input, .ed-affix, .ed-type, .ed-toggle-track, .icon-button[data-quiet]),
   :where(.merchant) .ed-toggle-track::after,

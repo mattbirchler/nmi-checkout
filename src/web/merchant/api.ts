@@ -1,12 +1,28 @@
 import type { CheckoutConfig, FieldError } from "../../shared/config";
 import type { SavedCard } from "../../shared/public";
 import type { SurchargeAccount } from "./surchargeToggle";
-import { BUILDER_LOCAL_ONLY } from "../../shared/access";
+import { BUILDER_LOCAL_ONLY, KEYS_REQUIRED } from "../../shared/access";
 
 export type CheckoutView = { id: string; url: string; config: CheckoutConfig };
 export type CheckoutSummary = CheckoutView & { createdAt: string; updatedAt: string };
-/** `lanOrigin` is where a phone on the same network finds the server, or null when there is no such address. */
-export type Account = { modes: { test: boolean; live: boolean }; lanOrigin?: string | null };
+export type Mode = CheckoutConfig["mode"];
+/** A mode's saved keys, as far as the page is ever told: the end of the security key, and the tokenization key (which is public). */
+export type KeySummary = { securityKeyEnding: string; tokenizationKey: string; hasV4Key: boolean };
+/**
+  `modes` says which can take payments. `keys` is what was saved in the builder, and `env` marks a mode running
+  on the keys in the server's own environment instead. `hosted` is a server on the internet, where each browser
+  has its own workspace. `lanOrigin` is where a phone on the same network finds a local server, or null.
+*/
+export type Account = {
+  modes: Record<Mode, boolean>; lanOrigin?: string | null;
+  hosted?: boolean; keys?: Record<Mode, KeySummary | null>; env?: Record<Mode, boolean>;
+};
+export type KeyFields = { securityKey?: string; tokenizationKey?: string; v4Key?: string };
+/** Saving keys: the account as it now is, the fields that were refused, or a sentence about why nothing was saved. */
+export type SaveKeysResult =
+  | { ok: true; account: Account }
+  | { ok: false; errors: FieldError[]; message?: undefined }
+  | { ok: false; errors?: undefined; message: string };
 export type MerchantTemplate = { key: string; label: string; description: string; config: CheckoutConfig };
 /** The API's answer to a request, whatever it was: the status and the body as sent. */
 export type ApiResponse = { status: number; statusText: string; body: unknown };
@@ -36,14 +52,24 @@ export class BuilderLocalOnly extends HttpError {
   }
 }
 
-async function isLocalOnly(res: Response): Promise<boolean> {
-  if (res.status !== 403) return false;
-  try { return (await res.clone().json())?.error === BUILDER_LOCAL_ONLY; } catch { return false; }
+/** A hosted server has no workspace for this browser: its keys were never added here, or its workspace was removed. */
+export class KeysRequired extends HttpError {
+  constructor() {
+    super(401);
+    this.message = KEYS_REQUIRED;
+  }
 }
+
+async function errorIs(res: Response, status: number, error: string): Promise<boolean> {
+  if (res.status !== status) return false;
+  try { return (await res.clone().json())?.error === error; } catch { return false; }
+}
+const isLocalOnly = (res: Response) => errorIs(res, 403, BUILDER_LOCAL_ONLY);
 
 /** A response the caller has no branch for. A failed request rejects the same way, so callers catch once. */
 async function expectOk(res: Response): Promise<Response> {
   if (await isLocalOnly(res)) throw new BuilderLocalOnly();
+  if (await errorIs(res, 401, KEYS_REQUIRED)) throw new KeysRequired();
   if (!res.ok) throw new HttpError(res.status);
   return res;
 }
@@ -105,6 +131,26 @@ export const merchantApi = {
 
   async getAccount(): Promise<Account> {
     return (await expectOk(await fetch("/api/account"))).json();
+  },
+
+  /** Saves one mode's keys. A field left out keeps what is saved. The first save on a hosted server makes this browser's workspace. */
+  async saveKeys(mode: Mode, fields: KeyFields): Promise<SaveKeysResult> {
+    const res = await fetch(`/api/account/keys/${mode}`, json("PUT", fields));
+    if (res.ok) return { ok: true, account: await res.json() };
+    if (await isLocalOnly(res)) throw new BuilderLocalOnly();
+    let body: any = null;
+    try { body = await res.json(); } catch { /* No sentence to show: the one below stands in. */ }
+    if (res.status === 422 && Array.isArray(body?.errors)) return { ok: false, errors: body.errors };
+    return { ok: false, message: typeof body?.error === "string" ? body.error : "The keys could not be saved. Try again." };
+  },
+
+  async removeKeys(mode: Mode): Promise<Account> {
+    return (await expectOk(await fetch(`/api/account/keys/${mode}`, { method: "DELETE" }))).json();
+  },
+
+  /** Hosted only: forgets this browser's workspace, with its keys and checkouts. */
+  async removeWorkspace(): Promise<Account> {
+    return (await expectOk(await fetch("/api/account", { method: "DELETE" }))).json();
   },
 
   /** Whether the account behind a mode can surcharge, and the most it adds. */

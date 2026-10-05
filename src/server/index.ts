@@ -8,32 +8,50 @@ import { keysFor } from "./env";
 import { createSurchargeClient } from "./surcharge";
 import { seedOnce } from "./seed";
 import { lanOrigin } from "./lanOrigin";
+import { join } from "node:path";
+import { readHosting } from "./hosting";
+import { createSecretBox, localSecret } from "./secretBox";
+import { createWorkspaces } from "./workspaces";
 
-mkdirSync("data", { recursive: true });
+const hosting = readHosting();
+if (hosting.error) {
+  console.error(hosting.error);
+  process.exit(1);
+}
+for (const warning of hosting.warnings) console.warn(warning);
+const hosted = hosting.origin ? { origin: hosting.origin } : undefined;
+
+mkdirSync(hosting.dataDir, { recursive: true });
+const db = createDb(join(hosting.dataDir, "checkout.sqlite"));
 const deps = {
-  db: createDb("data/checkout.sqlite"), gateway: createGateway(), surcharge: createSurchargeClient(), keysFor,
+  db, gateway: createGateway(), surcharge: createSurchargeClient(), keysFor, hosted,
+  workspaces: createWorkspaces(db, createSecretBox(hosting.secret ?? localSecret(join(hosting.dataDir, "keys.secret")))),
   // The builder answers only this machine unless this is set. See "Who can reach what" in the README.
   allowRemoteBuilder: process.env.ALLOW_REMOTE_BUILDER === "1",
   // Read on each request, so a network joined after the server started is found. `server` exists by then.
   lanOrigin: (): string | null => lanOrigin(networkInterfaces(), server.port ?? 0),
 };
 
-const seeded = seedOnce(deps.db);
+// A local server starts with samples. A hosted one gives them to each workspace as it is made.
+const seeded = hosted ? 0 : seedOnce(deps.db);
 if (seeded) console.log(`Added ${seeded} sample checkouts`);
 
 // No `hostname`: the server listens on every interface, so a phone on the same network can open a checkout
-// link. The builder's routes check the caller's address themselves (see `merchant` in app.ts).
+// link. The builder's routes check the caller's address themselves (see `workspaceOf` in app.ts).
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
+  // The largest thing a request carries is a checkout with an inline logo.
+  maxRequestBodySize: 2 * 1024 * 1024,
   routes: {
     ...createRoutes(deps),
     "/api/*": () => Response.json({ error: "Not found" }, { status: 404 }),
     // The page shell is the same file for the builder and the checkout page, so it is open to every caller.
     "/*": index,
   },
-  development: { hmr: true, console: true },
+  development: hosted || process.env.NODE_ENV === "production" ? false : { hmr: true, console: true },
   error: serverError,
 });
 
-console.log(`NMI Checkout running at ${server.url}`);
-if (deps.allowRemoteBuilder) console.log("ALLOW_REMOTE_BUILDER is set: the builder can be opened and changed by anyone who can reach this server.");
+console.log(`NMI Checkout running at ${hosted?.origin ?? server.url}`);
+if (hosted) console.log("Hosted: each visitor adds their own API keys and has their own checkouts.");
+else if (deps.allowRemoteBuilder) console.log("ALLOW_REMOTE_BUILDER is set: the builder can be opened and changed by anyone who can reach this server.");
