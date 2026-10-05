@@ -316,7 +316,8 @@ export function createRoutes(deps: Deps) {
         const next: Keys = {
           securityKey: parsed.data.securityKey || saved?.securityKey || "",
           tokenizationKey: parsed.data.tokenizationKey || saved?.tokenizationKey || "",
-          v4Key: parsed.data.v4Key ?? saved?.v4Key ?? "",
+          // Only the live account surcharges, so a v4 key is kept for that one alone.
+          v4Key: mode === "live" ? parsed.data.v4Key ?? saved?.v4Key ?? "" : "",
         };
         const errors: { field: string; message: string }[] = [];
         if (!next.securityKey) errors.push({ field: "securityKey", message: "Enter the security key" });

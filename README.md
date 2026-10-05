@@ -13,18 +13,17 @@ bun install
 The gateway keys can be given in two ways:
 
 - **In the builder.** Start the server and open it. With no keys yet, it asks for them on a "Connect your NMI account" screen, for the test account, the live account or both. They can be replaced or removed later from **API keys** in the top bar of the checkouts page. Keys saved this way are encrypted in the database and are never sent back to the browser.
-- **In `.env`.** Copy `.env.example` to `.env` in the project root and fill in these six variables. Bun loads `.env` on start. The file is gitignored, so keep it that way. Keys saved in the builder take the place of these for that mode.
+- **In `.env`.** Copy `.env.example` to `.env` in the project root and fill in these five variables. Bun loads `.env` on start. The file is gitignored, so keep it that way. Keys saved in the builder take the place of these for that mode.
 
 | Variable | What it is |
 |---|---|
 | `TEST_API` | Security key for the test gateway account. Stays on the server. |
-| `TEST_V4` | v4 API key for the test account. Stays on the server. Only read for the account's surcharge settings: nothing is surcharged in Test. |
 | `TEST_PUBLIC` | Collect.js tokenization key for the test account. Sent to the browser. |
 | `LIVE_API` | Security key for the live gateway account. Stays on the server. |
 | `LIVE_V4` | v4 API key for the live account. Stays on the server. Used for surcharging: the account's settings and the check of each card. Both are read-only. |
 | `LIVE_PUBLIC` | Collect.js tokenization key for the live account. Sent to the browser. |
 
-A checkout uses the test keys unless it is switched to Live (`"mode": "live"` in its configuration). In `.env` all three keys for a mode must be present. In the builder the v4 key is optional: without it everything works except surcharging. A mode with no keys shows "This checkout isn't able to take payments right now" on its checkouts, and without live keys the builder's Live switch says they are needed and leaves the checkout in Test.
+A checkout uses the test keys unless it is switched to Live (`"mode": "live"` in its configuration). The test account needs no v4 key, because nothing is surcharged in Test. In `.env` all three live keys must be present. In the builder the live v4 key is optional: without it everything works except surcharging. A mode with no keys shows "This checkout isn't able to take payments right now" on its checkouts, and without live keys the builder's Live switch says they are needed and leaves the checkout in Test.
 
 **The live keys charge real cards.** Never use a live checkout for a test payment. Everything in this README uses test mode, which is the default, except [Surcharging](#surcharging), which needs a live checkout and says how to look at it without paying.
 
@@ -175,7 +174,7 @@ A security key is checked with the gateway when it is saved, by a query that rea
 3. Add one variable: `KEYS_SECRET`, at least 32 random characters. `openssl rand -base64 48` makes one.
 4. Under Networking, generate a domain. The server reads its address from it. For a custom domain, set `PUBLIC_URL` to that address instead.
 
-Do not add the six gateway keys there: they would be ignored.
+Do not add the gateway keys there: they would be ignored.
 
 | Variable | When hosted |
 |---|---|

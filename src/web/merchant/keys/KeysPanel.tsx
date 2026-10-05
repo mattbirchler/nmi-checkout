@@ -138,7 +138,9 @@ export function KeysCard({ mode, account, startOpen, autoFocus }: CardProps) {
         <dl className="keys-saved">
           <div><dt>Security key</dt><dd><span className="keys-dots" aria-hidden="true">••••••••</span><span className="visually-hidden">ending in </span>{saved.securityKeyEnding}</dd></div>
           <div><dt>Tokenization key</dt><dd title={saved.tokenizationKey}>{shortKey(saved.tokenizationKey)}</dd></div>
-          <div><dt>v4 API key</dt><dd data-absent={saved.hasV4Key ? undefined : ""}>{saved.hasV4Key ? "Added" : "Not added, so no surcharging"}</dd></div>
+          {mode === "live" ? (
+            <div><dt>v4 API key</dt><dd data-absent={saved.hasV4Key ? undefined : ""}>{saved.hasV4Key ? "Added" : "Not added, so no surcharging"}</dd></div>
+          ) : null}
         </dl>
       ) : null}
 
@@ -154,11 +156,14 @@ export function KeysCard({ mode, account, startOpen, autoFocus }: CardProps) {
             placeholder={saved ? "Leave empty to keep the saved key" : undefined}
             hint="Public. The checkout page uses it to collect card details securely."
           />
-          <KeyField
-            name="v4Key" label="v4 API key" optional secret value={values.v4Key} error={errors.v4Key} onChange={set("v4Key")}
-            placeholder={saved?.hasV4Key ? "Leave empty to keep the saved key" : undefined}
-            hint="Private. Only needed if you want to offer surcharging."
-          />
+          {/* Surcharging happens on live checkouts only, so the test account is never asked for this key. */}
+          {mode === "live" ? (
+            <KeyField
+              name="v4Key" label="v4 API key" optional secret value={values.v4Key} error={errors.v4Key} onChange={set("v4Key")}
+              placeholder={saved?.hasV4Key ? "Leave empty to keep the saved key" : undefined}
+              hint="Private. Only needed if you want to offer surcharging."
+            />
+          ) : null}
           {problem ? <p className="keys-problem" role="alert">{problem}</p> : null}
           <div className="keys-actions">
             {saved || fromEnv || !startOpen ? <button type="button" className="button" disabled={busy} onClick={close}>Cancel</button> : null}

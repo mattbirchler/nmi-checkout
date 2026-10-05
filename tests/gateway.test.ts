@@ -65,6 +65,9 @@ test("keysFor", () => {
   const env = { TEST_API: "a", TEST_V4: "b", TEST_PUBLIC: "c", LIVE_API: "d" };
   expect(keysFor("test", env)).toEqual({ securityKey: "a", v4Key: "b", tokenizationKey: "c" });
   expect(keysFor("live", env)).toBeNull();
+  // The test account does not surcharge, so it needs no v4 key. The live one still does.
+  expect(keysFor("test", { TEST_API: "a", TEST_PUBLIC: "c" })).toEqual({ securityKey: "a", v4Key: "", tokenizationKey: "c" });
+  expect(keysFor("live", { LIVE_API: "a", LIVE_PUBLIC: "c" })).toBeNull();
 });
 
 test("add_subscription falls back to transactionid for subscriptionId", async () => {

@@ -56,7 +56,8 @@ test("saving keys makes a workspace with sample checkouts, and the answer never 
   expect(text).not.toContain(A.v4Key);
   expect(JSON.parse(text)).toMatchObject({
     hosted: true, modes: { test: true, live: false },
-    keys: { test: { securityKeyEnding: "1111", tokenizationKey: "tok-key-of-a", hasV4Key: true }, live: null },
+    // A v4 key sent for the test account is not kept: only the live account surcharges.
+    keys: { test: { securityKeyEnding: "1111", tokenizationKey: "tok-key-of-a", hasV4Key: false }, live: null },
   });
   const cookie = res.headers.get("set-cookie")!.split(";")[0]!;
   const list = await (await fetch(`${s.url}/api/checkouts`, withCookie(cookie))).json() as any;
@@ -155,13 +156,19 @@ test("keys can be changed a field at a time, added for the other mode, and remov
   hosted({ gateway });
   const a = await join(A);
   expect(checks).toBe(1);
-  // Only the v4 key: the saved security key stays and is not checked again.
-  let account = await (await fetch(`${s.url}/api/account/keys/test`, withCookie(a, json("PUT", { v4Key: "" })))).json() as any;
-  expect(account.keys.test).toEqual({ securityKeyEnding: "1111", tokenizationKey: "tok-key-of-a", hasV4Key: false });
+  // Only the tokenization key: the saved security key stays and is not checked again.
+  let account = await (await fetch(`${s.url}/api/account/keys/test`, withCookie(a, json("PUT", { tokenizationKey: "tok-key-2" })))).json() as any;
+  expect(account.keys.test).toEqual({ securityKeyEnding: "1111", tokenizationKey: "tok-key-2", hasV4Key: false });
   expect(checks).toBe(1);
   account = await (await fetch(`${s.url}/api/account/keys/live`, withCookie(a, json("PUT", { securityKey: "live-sec-7777", tokenizationKey: "live-tok" })))).json() as any;
   expect(account.modes).toEqual({ test: true, live: true });
-  expect(account.keys.live.securityKeyEnding).toBe("7777");
+  expect(account.keys.live).toEqual({ securityKeyEnding: "7777", tokenizationKey: "live-tok", hasV4Key: false });
+  // The live account's v4 key is added on its own, and kept when another field changes.
+  account = await (await fetch(`${s.url}/api/account/keys/live`, withCookie(a, json("PUT", { v4Key: "live-v4" })))).json() as any;
+  expect(account.keys.live.hasV4Key).toBe(true);
+  account = await (await fetch(`${s.url}/api/account/keys/live`, withCookie(a, json("PUT", { tokenizationKey: "live-tok-2" })))).json() as any;
+  expect(account.keys.live).toEqual({ securityKeyEnding: "7777", tokenizationKey: "live-tok-2", hasV4Key: true });
+  expect(checks).toBe(2);
   account = await (await fetch(`${s.url}/api/account/keys/test`, withCookie(a, { method: "DELETE" }))).json() as any;
   expect(account.modes).toEqual({ test: false, live: true });
   // The checkouts are still there.
