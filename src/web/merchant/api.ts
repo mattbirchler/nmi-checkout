@@ -10,12 +10,14 @@ export type Mode = CheckoutConfig["mode"];
 export type KeySummary = { securityKeyEnding: string; tokenizationKey: string; hasV4Key: boolean };
 /**
   `modes` says which can take payments. `keys` is what was saved in the builder, and `env` marks a mode running
-  on the keys in the server's own environment instead. `hosted` is a server on the internet, where each browser
+  on the server's own account instead (a local server's .env, or a hosted server's shared test account). `hosted` is a server on the internet, where each browser
   has its own workspace. `lanOrigin` is where a phone on the same network finds a local server, or null.
 */
 export type Account = {
   modes: Record<Mode, boolean>; lanOrigin?: string | null;
   hosted?: boolean; keys?: Record<Mode, KeySummary | null>; env?: Record<Mode, boolean>;
+  /** Whether a mode has the server's own account behind it: what it runs on with no keys saved, or once they are removed. */
+  shared?: Record<Mode, boolean>;
 };
 export type KeyFields = { securityKey?: string; tokenizationKey?: string; v4Key?: string };
 /** Saving keys: the account as it now is, the fields that were refused, or a sentence about why nothing was saved. */

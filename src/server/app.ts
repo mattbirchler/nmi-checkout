@@ -21,13 +21,17 @@ import { cachedVaultLookup, type VaultLookup } from "./vaultCache";
 export type Peer = { requestIP(req: Request): { address: string } | null };
 
 export type Deps = {
-  /** `keysFor` is the keys in the server's own environment. Only a server that is not hosted falls back to them. */
+  /**
+    `keysFor` is the keys in the server's own environment. A local server falls back to them for both modes. A
+    hosted one shares only the test account with its visitors, and never the live one.
+  */
   db: Db; gateway: Gateway; surcharge: SurchargeClient; keysFor: (mode: "test" | "live") => Keys | null;
   /** The keys people saved, by workspace. Left out, a store over `db` that nothing else can read. */
   workspaces?: Workspaces;
   /**
     Set when the server is on the public internet, with the origin people reach it at. Each browser then has
-    its own workspace (keys and checkouts, found by a cookie) and the environment's keys are not used. Left
+    its own workspace (checkouts and any keys it saved, found by a cookie), and of the environment's keys only
+    the test account's are used, as the account every visitor starts on. Left
     out, the server is someone's own computer. `clientIpHeader` names the header in which the host's proxy
     gives the caller's address. Set it only when a proxy that overwrites that header is the only way in:
     anyone who can reach the server directly could otherwise write their own address.
@@ -149,9 +153,15 @@ export function createRoutes(deps: Deps) {
   };
   const keyLimit = limits.keys ?? createRateLimiter({ limit: KEY_SAVES_PER_MINUTE, windowMs: 60_000, now });
   const workspaces = deps.workspaces ?? createWorkspaces(db, createSecretBox(crypto.randomUUID()));
-  /** The keys a workspace's checkouts are charged with: the ones it saved, or on a local server the environment's. */
-  const keysOf = (workspaceId: string, mode: Mode): Keys | null =>
-    workspaces.keysFor(workspaceId, mode) ?? (hosted ? null : keysFor(mode));
+  /**
+    The environment's keys as far as this server lends them out. A hosted server lends its test account to every
+    visitor, so they can try the builder without keys of their own, and never its live account: real money only
+    ever moves on keys a visitor entered themselves.
+  */
+  const sharedKeys = (mode: Mode): Keys | null => hosted && mode === "live" ? null : keysFor(mode);
+  /** The keys a workspace's checkouts are charged with: the ones it saved, or else the ones the server lends. */
+  const keysOf = (workspaceId: string, mode: Mode): Keys | null => workspaces.keysFor(workspaceId, mode) ?? sharedKeys(mode);
+  const startLimit = createRateLimiter({ limit: KEY_SAVES_PER_MINUTE, windowMs: 60_000, now });
   // One cache per set of routes, like the account lookup below.
   const lookUpVault = deps.vaultLookup ?? cachedVaultLookup((key, vaultId) => gateway.getVaultCustomer(key, vaultId), now);
   const savedCardLimitMs = deps.savedCardLimitMs ?? SAVED_CARD_LIMIT_MS;
@@ -198,10 +208,11 @@ export function createRoutes(deps: Deps) {
   /** What the builder is told about the account: which modes can take payments and what is saved, never a secret key. */
   const account = (workspace: string | null) => {
     const keys = { test: summaryOf(workspace, "test"), live: summaryOf(workspace, "live") };
-    const fromEnv = (mode: Mode) => !hosted && !keys[mode] && keysFor(mode) !== null;
+    const fromEnv = (mode: Mode) => !keys[mode] && sharedKeys(mode) !== null;
     const env = { test: fromEnv("test"), live: fromEnv("live") };
     return {
-      hosted: hosted !== null, keys, env,
+      // `shared` says a mode has the server's own account to fall back on, whatever is saved over it.
+      hosted: hosted !== null, keys, env, shared: { test: sharedKeys("test") !== null, live: sharedKeys("live") !== null },
       modes: { test: keys.test !== null || env.test, live: keys.live !== null || env.live },
       // `lanOrigin` is what "Get link" puts in its QR code, so a phone can open a checkout the builder made on localhost.
       lanOrigin: hosted ? null : deps.lanOrigin?.() ?? null,
@@ -209,6 +220,13 @@ export function createRoutes(deps: Deps) {
   };
   const workspaceCookie = (token: string, maxAge: number) =>
     `${WORKSPACE_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${hosted?.origin.startsWith("https:") ? "; Secure" : ""}`;
+  /** A new hosted workspace with its sample checkouts, and the cookie that opens it. Null when the server is full. */
+  const startWorkspace = (): { id: string; cookie: string } | null => {
+    if (db.countWorkspaces() >= HOSTED_WORKSPACE_LIMIT) return null;
+    const made = workspaces.create();
+    seedWorkspace(db, made.id);
+    return { id: made.id, cookie: workspaceCookie(made.token, 60 * 60 * 24 * 365) };
+  };
 
   /** Whether this caller may use a limited customer route on this checkout once more. Counted per checkout and address. */
   const within = (limiter: RateLimiter, req: Req, server: Peer) =>
@@ -292,7 +310,15 @@ export function createRoutes(deps: Deps) {
 
     // Whether each mode has its keys, never the secret ones themselves, and the server's address on the network.
     "/api/account": {
-      GET: visitor((_req: Request, workspace) => Response.json(account(workspace))),
+      GET: visitor((req: Request, workspace, server) => {
+        // With a test account to lend, a hosted server gives a first-time visitor a workspace at once, so they
+        // land in the builder. Without one, or when it is full, they are shown the keys screen instead.
+        if (hosted && !workspace && sharedKeys("test") && startLimit.allow(clientAddress(req, server) ?? "unknown")) {
+          const started = startWorkspace();
+          if (started) return Response.json(account(started.id), { headers: { "Set-Cookie": started.cookie } });
+        }
+        return Response.json(account(workspace));
+      }),
       // Hosted only: forgets this browser's workspace, its keys and its checkouts.
       DELETE: merchant((_req: Request, workspace) => {
         if (!hosted) return Response.json({ error: "Only a hosted workspace can be removed" }, { status: 400 });
@@ -335,13 +361,11 @@ export function createRoutes(deps: Deps) {
         }
         const headers = new Headers();
         let workspace = known;
-        if (!workspace && db.countWorkspaces() >= HOSTED_WORKSPACE_LIMIT)
-          return Response.json({ error: "This server has no room for another workspace right now." }, { status: 503 });
         if (!workspace) {
-          const made = workspaces.create();
-          workspace = made.id;
-          seedWorkspace(db, workspace);
-          headers.set("Set-Cookie", workspaceCookie(made.token, 60 * 60 * 24 * 365));
+          const started = startWorkspace();
+          if (!started) return Response.json({ error: "This server has no room for another workspace right now." }, { status: 503 });
+          workspace = started.id;
+          headers.set("Set-Cookie", started.cookie);
         }
         workspaces.setKeys(workspace, mode, next);
         return Response.json(account(workspace), { headers });

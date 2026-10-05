@@ -16,8 +16,18 @@ export function setAccount(next: AccountState) {
   for (const listener of listeners) listener();
 }
 
-/** Asks the server again. An answer already held stays if this one fails. */
+let asking: Promise<void> | null = null;
+
+/**
+  Asks the server again. An answer already held stays if this one fails. Callers that ask at the same moment
+  share one request: on a hosted server a first visit's request is what makes the workspace, and two would make two.
+*/
 export function refreshAccount(): Promise<void> {
+  asking ??= ask().finally(() => { asking = null; });
+  return asking;
+}
+
+function ask(): Promise<void> {
   return merchantApi.getAccount().then(
     setAccount,
     (error) => {

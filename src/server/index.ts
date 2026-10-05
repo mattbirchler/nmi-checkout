@@ -53,5 +53,7 @@ const server = Bun.serve({
 });
 
 console.log(`NMI Checkout running at ${hosted?.origin ?? server.url}`);
-if (hosted) console.log("Hosted: each visitor adds their own API keys and has their own checkouts.");
+if (hosted) console.log(keysFor("test")
+  ? "Hosted: each visitor has their own checkouts and starts on the shared test account."
+  : "Hosted: each visitor has their own checkouts and adds their own API keys.");
 else if (deps.allowRemoteBuilder) console.log("ALLOW_REMOTE_BUILDER is set: the builder can be opened and changed by anyone who can reach this server.");

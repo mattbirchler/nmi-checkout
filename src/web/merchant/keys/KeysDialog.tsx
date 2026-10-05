@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { setAccount } from "../accountStore";
 import { merchantApi, type Account } from "../api";
 import { Dialog } from "../Dialog";
 import { KeysCard, KeysHelp } from "./KeysPanel";
@@ -17,9 +16,9 @@ export function KeysDialog({ open, account, onClose }: { open: boolean; account:
   async function removeWorkspace() {
     setLeaving("busy");
     try {
-      const next = await merchantApi.removeWorkspace();
-      onClose();
-      setAccount(next);
+      await merchantApi.removeWorkspace();
+      // Everything on the page belonged to the workspace. Loading afresh starts the next visit as a first one.
+      location.assign("/");
     } catch {
       setLeaving("failed");
     }
@@ -30,7 +29,11 @@ export function KeysDialog({ open, account, onClose }: { open: boolean; account:
       <header className="keys-dialog-head">
         <div>
           <h2 className="modal-title" id="keys-dialog-title">API keys</h2>
-          <p className="modal-text" id="keys-dialog-text">The gateway accounts your checkouts take payments through.</p>
+          <p className="modal-text" id="keys-dialog-text">
+            {account.hosted && account.env?.test
+              ? "You are on a shared test account, so everything already works. Add your own keys to take payments through your own gateway account."
+              : "The gateway accounts your checkouts take payments through."}
+          </p>
         </div>
         <form method="dialog"><button className="icon-button" aria-label="Close"><CloseIcon /></button></form>
       </header>

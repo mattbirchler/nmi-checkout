@@ -19,7 +19,8 @@ const MIN_SECRET = 32;
 /**
   Reads from the environment whether this server is hosted, and what it needs when it is. A server is hosted
   when it is told its public address: PUBLIC_URL, or the domain Railway gives a service. Railway's volume path
-  is used for the data without being asked. A hosted server must be given KEYS_SECRET, so that the volume
+  is used for the data without being asked. A hosted server lends the test account in its environment to
+  every visitor and ignores the live one. It must be given KEYS_SECRET, so that the volume
   holding people's sealed keys does not also hold the secret that opens them.
 */
 export function readHosting(env: Env = process.env): Hosting {
@@ -35,8 +36,9 @@ export function readHosting(env: Env = process.env): Hosting {
   const dataDir = env.DATA_DIR || env.RAILWAY_VOLUME_MOUNT_PATH || "data";
   if (origin && !env.DATA_DIR && !env.RAILWAY_VOLUME_MOUNT_PATH)
     warnings.push("No volume is attached, so saved keys and checkouts will be lost on the next deploy. Attach a volume, or set DATA_DIR to a folder that persists.");
-  if (origin && ["TEST_API", "LIVE_API"].some((name) => env[name]))
-    warnings.push("The gateway keys in this server's environment are ignored when hosted. Each visitor adds their own in the builder.");
+  // The test account in the environment is lent to every visitor. The live one never is.
+  if (origin && env.LIVE_API)
+    warnings.push("The live gateway keys in this server's environment are ignored when hosted. A visitor who wants live payments adds their own in the builder.");
   // Railway's edge is the only way in to a service and sets this header itself. Anywhere else it must be named.
   const clientIpHeader = origin ? (env.CLIENT_IP_HEADER || (env.RAILWAY_PUBLIC_DOMAIN ? "x-real-ip" : "")).toLowerCase() || null : null;
   if (origin && !clientIpHeader)

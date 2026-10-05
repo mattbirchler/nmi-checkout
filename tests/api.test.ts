@@ -100,7 +100,8 @@ test("account reports which modes have keys and never the keys", async () => {
   const text = await res.text();
   expect(res.status).toBe(200);
   expect(JSON.parse(text)).toEqual({
-    hosted: false, modes: { test: true, live: false }, env: { test: true, live: false }, keys: { test: null, live: null }, lanOrigin: null,
+    hosted: false, modes: { test: true, live: false }, env: { test: true, live: false }, shared: { test: true, live: false },
+    keys: { test: null, live: null }, lanOrigin: null,
   });
   for (const key of Object.values(STUB_KEYS)) expect(text).not.toContain(key);
 });

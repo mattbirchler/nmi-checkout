@@ -124,12 +124,14 @@ export function KeysCard({ mode, account, startOpen, autoFocus }: CardProps) {
         <div className="keys-card-text">
           <h3 className="keys-card-title" id={`${ids}-title`}>{about.title}</h3>
           <p className="keys-card-about">
-            {saved ? "Connected." : fromEnv ? "Connected with the keys in this computer's .env file." : about.about}
+            {saved ? "Connected." : !fromEnv ? about.about
+              : account.hosted ? "Using the shared demo account. No card is ever charged."
+              : "Connected with the keys in this computer's .env file."}
           </p>
         </div>
         {view === "closed" ? (
           <button type="button" className={connected ? "button button-small" : "button button-small keys-add"} onClick={() => setView("form")}>
-            {saved ? "Replace" : fromEnv ? "Use other keys" : about.add}
+            {saved ? "Replace" : fromEnv ? (account.hosted ? "Use your own keys" : "Use other keys") : about.add}
           </button>
         ) : null}
       </header>
@@ -180,7 +182,9 @@ export function KeysCard({ mode, account, startOpen, autoFocus }: CardProps) {
       {view === "removing" ? (
         <div className="keys-confirm" role="alertdialog" aria-labelledby={`${ids}-confirm`}>
           <p id={`${ids}-confirm`}>
-            Remove the {mode} keys? Your {mode} checkouts stay, but they stop taking payments until you add keys again.
+            {account.shared?.[mode]
+              ? `Remove the ${mode} keys? Your ${mode} checkouts stay, and go back to ${account.hosted ? "the shared demo account" : "the keys in .env"}.`
+              : `Remove the ${mode} keys? Your ${mode} checkouts stay, but they stop taking payments until you add keys again.`}
           </p>
           {problem ? <p className="keys-problem" role="alert">{problem}</p> : null}
           <div className="keys-actions">
