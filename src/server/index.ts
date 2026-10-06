@@ -57,3 +57,11 @@ if (hosted) console.log(keysFor("test")
   ? "Hosted: each visitor has their own checkouts and starts on the shared test account."
   : "Hosted: each visitor has their own checkouts and adds their own API keys.");
 else if (deps.allowRemoteBuilder) console.log("ALLOW_REMOTE_BUILDER is set: the builder can be opened and changed by anyone who can reach this server.");
+
+// A host stops the server with SIGTERM each time it replaces it with a newer one. Leaving on purpose, with a
+// clean exit, is what tells the host this was a stop and not a crash.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    void server.stop().finally(() => process.exit(0));
+  });
+}
