@@ -5,16 +5,28 @@
 */
 
 :where(.merchant) {
-  --m-canvas: #F4F5F7;
+  --m-canvas: #F6F5F9;
   --m-panel: #FFFFFF;
-  --m-text: #14171A;
-  --m-muted: #5E6772;
-  --m-faint: #6B7480;
-  --m-border: #E3E6EA;
-  --m-border-strong: #CDD2D9;
-  --m-hover: #F1F3F5;
-  --m-accent: #0B5FFF;
-  --m-accent-hover: #0950DB;
+  --m-text: #1A1523;
+  --m-muted: #5F596B;
+  --m-faint: #6C6678;
+  --m-border: #E6E3EC;
+  --m-border-strong: #CFCBD8;
+  --m-hover: #F3F1F7;
+  /* NMI's purple, as the portal uses it: the brand color on solid buttons, a deeper one behind the top bar. */
+  --m-brand: #32165D;
+  --m-brand-deep: #281146;
+  /* A lighter step of the same purple, for outlines, links and focus, where the brand color reads as black. */
+  --m-accent: #5B2DA6;
+  --m-accent-hover: #4A2389;
+  --m-accent-tint: #F5F1FB;
+  --m-accent-rgb: 91 45 166;
+  /* On the dark bar. */
+  --m-bar-text: #FFFFFF;
+  --m-bar-muted: #C3B8D6;
+  --m-bar-line: rgb(255 255 255 / 0.16);
+  --m-bar-hover: rgb(255 255 255 / 0.1);
+  --m-nav-width: 232px;
   --m-danger: #C4281C;
   --m-danger-hover: #A82117;
   --m-danger-tint: #FDEEEC;
@@ -23,9 +35,12 @@
   --m-live-hover: #0C6838;
   --m-live-tint: #E6F5EC;
   --m-live-ink: #0C6235;
+  /* Live and danger on the dark bar, where the ones above are too dim to read. */
+  --m-live-bright: #1AD18E;
+  --m-bar-danger: #FFA59B;
 
   /* The interface's typeface. The checkouts it shows bring their own. */
-  --m-font: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --m-font: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --m-text-sm: 12px;
   --m-text-ui: 13px;
@@ -75,34 +90,77 @@
   display: flex;
   align-items: center;
   height: 56px;
-  padding-inline: max(var(--m-gutter), calc((100% - var(--m-page-max)) / 2));
-  background: var(--m-panel);
-  box-shadow: 0 1px 0 var(--m-border);
+  padding-inline: var(--space-5);
+  background: var(--m-brand-deep);
+  color: var(--m-bar-text);
 }
 
 :where(.merchant) .wordmark {
   margin-inline: -6px;
   padding: 4px 6px;
   border-radius: var(--m-radius-item);
-  color: var(--m-text);
-  font-size: 15px;
-  font-weight: var(--weight-medium);
-  letter-spacing: -0.005em;
-  text-decoration: none;
-}
-:where(.merchant) .wordmark-nmi {
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  height: 32px;
 }
 :where(.merchant) .wordmark:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--m-bar-text);
+}
+:where(.merchant) .nmi-logo { display: block; }
+
+/* The portal: its navigation down the side, the page beside it. */
+:where(.merchant) .portal {
+  display: grid;
+  grid-template-columns: var(--m-nav-width) minmax(0, 1fr);
+  min-height: calc(100dvh - 56px);
+}
+:where(.merchant) .sidenav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-3);
+  background: var(--m-panel);
+  box-shadow: 1px 0 0 var(--m-border);
+}
+:where(.merchant) .sidenav-group { display: grid; gap: 2px; }
+:where(.merchant) .sidenav-heading {
+  padding: 0 10px 6px;
+  color: var(--m-faint);
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+:where(.merchant) .sidenav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--m-radius-item);
+  color: var(--m-muted);
+  font-size: var(--m-text-base);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  cursor: default;
+}
+:where(.merchant) .sidenav-item svg { flex: none; }
+:where(.merchant) .sidenav-item[aria-current] {
+  background: var(--m-accent-tint);
+  color: var(--m-brand);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+:where(.merchant) .sidenav-item[aria-current]:focus-visible {
   outline: none;
   box-shadow: var(--m-focus-ring);
 }
 
 :where(.merchant) .page {
+  width: 100%;
   max-width: calc(var(--m-page-max) + 2 * var(--m-gutter));
-  margin-inline: auto;
-  padding: 36px var(--m-gutter) var(--space-9);
+  padding: 32px var(--m-gutter) var(--space-9);
 }
 
 :where(.merchant) .page-head {
@@ -169,11 +227,11 @@
 :where(.merchant) .button-primary {
   padding-left: 11px;
   border-color: transparent;
-  background: var(--m-accent);
+  background: var(--m-brand);
   color: #FFFFFF;
-  box-shadow: 0 1px 2px rgb(11 95 255 / 0.28);
+  box-shadow: 0 1px 2px rgb(40 17 70 / 0.3);
 }
-:where(.merchant) .button-primary:hover { background: var(--m-accent-hover); }
+:where(.merchant) .button-primary:hover { background: var(--m-brand-deep); }
 :where(.merchant) .button-primary:focus-visible { box-shadow: var(--m-focus-ring); }
 
 :where(.merchant) .button-small {
@@ -728,7 +786,7 @@
 :where(.merchant) .choice[data-creating] {
   outline: none;
   border-color: var(--m-accent);
-  box-shadow: 0 0 0 1px var(--m-accent), 0 0 0 4px rgb(11 95 255 / 0.18);
+  box-shadow: 0 0 0 1px var(--m-accent), 0 0 0 4px rgb(var(--m-accent-rgb) / 0.18);
 }
 :where(.merchant) .choice[aria-disabled="true"] {
   opacity: 0.45;
@@ -892,8 +950,13 @@
 /* ---------- API keys: the first-visit screen and the dialog ---------- */
 
 :where(.merchant) .topbar { justify-content: space-between; }
-:where(.merchant) .topbar-keys { color: var(--m-muted); }
-:where(.merchant) .topbar-keys:hover { color: var(--m-text); }
+:where(.merchant) .topbar-keys {
+  border-color: var(--m-bar-line);
+  background: transparent;
+  color: var(--m-bar-text);
+}
+:where(.merchant) .topbar-keys:hover { background: var(--m-bar-hover); }
+:where(.merchant) .topbar-keys:focus-visible { box-shadow: 0 0 0 2px var(--m-bar-text); }
 
 :where(.merchant) .welcome {
   max-width: calc(560px + 2 * var(--m-gutter));
@@ -1414,12 +1477,13 @@
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-  padding: 0 var(--space-4) 0 10px;
-  background: var(--m-panel);
-  box-shadow: 0 1px 0 var(--m-border);
+  padding: 0 var(--space-4) 0 var(--space-5);
+  background: var(--m-brand-deep);
+  color: var(--m-bar-text);
 }
 /* A live checkout is marked along the whole bar, so the mode is in view wherever the merchant is looking. */
-:where(.merchant) .builder-bar[data-mode="live"] { box-shadow: 0 1px 0 var(--m-border), inset 0 -3px 0 var(--m-live); }
+:where(.merchant) .builder-bar[data-mode="live"] { box-shadow: inset 0 -3px 0 var(--m-live-bright); }
+:where(.merchant) .builder-logo { flex: none; margin-right: var(--space-2); }
 
 :where(.merchant) .builder-lead {
   display: flex;
@@ -1436,41 +1500,39 @@
   height: var(--m-control);
   padding: 0 10px 0 6px;
   border-radius: var(--m-radius-item);
-  color: var(--m-text);
-  font-size: 15px;
+  color: var(--m-bar-muted);
+  font-size: var(--m-text-base);
   font-weight: var(--weight-medium);
-  letter-spacing: -0.005em;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color var(--duration-fast) var(--ease-out);
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
-:where(.merchant) .builder-home svg { color: var(--m-muted); }
 :where(.merchant) .builder-home[aria-busy="true"] { cursor: progress; }
 /* The name and "Saving..." share one cell, so the link is as wide as the name whichever is showing. */
 :where(.merchant) .builder-home .wordmark-text { display: inline-grid; }
 :where(.merchant) .builder-home :is(.wordmark-name, .wordmark-saving) { grid-area: 1 / 1; }
-:where(.merchant) .builder-home .wordmark-saving { color: var(--m-muted); }
+
 :where(.merchant) .builder-home [aria-hidden="true"]:is(.wordmark-name, .wordmark-saving) { visibility: hidden; }
 :where(.merchant) .builder-home-spinner {
   width: 12px;
   height: 12px;
   margin: 2px;
-  border: 1.5px solid var(--m-border-strong);
-  border-top-color: var(--m-muted);
+  border: 1.5px solid var(--m-bar-line);
+  border-top-color: var(--m-bar-text);
   border-radius: 50%;
   animation: merchant-spin 700ms linear infinite;
 }
-:where(.merchant) .builder-home:hover { background: var(--m-hover); }
+:where(.merchant) .builder-home:hover { background: var(--m-bar-hover); color: var(--m-bar-text); }
 :where(.merchant) .builder-home:focus-visible {
   outline: none;
-  box-shadow: var(--m-focus-ring);
+  box-shadow: 0 0 0 2px var(--m-bar-text);
 }
 
 :where(.merchant) .builder-rule {
   flex: none;
   width: 1px;
   height: 20px;
-  background: var(--m-border);
+  background: var(--m-bar-line);
 }
 
 /* The name and its hidden twin share one grid cell, so the field is exactly as wide as the text in it. */
@@ -1506,18 +1568,18 @@
   min-width: 100%;
   border-radius: var(--m-radius-control);
   background: transparent;
-  color: var(--m-text);
+  color: var(--m-bar-text);
   text-overflow: ellipsis;
   outline: none;
-  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
-:where(.merchant) .name-field input:hover { border-color: var(--m-border-strong); }
+:where(.merchant) .name-field input:hover { border-color: var(--m-bar-line); }
 :where(.merchant) .name-field input:focus {
-  border-color: var(--m-accent);
-  box-shadow: 0 0 0 3px rgb(11 95 255 / 0.16);
+  border-color: var(--m-bar-text);
+  background: var(--m-bar-hover);
 }
-:where(.merchant) .name-field input[aria-invalid="true"] { border-color: var(--m-danger); }
-:where(.merchant) .name-field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgb(196 40 28 / 0.16); }
+:where(.merchant) .name-field input[aria-invalid="true"] { border-color: var(--m-bar-danger); }
+:where(.merchant) .name-field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgb(255 156 146 / 0.25); }
 
 /* Nothing sits to its right in the same group, so its text can change length without moving anything. */
 :where(.merchant) .save-state {
@@ -1526,7 +1588,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--m-faint);
+  color: var(--m-bar-muted);
   font-size: var(--m-text-ui);
   white-space: nowrap;
 }
@@ -1551,13 +1613,13 @@
   content: "";
   width: 12px;
   height: 12px;
-  border: 1.5px solid var(--m-border-strong);
-  border-top-color: var(--m-muted);
+  border: 1.5px solid var(--m-bar-line);
+  border-top-color: var(--m-bar-text);
   background: transparent;
   animation: merchant-spin 700ms linear infinite;
 }
-:where(.merchant) .save-state:is([data-state="invalid"], [data-state="gone"]) { color: var(--m-danger); }
-:where(.merchant) .save-state:is([data-state="offline"], [data-state="error"]) { color: #8A5300; }
+:where(.merchant) .save-state:is([data-state="invalid"], [data-state="gone"]) { color: var(--m-bar-danger); }
+:where(.merchant) .save-state:is([data-state="offline"], [data-state="error"]) { color: #F5C451; }
 :where(.merchant) .save-state:is([data-state="offline"], [data-state="error"]) .save-state-mark::before { background: #E2A100; }
 
 /* "Fix the highlighted fields" leads to the first of them. */
@@ -1577,16 +1639,16 @@
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
-:where(.merchant) .save-state-fix:hover { background: var(--m-danger-tint); }
+:where(.merchant) .save-state-fix:hover { background: var(--m-bar-hover); }
 :where(.merchant) .save-state-fix:focus-visible {
   outline: none;
-  box-shadow: var(--m-focus-ring);
+  box-shadow: 0 0 0 2px var(--m-bar-text);
 }
 
 :where(.merchant) .save-state-link {
   margin-left: 6px;
   border-radius: 4px;
-  color: var(--m-accent);
+  color: var(--m-bar-text);
   font-weight: var(--weight-medium);
   text-decoration: none;
 }
@@ -1599,7 +1661,7 @@
 /* Why the name is highlighted. It sits with the field and the save state, so the controls on the right stay put. */
 :where(.merchant) .name-error {
   flex: none;
-  color: var(--m-danger);
+  color: var(--m-bar-danger);
   font-size: var(--m-text-ui);
   white-space: nowrap;
 }
@@ -1624,6 +1686,20 @@
   font-size: var(--m-text-ui);
 }
 :where(.merchant) .builder-link[aria-busy="true"] { cursor: progress; }
+/* The one solid button on the dark bar is white, where the brand purple would not show. */
+:where(.merchant) .builder-bar .button-primary {
+  background: #FFFFFF;
+  color: var(--m-brand);
+  box-shadow: none;
+}
+:where(.merchant) .builder-bar .button-primary:hover { background: #EDE7F6; }
+:where(.merchant) .builder-bar .button-primary:focus-visible { box-shadow: 0 0 0 2px var(--m-brand-deep), 0 0 0 4px #FFFFFF; }
+:where(.merchant) .builder-bar .segmented { background: rgb(255 255 255 / 0.12); }
+:where(.merchant) .builder-bar .segmented-option { color: var(--m-bar-muted); }
+:where(.merchant) .builder-bar .segmented-option:hover { color: var(--m-bar-text); }
+:where(.merchant) .builder-bar .segmented-option[data-selected] { color: var(--m-brand); }
+:where(.merchant) .builder-bar .segmented-option:has(:focus-visible) { box-shadow: 0 0 0 2px var(--m-bar-text); }
+:where(.merchant) .builder-bar .live-flag { background: var(--m-live-bright); color: #06281A; }
 
 /* ---------- Builder: segmented switch, mode ---------- */
 
@@ -1909,7 +1985,7 @@
 :where(.merchant) .ed-input:hover { border-color: #B4BBC4; }
 :where(.merchant) .ed-input:focus {
   border-color: var(--m-accent);
-  box-shadow: 0 0 0 3px rgb(11 95 255 / 0.16);
+  box-shadow: 0 0 0 3px rgb(var(--m-accent-rgb) / 0.16);
 }
 :where(.merchant) .ed-input[aria-invalid="true"] { border-color: var(--m-danger); }
 :where(.merchant) .ed-input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgb(196 40 28 / 0.16); }
@@ -1938,7 +2014,7 @@
 :where(.merchant) .ed-affix:hover { border-color: #B4BBC4; }
 :where(.merchant) .ed-affix:focus-within {
   border-color: var(--m-accent);
-  box-shadow: 0 0 0 3px rgb(11 95 255 / 0.16);
+  box-shadow: 0 0 0 3px rgb(var(--m-accent-rgb) / 0.16);
 }
 :where(.merchant) .ed-affix[data-invalid] { border-color: var(--m-danger); }
 :where(.merchant) .ed-affix[data-invalid]:focus-within { box-shadow: 0 0 0 3px rgb(196 40 28 / 0.16); }
@@ -2098,7 +2174,7 @@
 :where(.merchant) .ed-type:hover { border-color: var(--m-border-strong); }
 :where(.merchant) .ed-type[data-selected] {
   border-color: var(--m-accent);
-  background: #F5F8FF;
+  background: var(--m-accent-tint);
   box-shadow: inset 0 0 0 1px var(--m-accent);
 }
 :where(.merchant) .ed-type:has(:focus-visible) { box-shadow: var(--m-focus-ring); }
@@ -2181,7 +2257,7 @@
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
-:where(.merchant) .ed-add-link:hover { background: #EEF4FF; }
+:where(.merchant) .ed-add-link:hover { background: var(--m-accent-tint); }
 :where(.merchant) .ed-add-link:focus-visible {
   outline: none;
   box-shadow: var(--m-focus-ring);
@@ -2394,7 +2470,7 @@
 :where(.merchant) .ed-logo[data-over] {
   border-style: dashed;
   border-color: var(--m-accent);
-  background: #F5F8FF;
+  background: var(--m-accent-tint);
 }
 :where(.merchant) .ed-logo-icon {
   flex: none;
@@ -2524,7 +2600,7 @@
 :where(.merchant) .ed-tile:hover { border-color: var(--m-border-strong); }
 :where(.merchant) .ed-tile[data-selected] {
   border-color: var(--m-accent);
-  background: #F5F8FF;
+  background: var(--m-accent-tint);
   box-shadow: inset 0 0 0 1px var(--m-accent);
 }
 :where(.merchant) .ed-tile:has(:focus-visible) { box-shadow: var(--m-focus-ring); }
@@ -3212,6 +3288,9 @@
 
 @media (max-width: 960px) {
   :where(.merchant) { --m-gutter: 32px; }
+  /* The portal's navigation gives way to the page. */
+  :where(.merchant) .portal { grid-template-columns: minmax(0, 1fr); }
+  :where(.merchant) .sidenav { display: none; }
 }
 
 @media (max-width: 600px) {
@@ -3233,6 +3312,7 @@
 @media (max-width: 1240px) {
   :where(.merchant) .builder-home { padding-right: 6px; }
   :where(.merchant) .builder-home .wordmark-text,
+  :where(.merchant) .builder-logo,
   :where(.merchant) .builder-rule { display: none; }
 }
 @media (max-width: 960px) {

@@ -14,7 +14,7 @@ import { GetLink } from "./GetLink";
 import { describeFields, FieldsSection } from "./editor/FieldsSection";
 import { describePayment, PaymentSection, SURCHARGE_TURNED_OFF } from "./editor/PaymentSection";
 import { Section } from "./editor/Section";
-import { MerchantShell, useMerchantFont } from "./MerchantShell";
+import { MerchantShell, NmiLogo, useMerchantFont } from "./MerchantShell";
 import { Preview } from "./Preview";
 import { defaultDevice, type PreviewDevice } from "./previewFrame";
 import type { SaveStatus } from "./saveQueue";
@@ -336,11 +336,12 @@ function BuilderFrame({ title, lead, bar, gone, live, leaving, frameRef, onHome 
     <div className="merchant builder" ref={frameRef} data-gone={gone ? "" : undefined}>
       <header className="builder-bar" data-mode={live ? "live" : undefined}>
         <div className="builder-lead">
+          <span className="builder-logo"><NmiLogo /></span>
           <a className="builder-home" href="/" onClick={onHome} aria-label="Back to checkouts" aria-busy={leaving || undefined}>
             {leaving ? <span className="builder-home-spinner" aria-hidden="true" /> : <BackIcon />}
             {/* Both share one cell, so the link keeps its width while it says it is saving. */}
             <span className="wordmark-text">
-              <span className="wordmark-name" aria-hidden={leaving}><span className="wordmark-nmi">NMI</span> Checkout</span>
+              <span className="wordmark-name" aria-hidden={leaving}>Checkouts</span>
               <span className="wordmark-saving" aria-hidden={!leaving}>Saving...</span>
             </span>
           </a>
