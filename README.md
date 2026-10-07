@@ -18,10 +18,10 @@ The gateway keys can be given in two ways:
 | Variable | What it is |
 |---|---|
 | `TEST_API` | Security key for the test gateway account. Stays on the server. |
-| `TEST_PUBLIC` | Collect.js tokenization key for the test account. Sent to the browser. |
+| `TEST_PUBLIC` | Tokenization key for the test account. Sent to the browser. |
 | `LIVE_API` | Security key for the live gateway account. Stays on the server. |
 | `LIVE_V4` | v4 API key for the live account. Stays on the server. Used for surcharging: the account's settings and the check of each card. Both are read-only. |
-| `LIVE_PUBLIC` | Collect.js tokenization key for the live account. Sent to the browser. |
+| `LIVE_PUBLIC` | Tokenization key for the live account. Sent to the browser. |
 
 A checkout uses the test keys unless it is switched to Live (`"mode": "live"` in its configuration). The test account needs no v4 key, because nothing is surcharged in Test. In `.env` all three live keys must be present. In the builder the live v4 key is optional: without it everything works except surcharging. A mode with no keys shows "This checkout isn't able to take payments right now" on its checkouts, and without live keys the builder's Live switch says they are needed and leaves the checkout in Test.
 
@@ -61,7 +61,7 @@ bun run typecheck
 Open `http://localhost:3000`. The first page lists your checkouts, each with a miniature of its page, what it charges, and whether it is in Test or Live.
 
 1. Choose **New checkout** and pick a template: invoice payment, product order, donation or membership. The builder opens with the editor on the left and the real checkout page on the right.
-2. Edit it. There are six sections: what you're charging, what you collect, content, branding, payment options (saving a card, and [surcharging](#surcharging)), and after payment (emailing a receipt, and where the customer goes next). In a line items checkout, **Add from Product Manager** picks a product from your gateway account, and its name and price then follow that product. The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
+2. Edit it. There are six sections: what you're charging, what you collect, content, branding, payment options (Apple Pay and Google Pay, saving a card, and [surcharging](#surcharging)), and after payment (emailing a receipt, and where the customer goes next). In a line items checkout, **Add from Product Manager** picks a product from your gateway account, and its name and price then follow that product. The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
 3. Click the name in the top bar to rename the checkout. The two icons in the middle of the bar switch the preview between a desktop window and a phone.
 4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. To pay from a phone on the same Wi-Fi, scan the code: there is no address to type. With the builder open on `localhost`, the code holds your computer's network address (the dialog shows it, with a button to copy it), while the link at the top stays the `localhost` one that works on this computer. If the computer has no network address, the dialog says "This code opens on this computer only." The checkout page and the receipt are served to any device. The builder is not: see [Who can reach what](#who-can-reach-what).
 5. Pay it with the test card below. The receipt has its own address, and it keeps working if you later delete the checkout.
@@ -107,12 +107,13 @@ A line item can come from the gateway's Product Manager. Send its SKU and quanti
 
 An item with a `sku` stays linked: the checkout page and the charge use the product's price as it is now (its cost less its discount, plus its tax for each unit), read from Product Manager and remembered for a minute. If the gateway cannot be reached, or the product has been deleted, the item is charged at the price saved with it. Only products priced in US dollars can be used. A SKU that Product Manager does not have comes back as a `422` on that item.
 
-Four more settings:
+Five more settings:
 
 - `"fields": { "orderId": "required", "poNumber": "optional" }` asks the customer for their own order ID and PO number (`"off"`, `"optional"` or `"required"`). They are sent to the gateway as the sale's `orderid` and `ponumber` and shown on the receipt. Without an order ID from the customer, the sale's order ID is this app's payment ID. With one, the payment ID is sent as merchant defined field 20.
 - `"receipt": { "email": true }` has the gateway email the customer its receipt. It needs `"fields": { "email": "required" }`, which is the default.
 - `"redirects": { "successUrl": "https://example.com/thanks" }` sends the customer to your page after they pay, in place of the receipt page, with `payment_id` and `transaction_id` added to the address. Those are for looking the payment up, and prove nothing on their own: check the transaction with the gateway before you ship anything. The receipt page still exists at its own address.
 - `"redirects": { "cancelUrl": "https://example.com/cart" }` adds a "Cancel and go back" link to the checkout page.
+- `"wallets": { "applePay": true, "googlePay": true }` offers Apple Pay and Google Pay above the card fields. Both are on unless set to `false`. See [Apple Pay and Google Pay](#apple-pay-and-google-pay).
 
 Amounts are in cents. The other charge types are `items` (line items with tax and shipping), `custom` (the customer chooses the amount) and `subscription`. There is a working example of each in `src/shared/templates.ts`, which the server uses to seed a first run. The full schema is in `src/shared/config.ts`.
 
@@ -138,6 +139,18 @@ Other endpoints:
 
 An amount under $1.00 is declined, which is how to see the decline message.
 
+## Apple Pay and Google Pay
+
+The card fields and the wallet buttons are drawn by NMI's Payment Component (`@nmipayments/nmi-pay-react`). A card, Apple Pay and Google Pay all end the same way: the component hands the page a payment token, and the server sends that token to the gateway as a sale.
+
+- **Turning them on.** Both are on for a new checkout. The switches are in the builder under **Payment options**, and in the API as `wallets`.
+- **Where they don't appear.** On a subscription, and on a checkout with surcharging on (a wallet does not say which card is inside it before the customer approves, so there is no surcharge to show them first). The builder says so beside the switches.
+- **What the customer does.** They press the wallet button and approve in the wallet's own sheet. If the form on the page is complete, the payment goes through at once. If something required is missing, the page says "Your wallet payment is approved. Fill in the highlighted fields, then press Pay to finish." and keeps the approval until they do. "Use a card instead" drops it.
+- **A wallet payment is never saved** to the Customer Vault, and "Name on card" is not asked for.
+- **Apple Pay needs setting up.** It shows only on `https`, in a browser that has Apple Pay, and only once the page's domain is registered for Apple Pay in the gateway account (Settings, then Apple Pay). It never shows on `localhost`. Google Pay needs it switched on for the account.
+
+Not tested here: a real wallet approval from start to finish. The buttons render and the page was driven with a stand-in approval, but no real Apple Pay or Google Pay payment has been run. Try one on the hosted address before showing it.
+
 ## Surcharging
 
 A surcharge is a fee added to a credit card payment to cover the cost of accepting the card. A checkout adds one only when all of these hold:
@@ -155,7 +168,7 @@ A surcharge is a fee added to a credit card payment to cover the cost of accepti
 
 **Safety limits.** A surcharge is never more than 4% of the amount: a quote above that is treated as no surcharge. The quoted amount is rounded down to the cent, never up. A check that fails or times out means no surcharge, and never stops a payment. The page itself waits at most 4 seconds for a card's surcharge. After that it shows the amount without one and lets the customer pay. The server's own check at payment is the backstop: if it finds a surcharge the page did not show, nothing is charged and the customer is asked to confirm the new total.
 
-**Where the figure comes from.** NMI's guide has Collect.js return the surcharge with its card lookup. On this account it does not, so the page asks this server (`POST /api/checkouts/:id/surcharge-quote`) with the first digits of the card, and the server asks the gateway's eligibility check. Collect.js is still what tells the page which card was typed, and its answer sometimes comes back empty. When a complete number has gone a second and a half without one, the page asks Collect.js again, up to twice. The details are in `docs/gateway-notes.md`.
+**Where the figure comes from.** NMI's Payment Component tells the page which card was typed (its first digits and whether it is credit or debit). The page then asks this server (`POST /api/checkouts/:id/surcharge-quote`) with those first digits, and the server asks the gateway's eligibility check. A debit or prepaid card is never asked about. The details are in `docs/gateway-notes.md`.
 
 ### Try it without paying
 
@@ -213,7 +226,8 @@ Leave the `LIVE_*` keys out: they would be ignored.
 - The Developers panel: the exact API request for the checkout being edited in curl, JavaScript and Python, updated live with the changed lines highlighted, a "Run request" button that shows the real response, and a Customer Vault ID field that puts the customer's saved card in the preview.
 - Four charge types: a fixed amount, line items with tax and shipping, an amount the customer chooses (with a minimum and suggested amounts), and a subscription.
 - The amount is always worked out on the server from the stored configuration. The pay request carries the total the page showed, and the server only compares it with its own: if the checkout was edited after the page loaded and the two differ, nothing is charged and the customer is asked to reload the page. No total sent by the browser is ever used as the amount.
-- Card fields from Collect.js, styled to match the page. Card numbers never reach this server.
+- Card fields from NMI's Payment Component, themed to match the page. Card numbers never reach this server.
+- Apple Pay and Google Pay buttons from the same component, on one-time checkouts without surcharging. See [Apple Pay and Google Pay](#apple-pay-and-google-pay).
 - Three layouts (split, centered, compact), light and dark themes, the merchant's color, font, corners and logo, and a phone layout for each.
 - Line items picked from the gateway's Product Manager, which keep following the product's name, price and tax, alongside items typed in by hand.
 - Optional and required fields: email, phone, company, order ID, PO number, billing and shipping address, custom text, dropdown and checkbox fields, consent checkboxes, text blocks and policy links.
@@ -231,6 +245,7 @@ Leave the `LIVE_*` keys out: they would be ignored.
 ## Not yet built
 
 - Surcharging on subscriptions.
+- Apple Pay and Google Pay on subscriptions and on surcharging checkouts.
 - Refunds.
 - Products in currencies other than US dollars, and product images on the checkout page.
 - Accounts, and API tokens for calling the API from your own code. On your own computer the builder answers only that machine. When hosted, a workspace is tied to one browser by a cookie.
