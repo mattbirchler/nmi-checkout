@@ -1,10 +1,11 @@
-import type { FieldError } from "../../shared/config";
+import { isWebUrl, type FieldError } from "../../shared/config";
 
 export const UNKNOWN_MESSAGE = "We couldn't confirm whether your payment went through. Please contact the merchant before trying again.";
 
 /** What the page does with the server's answer to a payment. */
 export type PayOutcome =
-  | { kind: "paid"; receiptUrl: string }
+  /** `redirectUrl` is the merchant's own page to go to in place of the receipt, when they set one. */
+  | { kind: "paid"; receiptUrl: string; redirectUrl?: string }
   /** Nothing was charged: the customer can fix things and pay again as a new attempt. */
   | { kind: "retry"; banner?: string; fieldErrors?: FieldError[]; newAttempt: true }
   /**
@@ -44,7 +45,10 @@ export function payOutcome(response: unknown): PayOutcome {
     case "paid": {
       const url = response.receiptUrl;
       // Only a receipt on this site: a path under /c/, never another origin.
-      return typeof url === "string" && url.startsWith("/c/") ? { kind: "paid", receiptUrl: url } : BLOCKED;
+      if (typeof url !== "string" || !url.startsWith("/c/")) return BLOCKED;
+      // The merchant's success link is the one way off this site, and only as a web address. Anything else is dropped.
+      const redirect = response.redirectUrl;
+      return { kind: "paid", receiptUrl: url, ...(typeof redirect === "string" && isWebUrl(redirect) ? { redirectUrl: redirect } : {}) };
     }
     case "declined":
       return { kind: "retry", banner: text(response.message) ?? "Your card was declined.", newAttempt: true };

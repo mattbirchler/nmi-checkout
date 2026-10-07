@@ -65,18 +65,22 @@ function chargeBody(charge: CheckoutConfig["charge"]): Plain {
   for (const [key, value] of Object.entries(charge)) {
     if (!schema.shape[key as keyof typeof schema.shape]!.isOptional() || !deepEqual(value, defaults[key])) out[key] = value;
   }
+  // An item linked to Product Manager is sent as its SKU and quantity: the server fills in the rest from the product.
+  if (charge.type === "items")
+    out.items = charge.items.map((item) => (item.sku === undefined ? item : { sku: item.sku, quantity: item.quantity }));
   return out;
 }
 
 /**
-  The smallest request body that `parseConfig` turns back into `config`: the name and charge, plus only what differs from the schema's defaults.
+  The smallest request body that the API turns back into `config`: the name and charge, plus only what differs from the schema's defaults.
+  An item linked to Product Manager is named by its SKU alone, which the server completes; everything else `parseConfig` accepts as it is.
   Nothing here depends on the mode: no default is conditional on another key, so each key is compared with its own default.
 */
 export function minimalBody(config: CheckoutConfig): Record<string, unknown> {
   const body: Plain = { name: config.name };
   if (config.mode !== DEFAULTS.mode) body.mode = config.mode;
   body.charge = chargeBody(config.charge);
-  for (const section of ["fields", "content", "branding", "customer", "surcharge"] as const) {
+  for (const section of ["fields", "content", "branding", "customer", "surcharge", "redirects", "receipt"] as const) {
     const kept = without(config[section], DEFAULTS[section]);
     if (kept !== undefined) body[section] = kept;
   }

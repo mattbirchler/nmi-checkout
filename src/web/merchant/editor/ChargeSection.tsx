@@ -1,6 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "../../../shared/amount";
-import type { Charge } from "../../../shared/config";
+import type { Charge, CheckoutConfig } from "../../../shared/config";
+import { hasLinkedItems, itemFor, linkItems, productTax, sellable, type Product } from "../../../shared/products";
+import { merchantApi } from "../api";
 import { chargeDrafts, type ChargeDrafts } from "../chargeDraft";
 import { rowName } from "../rowNames";
 import type { CheckoutEditor } from "../useCheckoutEditor";
@@ -9,6 +11,7 @@ import {
   useFocusAfterChange, useRowKeys, type Option,
 } from "./controls";
 import { inputToCents, MoneyInput } from "./MoneyInput";
+import { ProductPicker, type ProductList } from "./ProductPicker";
 
 type ChargeType = Charge["type"];
 type ChargeOf<T extends ChargeType> = Extract<Charge, { type: T }>;
@@ -57,12 +60,57 @@ function FixedEditor({ charge, edit, errorFor }: EditorProps<"fixed">) {
 
 const MAX_ITEMS = 50;
 
-function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"> & { savedTotal: number | null }) {
+const LinkIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path d="M5 7a2.1 2.1 0 003 0l1.6-1.6a2.1 2.1 0 00-3-3L6.2 2.8M7 5a2.1 2.1 0 00-3 0L2.4 6.6a2.1 2.1 0 003 3l.4-.4" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+  </svg>
+);
+const BoxIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M2.5 5 8 2.25 13.5 5v6L8 13.75 2.5 11zM2.5 5 8 7.75 13.5 5M8 7.75v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/**
+ * The account's Product Manager for a mode. It is asked for when `wanted` first becomes true (the checkout has
+ * a linked item, or the picker was opened) and again when the mode changes, since each mode is its own account.
+ */
+function useProducts(mode: CheckoutConfig["mode"], wanted: boolean): { products: ProductList; retry: () => void } {
+  const [answer, setAnswer] = useState<{ mode: CheckoutConfig["mode"]; products: Product[] | null } | null>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    setAnswer(null);
+    merchantApi.getProducts(mode).then(
+      (products) => { if (current) setAnswer({ mode, products }); },
+      () => { if (current) setAnswer({ mode, products: null }); },
+    );
+    return () => { current = false; };
+  }, [mode, wanted, asked]);
+  const retry = useCallback(() => setAsked((n) => n + 1), []);
+  return { products: answer?.mode === mode ? answer.products : undefined, retry };
+}
+
+function ItemsEditor({ charge, edit, errorFor, savedTotal, mode }: EditorProps<"items"> & { savedTotal: number | null; mode: CheckoutConfig["mode"] }) {
   const { root, focus } = useFocusAfterChange<HTMLDivElement>();
   const rows = useRowKeys(charge.items.length);
   const full = charge.items.length >= MAX_ITEMS;
+  const [picking, setPicking] = useState(false);
+  const linked = hasLinkedItems(charge);
+  const { products, retry } = useProducts(mode, linked || picking);
+  const bySku = new Map((products ?? []).filter(sellable).map((p) => [p.sku, p]));
 
-  const sum = charge.items.reduce((s, item) => s + item.unitAmount * item.quantity, 0) + charge.tax + charge.shipping;
+  // A product's name or price changed in Product Manager since this checkout was last saved: the copy kept
+  // with the item is brought up to date, so the preview and the total here match what customers are charged.
+  useEffect(() => {
+    if (!products) return;
+    const fresh = linkItems(charge, products);
+    if (fresh !== charge) edit((c) => { c.items = fresh.items; });
+  }, [products, charge, edit]);
+
+  const taxOnProducts = productTax(charge.items);
+  const sum = charge.items.reduce((s, item) => s + item.unitAmount * item.quantity, 0) + taxOnProducts + charge.tax + charge.shipping;
   // While an amount is half typed the sum is not a number, and the last total that added up is shown instead.
   const total = Number.isFinite(sum) ? sum : savedTotal;
   const listError = errorFor("charge.items");
@@ -78,6 +126,12 @@ function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"
     edit((c) => { c.items.splice(index, 1); });
     focus(`[data-row="${Math.min(index, charge.items.length - 2)}"] input`);
   }
+  function pick(product: Product) {
+    setPicking(false);
+    edit((c) => { c.items.push(itemFor(product)); });
+    // The quantity is the one thing about a linked item that is set here.
+    focus(`[data-row="${charge.items.length}"] input`, true);
+  }
 
   return (
     <>
@@ -89,6 +143,27 @@ function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"
           // Two items with one name are told apart by position, so no two controls share a name.
           const row = rowName(names, i);
           const called = row === item.name.trim() ? row : `item ${row}`;
+          if (item.sku !== undefined) {
+            // Listed, and not there: the product was deleted or is no longer sold in dollars.
+            const missing = products != null && !bySku.has(item.sku);
+            return (
+              <div className="ed-item ed-item-linked" key={rows.keys[i]} data-row={i}>
+                <span className="ed-linked">
+                  <span className="ed-linked-name">{item.name}</span>
+                  <span className="ed-linked-sku" title="Linked to Product Manager: its name and price follow the product"><LinkIcon />SKU {item.sku}</span>
+                </span>
+                <span className="ed-linked-price">{formatMoney(item.unitAmount)}</span>
+                <NumberField
+                  label={`Quantity of ${called}`} hideLabel value={item.quantity}
+                  error={errorFor(`charge.items.${i}.quantity`)} onChange={(v) => edit((c) => { c.items[i]!.quantity = v; })}
+                />
+                {charge.items.length > 1
+                  ? <IconButton quiet label={`Remove item ${row}`} onClick={() => remove(i)}><CloseIcon /></IconButton>
+                  : <span />}
+                {missing ? <p className="ed-hint">This product is no longer in Product Manager. Customers are charged the last price it had.</p> : null}
+              </div>
+            );
+          }
           return (
             <div className="ed-item" key={rows.keys[i]} data-row={i}>
               <TextField
@@ -111,6 +186,7 @@ function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"
         })}
         <div className="ed-list-foot">
           <button type="button" className="ed-add-link" disabled={full} onClick={add}><PlusIcon />Add item</button>
+          <button type="button" className="ed-add-link" disabled={full} onClick={() => setPicking(true)}><BoxIcon />Add from Product Manager</button>
           {full ? <p className="ed-hint">A checkout can have up to {MAX_ITEMS} items.</p> : null}
         </div>
       </div>
@@ -119,6 +195,15 @@ function ItemsEditor({ charge, edit, errorFor, savedTotal }: EditorProps<"items"
         <MoneyInput label="Tax" optional value={charge.tax} error={errorFor("charge.tax")} onChange={(v) => edit((c) => { c.tax = v; })} />
         <MoneyInput label="Shipping" optional value={charge.shipping} error={errorFor("charge.shipping")} onChange={(v) => edit((c) => { c.shipping = v; })} />
       </div>
+
+      {taxOnProducts > 0 ? (
+        <p className="ed-hint ed-product-tax">Plus {formatMoney(taxOnProducts)} tax set on the products in Product Manager.</p>
+      ) : null}
+
+      <ProductPicker
+        open={picking} products={products} mode={mode} added={new Set(charge.items.flatMap((item) => item.sku ?? []))}
+        onPick={pick} onRetry={retry} onClose={() => setPicking(false)}
+      />
 
       <div className="ed-total" data-invalid={listError ? "" : undefined}>
         <p className="ed-total-line">
@@ -247,9 +332,12 @@ export function ChargeSection({ editor }: { editor: CheckoutEditor }) {
   function editAs<T extends ChargeType>(type: T): Edit<T> {
     return (mutate) => editor.update((draft) => { if (draft.charge.type === type) mutate(draft.charge as ChargeOf<T>); });
   }
-  const { errorFor } = editor;
+  const { errorFor, update } = editor;
+  // One function for as long as the editor lives, so the items editor can name it in an effect.
+  const editItems = useCallback<Edit<"items">>(
+    (mutate) => update((draft) => { if (draft.charge.type === "items") mutate(draft.charge); }), [update]);
   const savedTotal = saved.type === "items"
-    ? saved.items.reduce((s, item) => s + item.unitAmount * item.quantity, 0) + saved.tax + saved.shipping
+    ? saved.items.reduce((s, item) => s + item.unitAmount * item.quantity, 0) + productTax(saved.items) + saved.tax + saved.shipping
     : null;
 
   return (
@@ -268,7 +356,7 @@ export function ChargeSection({ editor }: { editor: CheckoutEditor }) {
       {/* Keyed by type, so each kind starts from the charge it is handed and keeps nothing of the last one's text. */}
       <div className="ed-stack ed-divided" key={charge.type}>
         {charge.type === "fixed" ? <FixedEditor charge={charge} edit={editAs("fixed")} errorFor={errorFor} /> : null}
-        {charge.type === "items" ? <ItemsEditor charge={charge} edit={editAs("items")} errorFor={errorFor} savedTotal={savedTotal} /> : null}
+        {charge.type === "items" ? <ItemsEditor charge={charge} edit={editItems} errorFor={errorFor} savedTotal={savedTotal} mode={editor.config!.mode} /> : null}
         {charge.type === "custom" ? <CustomEditor charge={charge} edit={editAs("custom")} errorFor={errorFor} /> : null}
         {charge.type === "subscription" ? <SubscriptionEditor charge={charge} edit={editAs("subscription")} errorFor={errorFor} /> : null}
       </div>

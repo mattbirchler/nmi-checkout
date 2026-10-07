@@ -72,6 +72,17 @@ export async function serverSurcharge(
   }
 }
 
+/** The customer's PO number and order ID, each only when the checkout asks for it: a switched-off field is not on the page. */
+function references(config: CheckoutConfig, body: Pick<PayBody, "poNumber" | "orderId">): { poNumber: string; orderId: string } {
+  return {
+    poNumber: config.fields.poNumber !== "off" ? body.poNumber : "",
+    orderId: config.fields.orderId !== "off" ? body.orderId : "",
+  };
+}
+
+/** The slot that carries this app's payment ID when the customer's own order ID has taken its usual place. Custom fields use 1 to 10. */
+const PAYMENT_ID_FIELD = "merchant_defined_field_20";
+
 function splitName(name: string): [string, string] {
   const parts = name.trim().split(/\s+/);
   return [parts[0] ?? "", parts.slice(1).join(" ")];
@@ -81,14 +92,32 @@ const unknown = (): Result => ({ status: 502, body: { status: "unknown", message
 const inProgress = (): Result => ({ status: 409, body: { status: "in_progress", message: IN_PROGRESS } });
 
 /** What the receipt needs from the configuration and the surcharge, taken when the payment is made. */
-export function receiptSnapshot(config: CheckoutConfig, surcharge: Pick<ServerSurcharge, "amount" | "percent"> = NO_SURCHARGE): ReceiptSnapshot {
+export function receiptSnapshot(
+  config: CheckoutConfig, surcharge: Pick<ServerSurcharge, "amount" | "percent"> = NO_SURCHARGE,
+  body?: Pick<PayBody, "poNumber" | "orderId">,
+): ReceiptSnapshot {
+  const refs = body ? references(config, body) : { poNumber: "", orderId: "" };
   return {
+    ...(refs.poNumber ? { poNumber: refs.poNumber } : {}), ...(refs.orderId ? { orderId: refs.orderId } : {}),
     headline: config.content.headline, thankYou: config.content.thankYou,
     branding: config.branding, mode: config.mode,
     // Only a charge that is taken again has an interval to show. A subscription of one payment is a single payment.
     interval: config.charge.type === "subscription" && recurs(config.charge) ? config.charge.interval : null,
     surcharge: surcharge.amount, surchargePercent: surcharge.amount ? surcharge.percent : null,
+    successUrl: config.redirects.successUrl,
   };
+}
+
+/**
+  The merchant's success link for a payment, with the payment and the gateway's transaction named in its query.
+  They are there so the merchant's page can look the payment up, and prove nothing on their own: anyone can
+  type an address.
+*/
+export function successRedirect(successUrl: string, p: Pick<PaymentRow, "id" | "transactionId">): string {
+  const url = new URL(successUrl);
+  url.searchParams.set("payment_id", p.id);
+  if (p.transactionId) url.searchParams.set("transaction_id", p.transactionId);
+  return url.toString();
 }
 
 /**
@@ -100,8 +129,16 @@ function replay(db: Deps["db"], checkoutId: string, p: PaymentRow, now: Date): R
   // An attempt id is only ever valid on the checkout it first paid. Say nothing about the other payment.
   if (p.checkoutId !== checkoutId) return inProgress();
   switch (p.status) {
-    case "paid":
-      return { status: 200, body: { status: "paid", paymentId: p.id, receiptUrl: `/c/${checkoutId}/success?payment=${p.id}` } };
+    case "paid": {
+      const successUrl = p.snapshot?.successUrl;
+      return {
+        status: 200,
+        body: {
+          status: "paid", paymentId: p.id, receiptUrl: `/c/${checkoutId}/success?payment=${p.id}`,
+          ...(successUrl ? { redirectUrl: successRedirect(successUrl, p) } : {}),
+        },
+      };
+    }
     case "failed":
       return { status: 402, body: { status: p.failureKind ?? "declined", message: p.message ?? "Your card was declined." } };
     case "unknown":
@@ -119,20 +156,27 @@ export function saleParams(
   newVaultId: string | null = null, surcharge = 0,
 ): Record<string, string> {
   const [first, last] = splitName(body.name);
+  const refs = references(config, body);
   const p: Record<string, string> = {
     type: "sale",
     // The gateway takes the whole charge as `amount`, and the surcharge's share of it again under its own name.
     amount: toGatewayAmount(totals.total + surcharge),
-    orderid: paymentId,
+    // The order ID is the customer's own when they gave one. This payment's ID then travels in a field of its
+    // own, so the sale can still be traced back from the gateway's report.
+    orderid: refs.orderId || paymentId,
     order_description: config.content.headline || config.name,
     first_name: first, last_name: last,
     ipaddress: ip,
   };
   // A field the merchant switched off is not on the page, so anything posted for it is dropped.
   for (const f of ["email", "phone", "company"] as const) if (config.fields[f] !== "off") p[f] = body[f];
+  if (refs.orderId) p[PAYMENT_ID_FIELD] = paymentId;
+  if (refs.poNumber) p.ponumber = refs.poNumber;
   if (totals.tax) p.tax = toGatewayAmount(totals.tax);
   if (totals.shipping) p.shipping = toGatewayAmount(totals.shipping);
   if (surcharge) p.surcharge = toGatewayAmount(surcharge);
+  // The gateway writes and sends the receipt itself, to the address on the sale.
+  if (config.receipt.email && body.email) p.customer_receipt = "true";
 
   if (config.fields.billingAddress !== "off") {
     const b = body.billing;
@@ -175,10 +219,12 @@ export function subscriptionParams(
     plan_amount: toGatewayAmount(charge.amount),
     ...frequencyParams(charge.interval, now),
     start_date: gatewayDate(nextBillingDate(charge.interval, now)),
-    orderid: paymentId,
+    orderid: references(config, body).orderId || paymentId,
     first_name: first, last_name: last,
   };
   if (config.fields.email !== "off") p.email = body.email;
+  // Each later charge of the subscription is receipted the same way as the first.
+  if (config.receipt.email && body.email) p.customer_receipt = "true";
   return p;
 }
 
@@ -189,11 +235,13 @@ export function subscriptionParams(
 export async function handlePay(
   deps: Deps, checkoutId: string, raw: unknown, ip: string,
   surchargeApplies: (config: CheckoutConfig) => Promise<boolean>, now: Date = new Date(),
+  /** Brings the stored checkout up to date before it is charged: its linked items take Product Manager's current prices. */
+  current: (config: CheckoutConfig) => Promise<CheckoutConfig> = async (config) => config,
 ): Promise<Result> {
   const { db, gateway } = deps;
   const row = db.getCheckout(checkoutId);
   if (!row) return { status: 404, body: { status: "error", message: "This checkout isn't available." } };
-  const config = row.config;
+  const config = await current(row.config);
 
   const keys = deps.keysFor(config.mode);
   if (!keys) return { status: 503, body: { status: "error", message: "This checkout isn't able to take payments right now." } };
@@ -261,7 +309,7 @@ export async function handlePay(
     id: paymentId, checkoutId, attemptId: body.attemptId, amount: totals.total + surcharge.amount,
     cardBrand: useSaved ? vault!.brand : body.card?.brand ?? null,
     cardLast4: useSaved ? vault!.last4 : body.card?.last4 ?? null,
-    totals, snapshot: receiptSnapshot(config, surcharge),
+    totals, snapshot: receiptSnapshot(config, surcharge, body),
     surcharge: surcharge.amount, surchargeRequestId: surcharge.requestId,
   });
   if (!inserted) return replay(db, checkoutId, db.getPaymentByAttempt(body.attemptId)!, now);

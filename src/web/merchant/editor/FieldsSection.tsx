@@ -15,10 +15,13 @@ type StandardField = Exclude<keyof Fields, "custom">;
 const MODES: Option<FieldMode>[] = [
   { value: "off", label: "Off" }, { value: "optional", label: "Optional" }, { value: "required", label: "Required" },
 ];
-const STANDARD: { key: StandardField; label: string }[] = [
+/** `short` is how a field is named mid-sentence, where it is not simply its label in lower case. */
+const STANDARD: { key: StandardField; label: string; short?: string }[] = [
   { key: "email", label: "Email" },
   { key: "phone", label: "Phone" },
   { key: "company", label: "Company" },
+  { key: "orderId", label: "Order ID", short: "order ID" },
+  { key: "poNumber", label: "PO number", short: "PO number" },
   { key: "billingAddress", label: "Billing address" },
   { key: "shippingAddress", label: "Shipping address" },
 ];
@@ -36,7 +39,7 @@ const MAX_OPTIONS = 30;
 
 /** One line for the section's header: "Email, billing address, 2 custom fields". */
 export function describeFields(fields: Fields): string {
-  const names = STANDARD.filter((f) => fields[f.key] !== "off").map((f) => f.label.toLowerCase());
+  const names = STANDARD.filter((f) => fields[f.key] !== "off").map((f) => f.short ?? f.label.toLowerCase());
   const custom = fields.custom.length;
   if (custom) names.push(`${custom} custom field${custom === 1 ? "" : "s"}`);
   if (!names.length) return "Card details only";
@@ -86,7 +89,7 @@ export function FieldsSection({ editor, onShowSurcharge }: {
   /** Takes the merchant to the surcharge switch, which is what holds the billing address at Required. */
   onShowSurcharge: () => void;
 }) {
-  const { fields, surcharge } = editor.config!;
+  const { fields, surcharge, receipt } = editor.config!;
   const { root, focus } = useFocusAfterChange<HTMLDivElement>();
   const addBox = useRef<HTMLInputElement>(null);
   // The dropdowns that were given their first option here, by field id.
@@ -128,12 +131,16 @@ export function FieldsSection({ editor, onShowSurcharge }: {
         {STANDARD.map((f) => {
           // A surcharge depends on where the customer is, so the address cannot be made optional while one is on.
           const held = f.key === "billingAddress" && surcharge.enabled;
+          // A receipt needs an address to go to, so email stays required while one is being sent.
+          const forReceipt = f.key === "email" && receipt.email;
           return (
             <Segmented
               key={f.key} layout="row" label={f.label} value={fields[f.key]} options={MODES}
               error={editor.errorFor(`fields.${f.key}`)} onChange={(mode) => editor.update((draft) => { draft.fields[f.key] = mode; })}
-              only={held ? "required" : undefined}
-              note={held ? (
+              only={held || forReceipt ? "required" : undefined}
+              note={forReceipt ? (
+                <><LockIcon />Required while customers are emailed a receipt. That is set under After payment.</>
+              ) : held ? (
                 <>
                   <LockIcon />Required for surcharging, which depends on the customer's location.{" "}
                   <button type="button" className="ed-note-link" onClick={onShowSurcharge}>Go to the surcharge setting</button>
@@ -147,7 +154,7 @@ export function FieldsSection({ editor, onShowSurcharge }: {
       <div className="ed-stack ed-divided" ref={root}>
         <div className="ed-heading">
           <h3 className="ed-heading-title">Custom fields</h3>
-          <p className="ed-hint">Anything else you need to ask, such as a PO number or a size.</p>
+          <p className="ed-hint">Anything else you need to ask, such as a size or a gift message.</p>
         </div>
 
         {fields.custom.length ? (
@@ -183,7 +190,7 @@ export function FieldsSection({ editor, onShowSurcharge }: {
         ) : null}
 
         <AddInput
-          label="Label for a new custom field" button="Add field" placeholder="Label, for example PO number" maxLength={120}
+          label="Label for a new custom field" button="Add field" placeholder="Label, for example Gift message" maxLength={120}
           inputRef={addBox} disabled={full} onAdd={add} error={editor.errorFor("fields.custom")}
           hint={full ? `A checkout can have up to ${MAX_CUSTOM} custom fields. Remove one to add another.` : undefined}
         />

@@ -539,6 +539,21 @@
 :where(.checkout) .text-button:hover { text-decoration-color: currentColor; }
 :where(.checkout) .text-button:focus-visible { outline: 2px solid var(--focus-strong); outline-offset: 2px; }
 
+:where(.checkout) .checkout-cancel {
+  margin: var(--space-4) 0 0;
+  text-align: center;
+  font-size: var(--text-label);
+}
+:where(.checkout) .checkout-cancel a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+:where(.checkout) .checkout-cancel a:hover { color: var(--text); text-decoration-color: currentColor; }
+:where(.checkout) .checkout-cancel a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+
 :where(.checkout) .checkout-footer {
   display: flex;
   flex-wrap: wrap;

@@ -15,6 +15,8 @@ export type PublicCheckout = {
   offerSave: boolean;
   /** Set only when a surcharge can apply. `displayPercent` is the most a credit card could be surcharged, as "3.00". */
   surcharge: { displayPercent: string } | null;
+  /** Where "Cancel" on the page leads, or null when the merchant gave no such link. */
+  cancelUrl: string | null;
 };
 
 export function toPublicCheckout(
@@ -24,12 +26,13 @@ export function toPublicCheckout(
   return {
     id, mode: config.mode, tokenizationKey, savedCard,
     charge: config.charge, fields: config.fields, content: config.content, branding: config.branding,
-    offerSave: config.customer.offerSave, surcharge,
+    offerSave: config.customer.offerSave, surcharge, cancelUrl: config.redirects.cancelUrl,
   };
 }
 
 export type PayResponse =
-  | { status: "paid"; paymentId: string; receiptUrl: string }
+  /** `redirectUrl` is the merchant's success link, when there is one: the page goes there in place of the receipt. */
+  | { status: "paid"; paymentId: string; receiptUrl: string; redirectUrl?: string }
   /**
     `code` is set on an error the page handles in its own way. "rate_limited": too many attempts in a minute,
     nothing was read or stored, and the same attempt may be sent again later.
@@ -52,6 +55,9 @@ export type Receipt = {
   cardBrand: string | null;
   cardLast4: string | null;
   transactionId: string | null;
+  /** The customer's own references, when the checkout asked for them and they gave one. */
+  poNumber: string | null;
+  orderId: string | null;
   paidAt: string;
   headline: string;
   thankYou: string;

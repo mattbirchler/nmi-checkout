@@ -4,7 +4,7 @@ import { payBodySchema, validateSubmission } from "../../shared/submission";
 
 export type Address = { address1: string; address2: string; city: string; state: string; zip: string; country: string };
 export type FormValues = {
-  name: string; email: string; phone: string; company: string;
+  name: string; email: string; phone: string; company: string; poNumber: string; orderId: string;
   billing: Address; shipping: Address; shippingSameAsBilling: boolean;
   custom: Record<string, string | boolean>; consents: string[];
   amountText: string; saveCard: boolean; useSavedCard: boolean;
@@ -15,7 +15,7 @@ const emptyAddress = (): Address => ({ address1: "", address2: "", city: "", sta
 export function initialValues(c: PublicCheckout): FormValues {
   const preset = c.charge.type === "custom" ? c.charge.presets[0] : undefined;
   return {
-    name: "", email: "", phone: "", company: "",
+    name: "", email: "", phone: "", company: "", poNumber: "", orderId: "",
     billing: emptyAddress(), shipping: emptyAddress(),
     // Preselected only when billing is always filled in. With optional billing the shipping fields start open.
     shippingSameAsBilling: c.fields.billingAddress === "required",
@@ -58,7 +58,7 @@ export function toPayBody(
     surcharge: extra.surcharge ?? 0,
     saveCard: !useSaved && c.offerSave && v.saveCard,
     ...(amount !== null ? { customAmount: amount } : {}),
-    name: v.name, email: v.email, phone: v.phone, company: v.company,
+    name: v.name, email: v.email, phone: v.phone, company: v.company, poNumber: v.poNumber, orderId: v.orderId,
     billing: v.billing,
     shipping: shippingFollowsBilling(v, c) ? v.billing : v.shipping,
     custom: v.custom, consents: v.consents,
@@ -99,7 +99,7 @@ export function visibleFieldPaths(v: FormValues, c: PublicCheckout): Set<string>
   const paths = new Set<string>();
   const { fields } = c;
   if (c.charge.type === "custom") paths.add("customAmount");
-  for (const f of ["email", "phone", "company"] as const) if (fields[f] !== "off") paths.add(f);
+  for (const f of ["email", "phone", "company", "poNumber", "orderId"] as const) if (fields[f] !== "off") paths.add(f);
   const billing = fields.billingAddress !== "off";
   const shipping = fields.shippingAddress !== "off";
   if (billing) for (const part of ADDRESS_PARTS) paths.add(`billing.${part}`);

@@ -16,6 +16,9 @@ import { GatewayUnreachable } from "./gateway";
 import { customerIp, isLoopback, looksLikeAddress } from "./client";
 import { createRateLimiter, type RateLimiter } from "./rateLimit";
 import { cachedVaultLookup, type VaultLookup } from "./vaultCache";
+import { cachedProducts } from "./productCache";
+import { fillLinkedItems, needsProducts } from "./linkedItems";
+import { hasLinkedItems, linkItems, type Product } from "../shared/products";
 
 /** The part of Bun's server a route needs: the address a request's connection came from. */
 export type Peer = { requestIP(req: Request): { address: string } | null };
@@ -68,6 +71,9 @@ export const WORKSPACE_COOKIE = "nmi_ws";
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** The checkout page should not wait on the gateway for a saved card: after this it loads with new card entry. */
 const SAVED_CARD_LIMIT_MS = 2_000;
+/** Nor for Product Manager: after this a page with linked items loads with the prices they were saved with. */
+const PRODUCTS_LIMIT_MS = 2_000;
+const PRODUCTS_UNREACHABLE = "Product Manager could not be reached. Try again in a moment.";
 const TOO_MANY = "Too many attempts. Wait a minute and try again.";
 
 type Req = Request & { params: Record<string, string> };
@@ -165,6 +171,50 @@ export function createRoutes(deps: Deps) {
   // One cache per set of routes, like the account lookup below.
   const lookUpVault = deps.vaultLookup ?? cachedVaultLookup((key, vaultId) => gateway.getVaultCustomer(key, vaultId), now);
   const savedCardLimitMs = deps.savedCardLimitMs ?? SAVED_CARD_LIMIT_MS;
+  const lookUpProducts = cachedProducts((key) => gateway.listProducts(key), now);
+
+  /**
+    The account's Product Manager list for a workspace and mode, remembered for a minute. Null without keys for
+    the mode, or when the gateway has never been reached for it. Never throws.
+  */
+  async function productsOf(workspaceId: string, mode: Mode): Promise<Product[] | null> {
+    const keys = keysOf(workspaceId, mode);
+    // The key is part of the scope, as for the vault: another account's products are never shown for this one.
+    return keys ? lookUpProducts(`${workspaceId}:${mode}:${keys.securityKey}`, keys.securityKey) : null;
+  }
+
+  /**
+    A checkout as its customers are charged: each item linked to Product Manager carries the product's name,
+    price and tax as they are now. `limitMs` is how long a page may wait for that before it shows the copy the
+    items were saved with. A payment waits for the answer, since the amount it charges must be the current one
+    whenever the gateway can say.
+  */
+  async function current(config: CheckoutConfig, workspaceId: string, limitMs?: number): Promise<CheckoutConfig> {
+    if (!hasLinkedItems(config.charge)) return config;
+    const asked = productsOf(workspaceId, config.mode);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const products = limitMs === undefined ? await asked
+        : await Promise.race([asked, new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), limitMs); })]);
+      const charge = linkItems(config.charge, products);
+      return charge === config.charge ? config : { ...config, charge };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+    A checkout as the API was sent it, with any item that names only a SKU completed from Product Manager.
+    The gateway is asked only when there is such an item: the builder always sends each item whole.
+  */
+  async function completed(raw: unknown, workspaceId: string): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
+    if (!needsProducts(raw)) return { ok: true, value: raw };
+    const mode: Mode = (raw as { mode?: unknown }).mode === "live" ? "live" : "test";
+    const products = await productsOf(workspaceId, mode);
+    if (!products) return { ok: false, response: Response.json({ error: PRODUCTS_UNREACHABLE }, { status: 502 }) };
+    const filled = fillLinkedItems(raw, products);
+    return filled.ok ? filled : { ok: false, response: Response.json({ errors: filled.errors }, { status: 422 }) };
+  }
 
   /**
     Whose builder a request is for, or the refusal it gets. On a local server that is the one local workspace,
@@ -395,6 +445,19 @@ export function createRoutes(deps: Deps) {
       }),
     },
 
+    // For the builder: the account's Product Manager, to pick line items from. `available` is false when the
+    // mode has no keys or the gateway could not be asked.
+    "/api/products": {
+      GET: merchant(async (req: Request, workspace) => {
+        const modes = new URL(req.url).searchParams.getAll("mode");
+        const mode = modes[0];
+        if (modes.length !== 1 || (mode !== "test" && mode !== "live"))
+          return Response.json({ error: "mode must be test or live" }, { status: 400 });
+        const products = await productsOf(workspace, mode);
+        return Response.json({ available: products !== null, products: products ?? [] });
+      }),
+    },
+
     "/api/templates": { GET: merchant(() => Response.json({ templates })) },
 
     "/api/checkouts": {
@@ -406,7 +469,9 @@ export function createRoutes(deps: Deps) {
       POST: merchant(async (req: Request, workspace) => {
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
-        const parsed = parseConfig(body.value);
+        const whole = await completed(body.value, workspace);
+        if (!whole.ok) return whole.response;
+        const parsed = parseConfig(whole.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
         if (hosted && db.countCheckouts(workspace) >= HOSTED_CHECKOUT_LIMIT)
           return Response.json({ error: `A workspace holds at most ${HOSTED_CHECKOUT_LIMIT} checkouts. Delete one to make another.` }, { status: 409 });
@@ -427,7 +492,9 @@ export function createRoutes(deps: Deps) {
         if (!row) return notFound();
         const body = await readJson(req);
         if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
-        const parsed = parseConfig(deepMerge(row.config, body.value));
+        const whole = await completed(deepMerge(row.config, body.value), workspace);
+        if (!whole.ok) return whole.response;
+        const parsed = parseConfig(whole.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
         db.updateCheckout(row.id, parsed.config);
         return Response.json(view(req, row.id, parsed.config));
@@ -443,8 +510,10 @@ export function createRoutes(deps: Deps) {
         const row = db.getCheckout(req.params.id!);
         if (!row) return notFound();
         const keys = keysOf(row.workspaceId, row.config.mode);
-        const [savedCard, surcharge] = await Promise.all([savedCardForPage(row), publicSurcharge(row)]);
-        return Response.json(toPublicCheckout(row.id, row.config, keys?.tokenizationKey ?? null, savedCard, surcharge));
+        const [savedCard, surcharge, config] = await Promise.all([
+          savedCardForPage(row), publicSurcharge(row), current(row.config, row.workspaceId, PRODUCTS_LIMIT_MS),
+        ]);
+        return Response.json(toPublicCheckout(row.id, config, keys?.tokenizationKey ?? null, savedCard, surcharge));
       },
     },
 
@@ -483,6 +552,7 @@ export function createRoutes(deps: Deps) {
         const r = await handlePay(
           { ...deps, keysFor: (mode) => keysOf(workspaceId, mode) }, req.params.id!, body.value, ip,
           (config) => surchargeApplies({ config, workspaceId }), new Date(now()),
+          (config) => current(config, workspaceId),
         );
         return Response.json(r.body, { status: r.status });
       },
@@ -503,7 +573,7 @@ export function createRoutes(deps: Deps) {
           const errors = parsed.error.issues.map((i) => ({ field: i.path.join("."), message: i.message }));
           return Response.json({ errors }, { status: 422 });
         }
-        const config = row.config;
+        const config = await current(row.config, row.workspaceId);
         // The amount is checked first, so a bad one is refused the same way whether or not surcharging applies.
         let base: number;
         try {
@@ -545,6 +615,7 @@ export function createRoutes(deps: Deps) {
         const receipt: Receipt = {
           paymentId: p.id, checkoutId: p.checkoutId, mode: snapshot.mode, amount: p.amount,
           cardBrand: p.cardBrand, cardLast4: p.cardLast4, transactionId: p.transactionId, paidAt: p.createdAt,
+          poNumber: snapshot.poNumber ?? null, orderId: snapshot.orderId ?? null,
           headline: snapshot.headline, thankYou: snapshot.thankYou, branding: snapshot.branding,
           lines: totals.lines, subtotal: totals.subtotal, tax: totals.tax, shipping: totals.shipping,
           surcharge: snapshot.surcharge, surchargePercent: snapshot.surchargePercent,

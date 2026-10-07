@@ -24,6 +24,7 @@ export const payBodySchema = z.object({
   bin: z.string().regex(/^\d{6,8}$/).optional(),
   card: z.object({ brand: z.string().max(20), last4: z.string().regex(/^\d{4}$/) }).optional(),
   name: text(100), email: text(200), phone: text(40), company: text(100),
+  poNumber: text(50), orderId: text(50),
   billing: address, shipping: address,
   /** Values for the checkout's custom fields, by field id. Never more of them than a checkout can have fields. */
   custom: z.record(z.string(), z.union([z.string().max(500), z.boolean()]))
@@ -52,6 +53,8 @@ export function validateSubmission(
   check(config.fields.email, "email", body.email, "email address", EMAIL);
   check(config.fields.phone, "phone", body.phone, "phone number", PHONE);
   check(config.fields.company, "company", body.company, "company name");
+  check(config.fields.poNumber, "poNumber", body.poNumber, "PO number");
+  check(config.fields.orderId, "orderId", body.orderId, "order ID");
 
   for (const kind of ["billing", "shipping"] as const) {
     const mode = config.fields[`${kind}Address`];

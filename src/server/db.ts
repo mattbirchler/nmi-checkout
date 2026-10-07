@@ -14,6 +14,10 @@ export type ReceiptSnapshot = {
   interval: "week" | "month" | "year" | null;
   /** In cents, and zero on a snapshot stored before surcharging. The percent is the quoted rate, as 2.49 for 2.49%. */
   surcharge: number; surchargePercent: number | null;
+  /** The merchant's success link as it was when the payment was made. Missing on a snapshot stored before there were any. */
+  successUrl?: string | null;
+  /** The references the customer typed, when the checkout asked for them. */
+  poNumber?: string; orderId?: string;
 };
 export type PaymentRow = {
   /** `amount` is what was charged, in cents, including `surcharge`. */

@@ -61,7 +61,7 @@ bun run typecheck
 Open `http://localhost:3000`. The first page lists your checkouts, each with a miniature of its page, what it charges, and whether it is in Test or Live.
 
 1. Choose **New checkout** and pick a template: invoice payment, product order, donation or membership. The builder opens with the editor on the left and the real checkout page on the right.
-2. Edit it. There are five sections: what you're charging, what you collect, content, branding, and payment options (saving a card, and [surcharging](#surcharging)). The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
+2. Edit it. There are six sections: what you're charging, what you collect, content, branding, payment options (saving a card, and [surcharging](#surcharging)), and after payment (emailing a receipt, and where the customer goes next). In a line items checkout, **Add from Product Manager** picks a product from your gateway account, and its name and price then follow that product. The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
 3. Click the name in the top bar to rename the checkout. The two icons in the middle of the bar switch the preview between a desktop window and a phone.
 4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. To pay from a phone on the same Wi-Fi, scan the code: there is no address to type. With the builder open on `localhost`, the code holds your computer's network address (the dialog shows it, with a button to copy it), while the link at the top stays the `localhost` one that works on this computer. If the computer has no network address, the dialog says "This code opens on this computer only." The checkout page and the receipt are served to any device. The builder is not: see [Who can reach what](#who-can-reach-what).
 5. Pay it with the test card below. The receipt has its own address, and it keeps working if you later delete the checkout.
@@ -96,6 +96,24 @@ To offer a returning customer their saved card, pass their Customer Vault ID as 
 
 To add a surcharge on credit cards, send `"surcharge": { "enabled": true }`. It is accepted only together with `"mode": "live"` and `"fields": { "billingAddress": "required" }`, and never on a subscription. Anything else comes back as a `422` that names the field. See [Surcharging](#surcharging).
 
+A line item can come from the gateway's Product Manager. Send its SKU and quantity alone and the server fills in the name, price and tax from the product:
+
+```json
+"charge": { "type": "items", "items": [
+  { "sku": "0001", "quantity": 2 },
+  { "name": "Gift wrap", "unitAmount": 300, "quantity": 1 }
+] }
+```
+
+An item with a `sku` stays linked: the checkout page and the charge use the product's price as it is now (its cost less its discount, plus its tax for each unit), read from Product Manager and remembered for a minute. If the gateway cannot be reached, or the product has been deleted, the item is charged at the price saved with it. Only products priced in US dollars can be used. A SKU that Product Manager does not have comes back as a `422` on that item.
+
+Four more settings:
+
+- `"fields": { "orderId": "required", "poNumber": "optional" }` asks the customer for their own order ID and PO number (`"off"`, `"optional"` or `"required"`). They are sent to the gateway as the sale's `orderid` and `ponumber` and shown on the receipt. Without an order ID from the customer, the sale's order ID is this app's payment ID. With one, the payment ID is sent as merchant defined field 20.
+- `"receipt": { "email": true }` has the gateway email the customer its receipt. It needs `"fields": { "email": "required" }`, which is the default.
+- `"redirects": { "successUrl": "https://example.com/thanks" }` sends the customer to your page after they pay, in place of the receipt page, with `payment_id` and `transaction_id` added to the address. Those are for looking the payment up, and prove nothing on their own: check the transaction with the gateway before you ship anything. The receipt page still exists at its own address.
+- `"redirects": { "cancelUrl": "https://example.com/cart" }` adds a "Cancel and go back" link to the checkout page.
+
 Amounts are in cents. The other charge types are `items` (line items with tax and shipping), `custom` (the customer chooses the amount) and `subscription`. There is a working example of each in `src/shared/templates.ts`, which the server uses to seed a first run. The full schema is in `src/shared/config.ts`.
 
 Other endpoints:
@@ -105,6 +123,7 @@ Other endpoints:
 - `DELETE /api/checkouts/:id` deletes a checkout. Its link stops working, and receipts for payments already made stay.
 - `GET /api/account` returns `{ "modes": { "test", "live" }, "lanOrigin" }`: whether each mode has its keys, and where a phone on the same network finds the server (`http://<address>:<port>`, or `null`). The builder uses it for the Live switch and the QR code.
 - `GET /api/templates` returns the four templates as complete configurations.
+- `GET /api/products?mode=test` (or `mode=live`) returns `{ "available", "products": [{ "sku", "name", "unitAmount", "unitTax", "currency", "imageUrl" }] }`: that account's Product Manager, with prices in cents. `available` is false when the mode has no keys or the gateway could not be asked. The builder uses it for its product picker.
 - `GET /api/checkouts/:id/saved-card` returns `{ "savedCard": { "brand", "last4", "exp" } }` for the checkout's vault ID, or `{ "savedCard": null }`. It is what the builder uses, and it never returns the vault ID.
 - `GET /api/account/surcharge?mode=live` (or `mode=test`) returns `{ "available", "enabled", "displayPercent" }`: whether that account can surcharge, and the most it adds, as `"3.00"`. `available` is false when the mode has no keys or the gateway could not be asked. The builder uses it to decide whether the surcharge switch can be turned on.
 - `POST /api/checkouts/:id/surcharge-quote` returns `{ "surcharge", "percent", "reason" }` for a card: the surcharge in cents and its rate. The body has the billing address, `"card": "new"` with `"bin"` (the first 6 to 8 digits of the number) or `"card": "saved"`, and `customAmount` on a checkout where the customer chooses the amount. It is what the checkout page uses. It charges nothing.
@@ -196,12 +215,14 @@ Leave the `LIVE_*` keys out: they would be ignored.
 - The amount is always worked out on the server from the stored configuration. The pay request carries the total the page showed, and the server only compares it with its own: if the checkout was edited after the page loaded and the two differ, nothing is charged and the customer is asked to reload the page. No total sent by the browser is ever used as the amount.
 - Card fields from Collect.js, styled to match the page. Card numbers never reach this server.
 - Three layouts (split, centered, compact), light and dark themes, the merchant's color, font, corners and logo, and a phone layout for each.
-- Optional and required fields: email, phone, company, billing and shipping address, custom text, dropdown and checkbox fields, consent checkboxes, text blocks and policy links.
+- Line items picked from the gateway's Product Manager, which keep following the product's name, price and tax, alongside items typed in by hand.
+- Optional and required fields: email, phone, company, order ID, PO number, billing and shipping address, custom text, dropdown and checkbox fields, consent checkboxes, text blocks and policy links.
 - Saving a card to the Customer Vault, and paying with a saved card.
 - Surcharging on live checkouts: one switch in the builder, a notice on the checkout before a card is entered, the card's own surcharge and new total once it is, a second check on the server at payment, and the surcharge on the receipt. To see it: a live checkout with the switch on, a credit card number typed in, and no payment unless you mean to charge a real card. See [Surcharging](#surcharging).
 - Subscriptions through NMI recurring billing: the first payment is charged at checkout and the schedule starts one interval later.
 - Declines keep what the customer typed. A payment whose outcome is unknown locks the form so it cannot be charged twice, and a repeated request for the same attempt is never charged again.
 - A receipt page that can be printed. It is a snapshot taken at payment time.
+- After payment: the gateway's own receipt emailed to the customer, a success link that replaces the receipt page, and a cancel link on the checkout.
 - A test mode ribbon, a loading skeleton, a "This checkout isn't available" page, and a "Couldn't load this page" page with a button to try again when the checkout could not be fetched.
 - Keys entered in the browser: a first-visit screen for the test and live accounts, and an API keys dialog to replace or remove them later. See [Setup](#setup).
 - Hosting: a workspace per browser with its own encrypted keys and checkouts. See [Hosting it](#hosting-it).
@@ -210,5 +231,6 @@ Leave the `LIVE_*` keys out: they would be ignored.
 ## Not yet built
 
 - Surcharging on subscriptions.
-- Email receipts and refunds.
+- Refunds.
+- Products in currencies other than US dollars, and product images on the checkout page.
 - Accounts, and API tokens for calling the API from your own code. On your own computer the builder answers only that machine. When hosted, a workspace is tied to one browser by a cookie.

@@ -30,11 +30,11 @@ export function linkProblem(state: State): string | null {
 }
 
 /** The parts of the builder a value can be edited in: the name in the top bar, or one of the editor's sections. */
-export type Place = "name" | "charge" | "fields" | "content" | "branding" | "payment";
+export type Place = "name" | "charge" | "fields" | "content" | "branding" | "payment" | "after";
 
 const PLACES: Record<string, Place> = {
   name: "name", charge: "charge", fields: "fields", content: "content", branding: "branding",
-  customer: "payment", surcharge: "payment",
+  customer: "payment", surcharge: "payment", redirects: "after", receipt: "after",
 };
 
 /** Where the field behind a validation error is edited, from the error's path: "charge.items.0.name" is in "charge". */

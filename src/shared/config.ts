@@ -17,6 +17,12 @@ export const isWebUrl = (value: string) => {
 };
 const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]/i;
 
+/** A link the merchant typed, or none. An emptied box is none. */
+const optionalLink = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+  z.string().trim().max(500, "Use 500 characters or fewer").refine(isWebUrl, "Enter a link that starts with https://").nullable(),
+).default(null);
+
 const fieldMode = z.enum(["off", "optional", "required"]);
 export type FieldMode = z.infer<typeof fieldMode>;
 
@@ -29,6 +35,13 @@ const charge = z.discriminatedUnion("type", [
       unitAmount: cents,
       quantity: z.number({ invalid_type_error: "Enter a quantity", required_error: "Enter a quantity" })
         .int("Quantity must be a whole number").min(1, "Quantity must be at least 1").max(999, "Quantity can be at most 999"),
+      /**
+        Set on an item picked from the gateway's Product Manager. Its name, price and tax then follow the product:
+        what is stored here is the copy from the last time it was read, used when the gateway cannot be asked.
+      */
+      sku: z.string().trim().min(1, "Enter a SKU").max(64).optional(),
+      /** The product's own tax for one unit, in cents. Only a linked item has one. */
+      unitTax: cents.optional(),
     })).min(1, "Add at least one item").max(50, "A checkout can have up to 50 items"),
     tax: cents.default(0),
     shipping: cents.default(0),
@@ -67,6 +80,9 @@ const fields = z.object({
   email: fieldMode.default("required"),
   phone: fieldMode.default("off"),
   company: fieldMode.default("off"),
+  /** The customer's own references for the payment. The gateway files them as the sale's PO number and order ID. */
+  poNumber: fieldMode.default("off"),
+  orderId: fieldMode.default("off"),
   billingAddress: fieldMode.default("off"),
   shippingAddress: fieldMode.default("off"),
   custom: z.array(customField).max(MAX_CUSTOM_FIELDS, `You can have up to ${MAX_CUSTOM_FIELDS} custom fields`).default([]),
@@ -114,6 +130,13 @@ export const checkoutConfigSchema = z.object({
     offerSave: z.boolean().default(false),
   }).default({}),
   surcharge: z.object({ enabled: z.boolean().default(false) }).default({}),
+  /**
+    Where the customer goes when they leave the page. With a success link they are sent there after paying, in
+    place of this site's receipt. A cancel link puts a way back to the merchant on the checkout page.
+  */
+  redirects: z.object({ successUrl: optionalLink, cancelUrl: optionalLink }).default({}),
+  /** `email`: the gateway emails the customer its own receipt for the payment. */
+  receipt: z.object({ email: z.boolean().default(false) }).default({}),
 }).superRefine((c, ctx) => {
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
@@ -126,9 +149,14 @@ export const checkoutConfigSchema = z.object({
   if (c.surcharge.enabled && c.fields.billingAddress !== "required")
     issue(["fields", "billingAddress"], "Surcharging needs a required billing address");
 
+  // A receipt has to be sent somewhere.
+  if (c.receipt.email && c.fields.email !== "required")
+    issue(["fields", "email"], "Emailing a receipt needs a required email address");
+
   // The same two limits the server applies when it computes what to charge.
   if (c.charge.type === "items") {
-    const total = c.charge.items.reduce((sum, item) => sum + item.unitAmount * item.quantity, 0) + c.charge.tax + c.charge.shipping;
+    const total = c.charge.items.reduce((sum, item) => sum + (item.unitAmount + (item.unitTax ?? 0)) * item.quantity, 0)
+      + c.charge.tax + c.charge.shipping;
     if (total < 1) issue(["charge", "items"], "The total must be more than zero");
     if (total > 99_999_999) issue(["charge", "items"], "The total is too large");
   }

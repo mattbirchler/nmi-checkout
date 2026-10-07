@@ -280,8 +280,8 @@ test("receipt has display data and no internal ids", async () => {
     lines: [{ label: "Invoice 7", amount: 2500 }],
   });
   expect(Object.keys(receipt).sort()).toEqual([
-    "amount", "branding", "cardBrand", "cardLast4", "checkoutId", "headline", "lines", "mode", "paidAt",
-    "paymentId", "shipping", "subscription", "subtotal", "surcharge", "surchargePercent", "tax", "thankYou", "transactionId",
+    "amount", "branding", "cardBrand", "cardLast4", "checkoutId", "headline", "lines", "mode", "orderId", "paidAt",
+    "paymentId", "poNumber", "shipping", "subscription", "subtotal", "surcharge", "surchargePercent", "tax", "thankYou", "transactionId",
   ]);
   expect(receipt).toMatchObject({ surcharge: 0, surchargePercent: null });
   const attemptId = s.db.getPayment(r.data.paymentId)!.attemptId;
@@ -830,4 +830,110 @@ test("a surcharge that would take the charge over the largest amount is no surch
   expect(s.calls).toHaveLength(1);
   expect((await pay(id, withCard({ customAmount: 97_087_379, surcharge: 0 }))).data.status).toBe("paid");
   expect(s.calls[1]).toMatchObject({ amount: "970873.79" });
+});
+
+test("a success link is returned with the payment and transaction in its query, and again on a replay", async () => {
+  s = startTestServer();
+  const id = await checkout({
+    charge: { type: "fixed", amount: 2500 },
+    redirects: { successUrl: "https://shop.example/thanks?from=checkout", cancelUrl: "https://shop.example/cart" },
+  });
+  const body = base();
+  const r = await pay(id, body);
+  expect(r.data.status).toBe("paid");
+  // Our own receipt is still there for the merchant to link to.
+  expect(r.data.receiptUrl).toBe(`/c/${id}/success?payment=${r.data.paymentId}`);
+  expect(r.data.redirectUrl).toBe(`https://shop.example/thanks?from=checkout&payment_id=${r.data.paymentId}&transaction_id=1000`);
+
+  // The link is the one the payment was made under, whatever the checkout says later.
+  await patch(id, { redirects: { successUrl: "https://shop.example/other" } });
+  const again = await pay(id, body);
+  expect(again.data.redirectUrl).toBe(r.data.redirectUrl);
+  expect(s.calls).toHaveLength(1);
+});
+
+test("without a success link the paid answer names no other page", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "fixed", amount: 2500 } });
+  const r = await pay(id, base());
+  expect(r.data.status).toBe("paid");
+  expect("redirectUrl" in r.data).toBe(false);
+});
+
+test("the public view carries the cancel link and never the success link", async () => {
+  s = startTestServer();
+  const id = await checkout({
+    charge: { type: "fixed", amount: 2500 },
+    redirects: { successUrl: "https://shop.example/thanks", cancelUrl: "https://shop.example/cart" },
+  });
+  const text = await (await fetch(`${s.url}/api/checkouts/${id}/public`)).text();
+  expect(JSON.parse(text).cancelUrl).toBe("https://shop.example/cart");
+  expect(text).not.toContain("thanks");
+});
+
+test("a checkout that emails receipts asks the gateway to send one, and one that does not says nothing", async () => {
+  s = startTestServer();
+  const on = await checkout({ charge: { type: "fixed", amount: 2500 }, receipt: { email: true } });
+  await pay(on, base());
+  expect(s.calls[0]!.customer_receipt).toBe("true");
+  expect(s.calls[0]!.email).toBe("ada@example.com");
+
+  const off = await checkout({ charge: { type: "fixed", amount: 2500 } });
+  await pay(off, base());
+  expect("customer_receipt" in s.calls[1]!).toBe(false);
+});
+
+test("a subscription that emails receipts asks for them on the later charges too", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "subscription", amount: 2900, interval: "month" }, receipt: { email: true } });
+  await pay(id, base());
+  expect(s.calls).toHaveLength(2);
+  expect(s.calls[0]!.customer_receipt).toBe("true");
+  expect(s.calls[1]).toMatchObject({ recurring: "add_subscription", customer_receipt: "true" });
+});
+
+test("the customer's order ID and PO number go to the gateway under its own names, and onto the receipt", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "fixed", amount: 2500 }, fields: { orderId: "required", poNumber: "optional" } });
+  const r = await pay(id, base({ orderId: "ORD-5512", poNumber: "PO 88-1" }));
+  expect(r.data.status).toBe("paid");
+  expect(s.calls[0]).toMatchObject({ orderid: "ORD-5512", ponumber: "PO 88-1" });
+  // The payment's own ID gives up its usual place and is still on the sale.
+  expect(s.calls[0]!.merchant_defined_field_20).toBe(r.data.paymentId);
+  const receipt = (await receiptOf(r.data.paymentId)).data;
+  expect(receipt).toMatchObject({ orderId: "ORD-5512", poNumber: "PO 88-1" });
+});
+
+test("without an order ID from the customer the payment's ID is the order ID, as before", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "fixed", amount: 2500 }, fields: { orderId: "optional", poNumber: "optional" } });
+  const r = await pay(id, base());
+  expect(s.calls[0]!.orderid).toBe(r.data.paymentId);
+  expect("merchant_defined_field_20" in s.calls[0]!).toBe(false);
+  expect("ponumber" in s.calls[0]!).toBe(false);
+  expect((await receiptOf(r.data.paymentId)).data).toMatchObject({ orderId: null, poNumber: null });
+});
+
+test("references posted to a checkout that does not ask for them are dropped, and a required one is asked for", async () => {
+  s = startTestServer();
+  const plain = await checkout({ charge: { type: "fixed", amount: 2500 } });
+  const r = await pay(plain, base({ orderId: "ORD-1", poNumber: "PO-1" }));
+  expect(s.calls[0]!.orderid).toBe(r.data.paymentId);
+  expect("ponumber" in s.calls[0]!).toBe(false);
+
+  const asks = await checkout({ charge: { type: "fixed", amount: 2500 }, fields: { poNumber: "required", orderId: "required" } });
+  const missing = await pay(asks, base());
+  expect(missing.status).toBe(422);
+  expect(missing.data.errors).toEqual([
+    { field: "poNumber", message: "Enter your PO number" }, { field: "orderId", message: "Enter your order ID" },
+  ]);
+  expect(s.calls).toHaveLength(1);
+});
+
+test("a subscription is filed under the customer's order ID too", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "subscription", amount: 2900, interval: "month" }, fields: { orderId: "required" } });
+  await pay(id, base({ orderId: "ORD-77" }));
+  expect(s.calls[0]!.orderid).toBe("ORD-77");
+  expect(s.calls[1]).toMatchObject({ recurring: "add_subscription", orderid: "ORD-77" });
 });
