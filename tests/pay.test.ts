@@ -831,3 +831,42 @@ test("a surcharge that would take the charge over the largest amount is no surch
   expect((await pay(id, withCard({ customAmount: 97_087_379, surcharge: 0 }))).data.status).toBe("paid");
   expect(s.calls[1]).toMatchObject({ amount: "970873.79" });
 });
+
+test("a success link is returned with the payment and transaction in its query, and again on a replay", async () => {
+  s = startTestServer();
+  const id = await checkout({
+    charge: { type: "fixed", amount: 2500 },
+    redirects: { successUrl: "https://shop.example/thanks?from=checkout", cancelUrl: "https://shop.example/cart" },
+  });
+  const body = base();
+  const r = await pay(id, body);
+  expect(r.data.status).toBe("paid");
+  // Our own receipt is still there for the merchant to link to.
+  expect(r.data.receiptUrl).toBe(`/c/${id}/success?payment=${r.data.paymentId}`);
+  expect(r.data.redirectUrl).toBe(`https://shop.example/thanks?from=checkout&payment_id=${r.data.paymentId}&transaction_id=1000`);
+
+  // The link is the one the payment was made under, whatever the checkout says later.
+  await patch(id, { redirects: { successUrl: "https://shop.example/other" } });
+  const again = await pay(id, body);
+  expect(again.data.redirectUrl).toBe(r.data.redirectUrl);
+  expect(s.calls).toHaveLength(1);
+});
+
+test("without a success link the paid answer names no other page", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "fixed", amount: 2500 } });
+  const r = await pay(id, base());
+  expect(r.data.status).toBe("paid");
+  expect("redirectUrl" in r.data).toBe(false);
+});
+
+test("the public view carries the cancel link and never the success link", async () => {
+  s = startTestServer();
+  const id = await checkout({
+    charge: { type: "fixed", amount: 2500 },
+    redirects: { successUrl: "https://shop.example/thanks", cancelUrl: "https://shop.example/cart" },
+  });
+  const text = await (await fetch(`${s.url}/api/checkouts/${id}/public`)).text();
+  expect(JSON.parse(text).cancelUrl).toBe("https://shop.example/cart");
+  expect(text).not.toContain("thanks");
+});

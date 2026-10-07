@@ -82,3 +82,11 @@ test("too many attempts shows the server's sentence and keeps the attempt, so th
   // Any other error still starts a new attempt.
   expect(payOutcome({ status: "error", code: "something_else", message: "No." })).toEqual({ kind: "retry", banner: "No.", newAttempt: true });
 });
+
+test("a paid answer's redirect is kept only when it is a web address", () => {
+  const paid = { status: "paid", paymentId: "pay_1", receiptUrl: "/c/co_1/success?payment=pay_1" };
+  expect(payOutcome({ ...paid, redirectUrl: "https://shop.example/thanks?payment_id=pay_1" }))
+    .toEqual({ kind: "paid", receiptUrl: paid.receiptUrl, redirectUrl: "https://shop.example/thanks?payment_id=pay_1" });
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "/relative", 7, null])
+    expect(payOutcome({ ...paid, redirectUrl: bad })).toEqual({ kind: "paid", receiptUrl: paid.receiptUrl });
+});

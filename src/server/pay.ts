@@ -88,7 +88,20 @@ export function receiptSnapshot(config: CheckoutConfig, surcharge: Pick<ServerSu
     // Only a charge that is taken again has an interval to show. A subscription of one payment is a single payment.
     interval: config.charge.type === "subscription" && recurs(config.charge) ? config.charge.interval : null,
     surcharge: surcharge.amount, surchargePercent: surcharge.amount ? surcharge.percent : null,
+    successUrl: config.redirects.successUrl,
   };
+}
+
+/**
+  The merchant's success link for a payment, with the payment and the gateway's transaction named in its query.
+  They are there so the merchant's page can look the payment up, and prove nothing on their own: anyone can
+  type an address.
+*/
+export function successRedirect(successUrl: string, p: Pick<PaymentRow, "id" | "transactionId">): string {
+  const url = new URL(successUrl);
+  url.searchParams.set("payment_id", p.id);
+  if (p.transactionId) url.searchParams.set("transaction_id", p.transactionId);
+  return url.toString();
 }
 
 /**
@@ -100,8 +113,16 @@ function replay(db: Deps["db"], checkoutId: string, p: PaymentRow, now: Date): R
   // An attempt id is only ever valid on the checkout it first paid. Say nothing about the other payment.
   if (p.checkoutId !== checkoutId) return inProgress();
   switch (p.status) {
-    case "paid":
-      return { status: 200, body: { status: "paid", paymentId: p.id, receiptUrl: `/c/${checkoutId}/success?payment=${p.id}` } };
+    case "paid": {
+      const successUrl = p.snapshot?.successUrl;
+      return {
+        status: 200,
+        body: {
+          status: "paid", paymentId: p.id, receiptUrl: `/c/${checkoutId}/success?payment=${p.id}`,
+          ...(successUrl ? { redirectUrl: successRedirect(successUrl, p) } : {}),
+        },
+      };
+    }
     case "failed":
       return { status: 402, body: { status: p.failureKind ?? "declined", message: p.message ?? "Your card was declined." } };
     case "unknown":

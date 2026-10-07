@@ -260,8 +260,8 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
       case "paid": {
         attempts.clear();
         setPhase("success");
-        const { receiptUrl } = outcome;
-        setTimeout(() => { location.assign(receiptUrl); }, 700);
+        const next = outcome.redirectUrl ?? outcome.receiptUrl;
+        setTimeout(() => { location.assign(next); }, 700);
         return;
       }
       case "changed":
@@ -452,6 +452,11 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                   <p className="visually-hidden" aria-live="polite">{surcharge.spoken}</p>
                 </div>
               </form>
+            )}
+            {checkout.cancelUrl && phase !== "success" && (
+              <p className="checkout-cancel" data-slot="cancel">
+                <a href={checkout.cancelUrl} rel="noopener noreferrer">Cancel and go back</a>
+              </p>
             )}
 
             <footer className="checkout-footer">

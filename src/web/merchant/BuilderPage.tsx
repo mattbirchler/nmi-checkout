@@ -6,6 +6,7 @@ import { BuilderUnavailable } from "./BuilderUnavailable";
 import { describeCharge } from "./describe";
 import { DevelopersPanel, useSavedCardLookup, type SavedCardLookup } from "./dev/DevelopersPanel";
 import { Dialog } from "./Dialog";
+import { AfterSection, describeAfter } from "./editor/AfterSection";
 import { BrandingSection, describeBranding } from "./editor/BrandingSection";
 import { ChargeSection } from "./editor/ChargeSection";
 import { ContentSection, describeContent } from "./editor/ContentSection";
@@ -163,6 +164,7 @@ const SECTIONS: { id: SectionId; title: string; summary: (config: CheckoutConfig
   { id: "content", title: "Content", summary: (c) => describeContent(c.content) },
   { id: "branding", title: "Branding", summary: (c) => describeBranding(c.branding) },
   { id: "payment", title: "Payment options", summary: describePayment },
+  { id: "after", title: "After payment", summary: describeAfter },
 ];
 
 /** The settings inside a section. */
@@ -171,6 +173,7 @@ function SectionBody({ id, editor, onShowSurcharge }: { id: SectionId; editor: C
   if (id === "fields") return <FieldsSection editor={editor} onShowSurcharge={onShowSurcharge} />;
   if (id === "content") return <ContentSection editor={editor} />;
   if (id === "branding") return <BrandingSection editor={editor} />;
+  if (id === "after") return <AfterSection editor={editor} />;
   return <PaymentSection editor={editor} />;
 }
 

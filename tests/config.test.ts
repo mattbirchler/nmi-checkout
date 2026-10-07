@@ -188,3 +188,14 @@ test("branding fails with messages a merchant can read", () => {
   for (const color of ["blue", "#0F6", "#0F62FE0", "0F62FE", ""]) expect(at({ color })).toBe("Enter a color like #0F62FE");
   expect(at({ logo: `data:image/png;base64,${"A".repeat(700_000)}` })).toBe("That image is too large. Use one under 400 KB.");
 });
+
+test("success and cancel links are optional web addresses, and an emptied box is no link", () => {
+  const base = { name: "x", charge: { type: "fixed", amount: 100 } };
+  const none = parseConfig(base);
+  expect(none.ok && none.config.redirects).toEqual({ successUrl: null, cancelUrl: null });
+  const both = parseConfig({ ...base, redirects: { successUrl: " https://a.example/ok ", cancelUrl: "" } });
+  expect(both.ok && both.config.redirects).toEqual({ successUrl: "https://a.example/ok", cancelUrl: null });
+  const bad = parseConfig({ ...base, redirects: { successUrl: "javascript:alert(1)" } });
+  expect(bad.ok).toBe(false);
+  if (!bad.ok) expect(bad.errors).toEqual([{ field: "redirects.successUrl", message: "Enter a link that starts with https://" }]);
+});

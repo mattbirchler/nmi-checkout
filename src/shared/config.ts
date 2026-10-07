@@ -17,6 +17,12 @@ export const isWebUrl = (value: string) => {
 };
 const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]/i;
 
+/** A link the merchant typed, or none. An emptied box is none. */
+const optionalLink = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+  z.string().trim().max(500, "Use 500 characters or fewer").refine(isWebUrl, "Enter a link that starts with https://").nullable(),
+).default(null);
+
 const fieldMode = z.enum(["off", "optional", "required"]);
 export type FieldMode = z.infer<typeof fieldMode>;
 
@@ -114,6 +120,11 @@ export const checkoutConfigSchema = z.object({
     offerSave: z.boolean().default(false),
   }).default({}),
   surcharge: z.object({ enabled: z.boolean().default(false) }).default({}),
+  /**
+    Where the customer goes when they leave the page. With a success link they are sent there after paying, in
+    place of this site's receipt. A cancel link puts a way back to the merchant on the checkout page.
+  */
+  redirects: z.object({ successUrl: optionalLink, cancelUrl: optionalLink }).default({}),
 }).superRefine((c, ctx) => {
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
