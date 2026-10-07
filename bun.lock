@@ -5,6 +5,7 @@
     "": {
       "name": "nmi-checkout",
       "dependencies": {
+        "@nmipayments/nmi-pay-react": "^1.1.1",
         "qrcode": "^1.5.4",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
@@ -20,6 +21,12 @@
     },
   },
   "packages": {
+    "@nmipayments/nmi-core": ["@nmipayments/nmi-core@1.0.2", "", {}, "sha512-pPFWfE/7NlfwQezI9j/DyLN5BgGCcaF+enNv7uurZ5u/JQmemKDfMkgp+WVHeDQ1SJK2P9ZN8ePR8jT7Lh58jA=="],
+
+    "@nmipayments/nmi-pay": ["@nmipayments/nmi-pay@1.1.1", "", { "dependencies": { "@nmipayments/nmi-core": "^1.0.2" } }, "sha512-654N96wBDoGZbYfndIhrf2m71A5+dcAq/UXYN0sV4nzYfVKToftpTccce2knZr37nfm97Qtqi8S+UfpFJTn89A=="],
+
+    "@nmipayments/nmi-pay-react": ["@nmipayments/nmi-pay-react@1.1.1", "", { "dependencies": { "@nmipayments/nmi-pay": "^1.1.1" }, "peerDependencies": { "react": ">=16.8.0 || ^19.0.0", "react-dom": ">=16.8.0 || ^19.0.0" } }, "sha512-aL3J8diwiaBo1pnGUvJoYJJbXu4IWk+MlZOv9aOyadodjag49A9w3pJlyRfTY2slaxMqML3c8Y03sO9VwoPHnA=="],
+
     "@types/bun": ["@types/bun@1.4.2", "", { "dependencies": { "bun-types": "1.4.2" } }, "sha512-GimotNn7+ZV0uVArItBbriZsR1oNf0+WTzPkdcFrzShI7k2norL0uzEaJT8T33dWr7O/c9ZDuAFQrctKCi72oQ=="],
 
     "@types/node": ["@types/node@26.6.4", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-ldVPDCzj7fsaGZrLB0NuHuTvJcsNasysBAqMolr/cgxrLd1xbqxIr3XJiPnHHJUCxj5sNF1vnRj9aWnrVh5Jcg=="],

@@ -1,4 +1,4 @@
-import type { CheckoutConfig, FieldError } from "./config";
+import { offeredWallets, type CheckoutConfig, type FieldError, type Wallet } from "./config";
 import type { Totals } from "./amount";
 
 export type SavedCard = { brand: string | null; last4: string; exp: string | null };
@@ -15,6 +15,8 @@ export type PublicCheckout = {
   offerSave: boolean;
   /** Set only when a surcharge can apply. `displayPercent` is the most a credit card could be surcharged, as "3.00". */
   surcharge: { displayPercent: string } | null;
+  /** The wallet buttons the page may draw. Empty when the checkout offers none. */
+  wallets: Wallet[];
   /** Where "Cancel" on the page leads, or null when the merchant gave no such link. */
   cancelUrl: string | null;
 };
@@ -26,7 +28,7 @@ export function toPublicCheckout(
   return {
     id, mode: config.mode, tokenizationKey, savedCard,
     charge: config.charge, fields: config.fields, content: config.content, branding: config.branding,
-    offerSave: config.customer.offerSave, surcharge, cancelUrl: config.redirects.cancelUrl,
+    offerSave: config.customer.offerSave, surcharge, wallets: offeredWallets(config), cancelUrl: config.redirects.cancelUrl,
   };
 }
 

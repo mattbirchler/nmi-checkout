@@ -44,6 +44,8 @@ export function toPayBody(
     attemptId: string; paymentToken?: string; card?: { brand: string; last4: string; bin?: string };
     /** The surcharge on screen when the customer paid, in cents. */
     surcharge?: number;
+    /** The token came from Apple Pay or Google Pay. */
+    wallet?: boolean;
   },
 ): object {
   const useSaved = v.useSavedCard && c.savedCard !== null;
@@ -54,9 +56,9 @@ export function toPayBody(
   return {
     attemptId: extra.attemptId,
     expectedTotal: shownTotal(c, amount),
-    ...(useSaved ? { useSavedCard: true } : { paymentToken: extra.paymentToken, card, ...(bin ? { bin } : {}) }),
+    ...(useSaved ? { useSavedCard: true } : { paymentToken: extra.paymentToken, card, ...(bin ? { bin } : {}), ...(extra.wallet ? { wallet: true } : {}) }),
     surcharge: extra.surcharge ?? 0,
-    saveCard: !useSaved && c.offerSave && v.saveCard,
+    saveCard: !useSaved && !extra.wallet && c.offerSave && v.saveCard,
     ...(amount !== null ? { customAmount: amount } : {}),
     name: v.name, email: v.email, phone: v.phone, company: v.company, poNumber: v.poNumber, orderId: v.orderId,
     billing: v.billing,
@@ -65,8 +67,9 @@ export function toPayBody(
   };
 }
 
-export function fieldErrors(v: FormValues, c: PublicCheckout): Record<string, string> {
-  const body = payBodySchema.parse(toPayBody(v, c, { attemptId: "00000000-0000-4000-8000-000000000000", paymentToken: "x" }));
+/** `wallet`: the payment is one approved in Apple Pay or Google Pay, which has no name on a card to give. */
+export function fieldErrors(v: FormValues, c: PublicCheckout, wallet = false): Record<string, string> {
+  const body = payBodySchema.parse(toPayBody(v, c, { attemptId: "00000000-0000-4000-8000-000000000000", paymentToken: "x", wallet }));
   const config = { fields: c.fields, content: c.content, customer: { vaultId: null, offerSave: c.offerSave } };
   const out: Record<string, string> = {};
   for (const e of validateSubmission(config, body, c.savedCard !== null)) {

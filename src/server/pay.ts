@@ -196,7 +196,8 @@ export function saleParams(
     p[`merchant_defined_field_${i + 1}`] = typeof v === "boolean" ? (v ? "yes" : "no") : v;
   });
 
-  const storing = (config.customer.offerSave && body.saveCard) || recurs(config.charge);
+  // A wallet's card is never kept: the customer approved one payment with it.
+  const storing = !body.wallet && ((config.customer.offerSave && body.saveCard) || recurs(config.charge));
   if (useSaved) {
     Object.assign(p, { customer_vault_id: config.customer.vaultId!, stored_credential_indicator: "used", initiated_by: "customer" });
   } else {
@@ -314,7 +315,7 @@ export async function handlePay(
   });
   if (!inserted) return replay(db, checkoutId, db.getPaymentByAttempt(body.attemptId)!, now);
 
-  const newVaultId = !useSaved && config.customer.offerSave && body.saveCard ? newId("cv") : null;
+  const newVaultId = !useSaved && !body.wallet && config.customer.offerSave && body.saveCard ? newId("cv") : null;
   let approvedTransactionId: string | null = null;
   try {
     const sale = await gateway.transact(keys.securityKey, saleParams(config, body, totals, paymentId, ip, useSaved, newVaultId, surcharge.amount));

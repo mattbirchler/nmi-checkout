@@ -28,7 +28,7 @@ test("the preview of a checkout that can surcharge shows the disclosure and no s
   expect(html).not.toContain('data-slot="surcharge" data-shown');
   expect(html).not.toMatch(/Credit card surcharge \(/);
   expect(html).toContain("Pay $25.00");
-  // Collect.js draws nothing in a preview.
+  // The payment component draws nothing in a preview.
   expect(html).not.toContain('id="card-number"');
   // The term stays paired with the sentence for assistive technology while the row is empty.
   expect(html).toMatch(/<dt><span class="summary-surcharge-label" aria-hidden="true">Credit card surcharge<\/span><span class="visually-hidden">Credit card surcharge<\/span><\/dt>/);

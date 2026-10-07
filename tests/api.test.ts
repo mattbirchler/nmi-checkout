@@ -58,7 +58,7 @@ test("public view has the tokenization key and no secrets, vault id or internal 
   const text = await res.text();
   const pub = JSON.parse(text);
   expect(Object.keys(pub).sort()).toEqual(
-    ["branding", "cancelUrl", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "surcharge", "tokenizationKey"]);
+    ["branding", "cancelUrl", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "surcharge", "tokenizationKey", "wallets"]);
   expect(pub.surcharge).toBeNull();
   expect(pub.tokenizationKey).toBe("pk_test");
   expect(pub.savedCard).toEqual({ brand: "visa", last4: "1111", exp: "1029" });
@@ -262,7 +262,7 @@ test("public view carries the surcharge rate on a live checkout with surcharging
   expect(res.status).toBe(200);
   const pub = JSON.parse(text);
   expect(Object.keys(pub).sort()).toEqual(
-    ["branding", "cancelUrl", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "surcharge", "tokenizationKey"]);
+    ["branding", "cancelUrl", "charge", "content", "fields", "id", "mode", "offerSave", "savedCard", "surcharge", "tokenizationKey", "wallets"]);
   expect(pub.surcharge).toEqual({ displayPercent: "3.00" });
   expect(pub.tokenizationKey).toBe("pk_live");
   expect(surcharge.accountCalls).toEqual([STUB_LIVE_KEYS.v4Key]);

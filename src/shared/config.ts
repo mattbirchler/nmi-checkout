@@ -135,6 +135,12 @@ export const checkoutConfigSchema = z.object({
     place of this site's receipt. A cancel link puts a way back to the merchant on the checkout page.
   */
   redirects: z.object({ successUrl: optionalLink, cancelUrl: optionalLink }).default({}),
+  /**
+    The wallet buttons the checkout offers beside the card fields. Each is drawn only where it can work: Apple
+    Pay needs the checkout's domain registered with the gateway account, and neither is offered on a
+    subscription or where a surcharge applies (see `offeredWallets`).
+  */
+  wallets: z.object({ applePay: z.boolean().default(true), googlePay: z.boolean().default(true) }).default({}),
   /** `email`: the gateway emails the customer its own receipt for the payment. */
   receipt: z.object({ email: z.boolean().default(false) }).default({}),
 }).superRefine((c, ctx) => {
@@ -188,6 +194,18 @@ export const checkoutConfigSchema = z.object({
 });
 
 export type CheckoutConfig = z.infer<typeof checkoutConfigSchema>;
+
+export type Wallet = "apple-pay" | "google-pay";
+
+/**
+  The wallets a checkout's page may draw. None on a subscription, whose later charges need a card kept on file.
+  None where a surcharge is switched on either: a wallet shows the customer one total to approve, before the
+  card inside it is known, and a surcharge added afterwards would charge them more than they approved.
+*/
+export function offeredWallets(config: Pick<CheckoutConfig, "charge" | "surcharge" | "wallets">): Wallet[] {
+  if (config.charge.type === "subscription" || config.surcharge.enabled) return [];
+  return [...(config.wallets.applePay ? ["apple-pay" as const] : []), ...(config.wallets.googlePay ? ["google-pay" as const] : [])];
+}
 export type FieldError = { field: string; message: string };
 
 export function parseConfig(input: unknown):

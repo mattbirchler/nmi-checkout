@@ -142,7 +142,7 @@ test("the server's figure is shown, and it is the one the next payment sends", (
   let s = run([{ type: "quoted", from: "block", card: "45463411", quote: q62 }, { type: "server", surcharge: 50, percent: 2 }]);
   expect(shownSurcharge(s)).toEqual({ amount: 50, percent: 2, note: "none" });
   expect(canPay(s)).toBe(true);
-  // Collect.js still says 62 for this card. The server's word stands.
+  // The payment component still says 62 for this card. The server's word stands.
   expect(reconcile(s, credit(0.62))).toEqual({ action: "send", surcharge: 50 });
   // The same card looked up again changes nothing.
   s = run([{ type: "quoted", from: "block", card: "45463411", quote: q62 }], s);
@@ -164,7 +164,7 @@ test("the server's figure is dropped when the card or what it was quoted on chan
 
 test("the server's figure outlives a card that stops being reported, and goes when the amount or address changes", () => {
   const s = run([{ type: "quoted", from: "bin", card: "454634", quote: none }, { type: "server", surcharge: 62, percent: 2.49, card: "454634" }]);
-  // Collect.js reported nothing for a moment: the figure the customer was just asked to confirm stays.
+  // The payment component reported nothing for a moment: the figure the customer was just asked to confirm stays.
   const after = run([{ type: "reset" }], s);
   expect(shownSurcharge(after)).toEqual(q62);
   expect(after.changes).toBe(1);

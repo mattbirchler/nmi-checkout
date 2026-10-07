@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_CUSTOM_FIELDS, type CheckoutConfig, type FieldError, type FieldMode } from "./config";
+import { MAX_CUSTOM_FIELDS, offeredWallets, type CheckoutConfig, type FieldError, type FieldMode } from "./config";
 
 const text = (max: number) => z.string().trim().max(max).default("");
 const address = z.object({
@@ -11,6 +11,8 @@ export const payBodySchema = z.object({
   attemptId: z.string().uuid(),
   paymentToken: z.string().min(1).max(200).optional(),
   useSavedCard: z.boolean().default(false),
+  /** The token is from Apple Pay or Google Pay, not a typed card. There is no name on a card to ask for. */
+  wallet: z.boolean().default(false),
   saveCard: z.boolean().default(false),
   customAmount: z.number().optional(),
   /**
@@ -37,7 +39,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^[+()\-.\s\d]{7,}$/;
 
 export function validateSubmission(
-  config: Pick<CheckoutConfig, "fields" | "content" | "customer">,
+  config: Pick<CheckoutConfig, "fields" | "content" | "customer"> & Partial<Pick<CheckoutConfig, "charge" | "surcharge" | "wallets">>,
   body: PayBody,
   hasSavedCard: boolean,
 ): FieldError[] {
@@ -49,7 +51,7 @@ export function validateSubmission(
     if (pattern && !pattern.test(value)) add(field, `Enter a valid ${label}`);
   };
 
-  if (!body.name) add("name", "Enter the name on the card");
+  if (!body.name && !body.wallet) add("name", "Enter the name on the card");
   check(config.fields.email, "email", body.email, "email address", EMAIL);
   check(config.fields.phone, "phone", body.phone, "phone number", PHONE);
   check(config.fields.company, "company", body.company, "company name");
@@ -92,6 +94,9 @@ export function validateSubmission(
   const token = Boolean(body.paymentToken);
   const saved = body.useSavedCard && hasSavedCard;
   if (token === saved) add("payment", "Enter your card details");
+  // The page draws a wallet button only where the checkout offers one. A wallet payment from anywhere else is refused.
+  else if (body.wallet && (saved || !config.charge || !config.surcharge || !config.wallets || !offeredWallets({ charge: config.charge, surcharge: config.surcharge, wallets: config.wallets }).length))
+    add("payment", "This checkout doesn't take Apple Pay or Google Pay. Pay with a card instead.");
 
   return errors;
 }

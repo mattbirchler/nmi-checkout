@@ -11,7 +11,7 @@ import { recurs } from "../../shared/schedule";
 import type { CardEdit } from "./cardEdits";
 import { useSurcharge } from "./useSurcharge";
 import { attemptStore, sessionAttemptStorage } from "./attemptStore";
-import { useCardFields } from "./useCardFields";
+import { usePaymentComponent, type WalletPayment } from "./usePaymentComponent";
 import { useCountedAmount } from "./countUp";
 import { PaymentSection } from "./PaymentSection";
 import { PayButton } from "./PayButton";
@@ -35,6 +35,7 @@ const PER = { week: "per week", month: "per month", year: "per year" } as const;
   adds a button that loads the page again, for a checkout that is no longer the one on screen.
 */
 type Banner = { text: string; notice?: true; confirm?: true; reload?: true };
+const WALLET_WAITING = "Your wallet payment is approved. Fill in the highlighted fields, then press Pay to finish.";
 const confirmBanner = (text: string = TOTAL_CHANGED): Banner => ({ text, notice: true, confirm: true });
 
 type Props = {
@@ -95,19 +96,22 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
   const base = totals?.total ?? null;
   const surchargeable = checkout.surcharge !== null;
   const useSaved = values.useSavedCard && checkout.savedCard !== null;
-  const { state, zip } = values.billing;
   const formRef = useRef<HTMLFormElement>(null);
   // A click on the pay button while the surcharge was being checked: the surcharge that was on screen then, in cents.
   const queued = useRef<number | null>(null);
   // What to do when the card fields change. Set below, once the surcharge it clears is in hand.
   const cardEdited = useRef<(what: CardEdit) => void>(() => {});
 
-  const card = useCardFields({
-    tokenizationKey: checkout.tokenizationKey ?? "",
-    branding,
+  // A payment approved in Apple Pay or Google Pay and not yet finished here. The ref is read by the submit it starts.
+  const [wallet, setWallet] = useState<WalletPayment | null>(null);
+  const walletNow = useRef<WalletPayment | null>(null);
+  const holdWallet = (payment: WalletPayment | null) => { walletNow.current = payment; setWallet(payment); };
+
+  const card = usePaymentComponent({
     enabled: !preview && checkout.tokenizationKey !== null,
-    surcharge: surchargeable ? { price: base === null ? "" : toGatewayAmount(base), state, zip: zip.trim() } : undefined,
     onEdit: (what) => cardEdited.current(what),
+    // The customer has approved the payment in their wallet, which is their click on Pay.
+    onWallet: (payment) => { holdWallet(payment); formRef.current?.requestSubmit(); },
   });
 
   const surcharge = useSurcharge({ checkout, preview, base, billing: values.billing, useSaved, lookup: card.lookup, quoting: card.quoting, naming: card.naming });
@@ -136,7 +140,8 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     });
   }, []);
 
-  const errors = { ...fieldErrors(values, checkout), ...serverErrors };
+  const paysByWallet = wallet !== null && !useSaved;
+  const errors = { ...fieldErrors(values, checkout, paysByWallet), ...serverErrors };
   // Counts to a new total when a custom amount or the surcharge changes. Null while there is no valid amount.
   const payTotal = base === null ? null : base + fee.amount;
   const counted = useCountedAmount(payTotal);
@@ -179,10 +184,11 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     e.preventDefault();
     // Guards double clicks.
     if (preview || submitting.current || phase !== "ready") return;
+    const approved = useSaved ? null : walletNow.current;
     if (surcharge.pending) {
       // The total is not final. The click is kept and the form goes when the surcharge lands, unless a field needs fixing first.
       setBanner(null);
-      if (Object.keys(fieldErrors(values, checkout)).length) {
+      if (Object.keys(fieldErrors(values, checkout, approved !== null)).length) {
         touchAll();
         focusInvalid.current = true;
       } else queued.current = fee.amount;
@@ -192,9 +198,11 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     const unlock = () => { submitting.current = false; setPhase("ready"); };
 
     setBanner(null);
-    if (Object.keys(fieldErrors(values, checkout)).length) {
+    if (Object.keys(fieldErrors(values, checkout, approved !== null)).length) {
       touchAll();
       focusInvalid.current = true;
+      // The wallet has already said yes. The approval is kept, so the customer only has to finish the form.
+      if (approved) setBanner({ text: WALLET_WAITING, notice: true });
       unlock();
       return;
     }
@@ -204,7 +212,7 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
     // The card the payment is for, as the server's answer about its surcharge will be remembered: its BIN, or the saved card.
     let paidWith: string | undefined = useSaved ? "saved" : undefined;
     try {
-      const tokenized = useSaved ? null : await card.tokenize();
+      const tokenized = useSaved ? null : approved ?? await card.tokenize();
       // The customer pays the surcharge on screen and no other. For a typed card the figure for the card that
       // was tokenized is the one that counts: if the screen shows a different one, it is shown first and nothing is sent.
       let amount = fee.amount;
@@ -215,8 +223,9 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
         return;
       }
       if (tokenized && (surcharge.surchargeable || surcharge.serverNamed)) {
-        paidWith = tokenized.card.bin || undefined;
-        const decision = seenAtClick(await surcharge.atPayment({ surcharge: tokenized.surcharge, bin: tokenized.card.bin }), fee.amount);
+        paidWith = tokenized.card?.bin || undefined;
+        // The figure comes from the server, on the card's BIN. The payment component's own is never used.
+        const decision = seenAtClick(await surcharge.atPayment({ bin: tokenized.card?.bin }), fee.amount);
         if (decision.action === "block") {
           setBanner({ text: SURCHARGE_UNCONFIRMED });
           unlock();
@@ -230,10 +239,12 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
         }
         amount = decision.surcharge;
       } else if (tokenized) {
-        paidWith = tokenized.card.bin || undefined;
+        paidWith = tokenized.card?.bin || undefined;
         amount = 0;
       }
-      body = toPayBody(values, checkout, { attemptId: attempts.get(), paymentToken: tokenized?.token, card: tokenized?.card, surcharge: amount });
+      body = toPayBody(values, checkout, {
+        attemptId: attempts.get(), paymentToken: tokenized?.token, card: tokenized?.card, surcharge: amount, wallet: approved !== null,
+      });
     } catch (err) {
       // Nothing has been sent to the server yet, so the same attempt can go again.
       setBanner({ text: err instanceof Error ? err.message : "Something went wrong. Please try again." });
@@ -280,6 +291,11 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
       case "retry": {
         // A used token cannot be reused and a finished attempt cannot be retried, so start a new attempt.
         attempts.renew();
+        // Only the gateway spends a token. A form the server sent back for fixing never reached it, so the card stays.
+        if (!outcome.fieldErrors && !useSaved) {
+          holdWallet(null);
+          card.reset();
+        }
         let message = outcome.banner;
         if (outcome.fieldErrors) {
           setServerErrors(Object.fromEntries(outcome.fieldErrors.map((x) => [x.field, x.message])));
@@ -392,7 +408,10 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                   )}
 
                   <Section slot="payment" title="Payment">
-                    <PaymentSection checkout={checkout} card={card} preview={preview} locked={locked} {...form} />
+                    <PaymentSection
+                      checkout={checkout} card={card} preview={preview} locked={locked}
+                      amount={toGatewayAmount(base ?? 0)} wallet={paysByWallet ? wallet : null} onDropWallet={() => holdWallet(null)} {...form}
+                    />
                   </Section>
 
                   {content.blocks.length > 0 && (
