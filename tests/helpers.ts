@@ -1,7 +1,8 @@
 import { createRoutes, serverError, type Deps } from "../src/server/app";
 import { createDb, type Db } from "../src/server/db";
 import { computeTotals } from "../src/shared/amount";
-import type { Gateway, GatewayResult } from "../src/server/gateway";
+import { GatewayUnreachable, type Gateway, type GatewayResult } from "../src/server/gateway";
+import type { Product } from "../src/shared/products";
 import type { AccountSurcharge, QuoteInput, SurchargeClient, SurchargeQuote } from "../src/server/surcharge";
 
 const approved: GatewayResult = {
@@ -19,11 +20,23 @@ export function stubGateway(results: Partial<GatewayResult>[] = []) {
       return { ...approved, ...(queue.shift() ?? {}) };
     },
     async checkKey(key: string) { return !key.startsWith("wrong"); },
+    products: [
+      { sku: "MUG-1", name: "Stoneware mug", unitAmount: 1800, unitTax: 0, currency: "USD", imageUrl: null },
+      { sku: "TEE-1", name: "Logo tee", unitAmount: 2450, unitTax: 100, currency: "USD", imageUrl: null },
+      { sku: "EUR-1", name: "Euro poster", unitAmount: 900, unitTax: 0, currency: "EUR", imageUrl: null },
+    ] as Product[],
+    productCalls: 0,
+    productsDown: false,
+    async listProducts(_key: string) {
+      gateway.productCalls++;
+      if (gateway.productsDown) throw new GatewayUnreachable("down");
+      return gateway.products;
+    },
     async getVaultCustomer(_key: string, vaultId: string) {
       return vaultId === "vault_ok" ? { brand: "visa", last4: "1111", exp: "1029", bin: "411111" } : null;
     },
   };
-  return gateway as Gateway & { calls: Record<string, string>[] };
+  return gateway as Gateway & { calls: Record<string, string>[]; products: Product[]; productCalls: number; productsDown: boolean };
 }
 
 /** Distinctive values, so a test can search a response for a leaked key. */
@@ -62,6 +75,7 @@ export function startTestServer(overrides: Partial<Deps> = {}) {
     url: server.url.toString().replace(/\/$/, ""),
     db: deps.db,
     calls: (deps.gateway as any).calls as Record<string, string>[],
+    gateway: deps.gateway as ReturnType<typeof stubGateway>,
     stop: () => server.stop(true),
   };
 }

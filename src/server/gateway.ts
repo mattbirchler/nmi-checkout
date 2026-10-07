@@ -1,3 +1,5 @@
+import type { Product } from "../shared/products";
+
 const HOST = "https://secure.nmi.com";
 
 export type GatewayResult = {
@@ -10,6 +12,30 @@ export type GatewayResult = {
 };
 export type VaultCustomer = { brand: string | null; last4: string | null; exp: string | null; bin: string | null };
 export class GatewayUnreachable extends Error {}
+
+const toCents = (amount: unknown): number => {
+  const n = Math.round(Number(amount) * 100);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+};
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+/** One entry of the gateway's product list as this app uses it, or null for one without a SKU or a name. */
+export function toProduct(raw: unknown): Product | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const sku = str(r.product_sku);
+  const name = str(r.product_description);
+  if (!sku || !name) return null;
+  const image = str(r.product_image_url);
+  return {
+    sku: sku.slice(0, 64), name: name.slice(0, 120),
+    // A discount is taken off the price a customer sees. It can never take it below nothing.
+    unitAmount: Math.max(0, toCents(r.product_cost) - toCents(r.product_discount_amount)),
+    unitTax: toCents(r.product_tax_amount),
+    currency: str(r.product_currency).toUpperCase() || "USD",
+    imageUrl: image.startsWith("https://") ? image : null,
+  };
+}
 
 function form(securityKey: string, params: Record<string, string>): URLSearchParams {
   const body = new URLSearchParams({ security_key: securityKey });
@@ -70,6 +96,27 @@ export function createGateway(fetchImpl: typeof fetch = fetch) {
       if (!error) return true;
       if (/API key|Authentication/i.test(error)) return false;
       throw new GatewayUnreachable("the gateway could not check the key");
+    },
+
+    /**
+      Every product in the account's Product Manager. Reads only. Throws GatewayUnreachable when the gateway
+      could not be asked or did not answer with a list, the key being refused included: none of those is "no products".
+    */
+    async listProducts(securityKey: string): Promise<Product[]> {
+      let body: unknown;
+      try {
+        const res = await fetchImpl(`${HOST}/api/v5/products`, {
+          headers: { Authorization: securityKey, Accept: "application/json" },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        body = await res.json();
+      } catch (e) {
+        throw new GatewayUnreachable(e instanceof Error ? e.message : "request failed");
+      }
+      const list = (body as { products?: unknown } | null)?.products;
+      if (!Array.isArray(list)) throw new GatewayUnreachable("unrecognized gateway response");
+      return list.map(toProduct).filter((p): p is Product => p !== null);
     },
 
     /**

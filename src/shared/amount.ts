@@ -1,4 +1,5 @@
 import type { Charge } from "./config";
+import { productTax } from "./products";
 
 export type Totals = {
   lines: { label: string; detail?: string; amount: number }[];
@@ -39,10 +40,12 @@ export function computeTotals(charge: Charge, customAmount?: number): Totals {
         amount: i.unitAmount * i.quantity,
       }));
       const subtotal = lines.reduce((s, l) => s + l.amount, 0);
-      const total = subtotal + charge.tax + charge.shipping;
+      // Tax is the merchant's own figure plus whatever each linked product carries.
+      const tax = charge.tax + productTax(charge.items);
+      const total = subtotal + tax + charge.shipping;
       if (total < 1) throw new AmountError("The total must be more than zero");
       if (total > MAX) throw new AmountError("That amount is too large");
-      return { lines, subtotal, tax: charge.tax, shipping: charge.shipping, total };
+      return { lines, subtotal, tax, shipping: charge.shipping, total };
     }
   }
 }

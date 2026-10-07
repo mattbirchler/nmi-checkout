@@ -35,6 +35,13 @@ const charge = z.discriminatedUnion("type", [
       unitAmount: cents,
       quantity: z.number({ invalid_type_error: "Enter a quantity", required_error: "Enter a quantity" })
         .int("Quantity must be a whole number").min(1, "Quantity must be at least 1").max(999, "Quantity can be at most 999"),
+      /**
+        Set on an item picked from the gateway's Product Manager. Its name, price and tax then follow the product:
+        what is stored here is the copy from the last time it was read, used when the gateway cannot be asked.
+      */
+      sku: z.string().trim().min(1, "Enter a SKU").max(64).optional(),
+      /** The product's own tax for one unit, in cents. Only a linked item has one. */
+      unitTax: cents.optional(),
     })).min(1, "Add at least one item").max(50, "A checkout can have up to 50 items"),
     tax: cents.default(0),
     shipping: cents.default(0),
@@ -148,7 +155,8 @@ export const checkoutConfigSchema = z.object({
 
   // The same two limits the server applies when it computes what to charge.
   if (c.charge.type === "items") {
-    const total = c.charge.items.reduce((sum, item) => sum + item.unitAmount * item.quantity, 0) + c.charge.tax + c.charge.shipping;
+    const total = c.charge.items.reduce((sum, item) => sum + (item.unitAmount + (item.unitTax ?? 0)) * item.quantity, 0)
+      + c.charge.tax + c.charge.shipping;
     if (total < 1) issue(["charge", "items"], "The total must be more than zero");
     if (total > 99_999_999) issue(["charge", "items"], "The total is too large");
   }

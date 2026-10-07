@@ -235,11 +235,13 @@ export function subscriptionParams(
 export async function handlePay(
   deps: Deps, checkoutId: string, raw: unknown, ip: string,
   surchargeApplies: (config: CheckoutConfig) => Promise<boolean>, now: Date = new Date(),
+  /** Brings the stored checkout up to date before it is charged: its linked items take Product Manager's current prices. */
+  current: (config: CheckoutConfig) => Promise<CheckoutConfig> = async (config) => config,
 ): Promise<Result> {
   const { db, gateway } = deps;
   const row = db.getCheckout(checkoutId);
   if (!row) return { status: 404, body: { status: "error", message: "This checkout isn't available." } };
-  const config = row.config;
+  const config = await current(row.config);
 
   const keys = deps.keysFor(config.mode);
   if (!keys) return { status: 503, body: { status: "error", message: "This checkout isn't able to take payments right now." } };

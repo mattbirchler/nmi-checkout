@@ -20,7 +20,7 @@ function amountOf(charge: Charge): number {
       case "subscription":
         return charge.amount;
       case "items":
-        return charge.items.reduce((sum, item) => sum + item.unitAmount * item.quantity, 0) + charge.tax + charge.shipping;
+        return charge.items.reduce((sum, item) => sum + (item.unitAmount + (item.unitTax ?? 0)) * item.quantity, 0) + charge.tax + charge.shipping;
       case "custom":
         return charge.presets[0] ?? DEFAULT_AMOUNT;
     }
