@@ -17,7 +17,7 @@ import { PaymentSection } from "./PaymentSection";
 import { PayButton } from "./PayButton";
 import { Summary } from "./Summary";
 import { AmountInput } from "./AmountInput";
-import { ContactFields, hasContactFields } from "./ContactFields";
+import { ContactFields, hasContactFields, hasOrderFields, OrderFields } from "./ContactFields";
 import { AddressFields } from "./AddressFields";
 import { CustomFields } from "./CustomFields";
 import { Consents } from "./Consents";
@@ -355,6 +355,12 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
                   {hasContactFields(fields) && (
                     <Section slot="contact" title="Contact">
                       <ContactFields fields={fields} {...form} />
+                    </Section>
+                  )}
+
+                  {hasOrderFields(fields) && (
+                    <Section slot="order-details" title="Order details">
+                      <OrderFields fields={fields} {...form} />
                     </Section>
                   )}
 

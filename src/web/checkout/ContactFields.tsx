@@ -14,6 +14,36 @@ export function hasContactFields(fields: PublicCheckout["fields"]): boolean {
   return fields.email !== "off" || fields.phone !== "off" || fields.company !== "off";
 }
 
+export function hasOrderFields(fields: PublicCheckout["fields"]): boolean {
+  return fields.poNumber !== "off" || fields.orderId !== "off";
+}
+
+/** The customer's own references for the payment: their purchase order, and the order it settles. */
+export function OrderFields({ fields, values, onChange, errors, touched }: Props) {
+  return (
+    <div className="field-stack">
+      {fields.orderId !== "off" && (
+        <Field label="Order ID" name="orderId" optional={fields.orderId === "optional"} error={shownError(errors, touched, "orderId")}>
+          <input
+            className="control" type="text" autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off"
+            maxLength={50} required={fields.orderId === "required"}
+            value={values.orderId} onChange={(e) => onChange({ orderId: e.target.value })}
+          />
+        </Field>
+      )}
+      {fields.poNumber !== "off" && (
+        <Field label="PO number" name="poNumber" optional={fields.poNumber === "optional"} error={shownError(errors, touched, "poNumber")}>
+          <input
+            className="control" type="text" autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off"
+            maxLength={50} required={fields.poNumber === "required"}
+            value={values.poNumber} onChange={(e) => onChange({ poNumber: e.target.value })}
+          />
+        </Field>
+      )}
+    </div>
+  );
+}
+
 export function ContactFields({ fields, values, onChange, errors, touched }: Props) {
   return (
     <div className="field-stack">

@@ -73,6 +73,9 @@ const fields = z.object({
   email: fieldMode.default("required"),
   phone: fieldMode.default("off"),
   company: fieldMode.default("off"),
+  /** The customer's own references for the payment. The gateway files them as the sale's PO number and order ID. */
+  poNumber: fieldMode.default("off"),
+  orderId: fieldMode.default("off"),
   billingAddress: fieldMode.default("off"),
   shippingAddress: fieldMode.default("off"),
   custom: z.array(customField).max(MAX_CUSTOM_FIELDS, `You can have up to ${MAX_CUSTOM_FIELDS} custom fields`).default([]),

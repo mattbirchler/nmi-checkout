@@ -55,6 +55,9 @@ export type Receipt = {
   cardBrand: string | null;
   cardLast4: string | null;
   transactionId: string | null;
+  /** The customer's own references, when the checkout asked for them and they gave one. */
+  poNumber: string | null;
+  orderId: string | null;
   paidAt: string;
   headline: string;
   thankYou: string;

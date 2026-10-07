@@ -115,6 +115,18 @@ function ReceiptView({ receipt }: { receipt: Receipt }) {
                 <dd className="receipt-reference">{receipt.transactionId}</dd>
               </div>
             )}
+            {receipt.orderId && (
+              <div className="receipt-row">
+                <dt>Order ID</dt>
+                <dd className="receipt-reference">{receipt.orderId}</dd>
+              </div>
+            )}
+            {receipt.poNumber && (
+              <div className="receipt-row">
+                <dt>PO number</dt>
+                <dd className="receipt-reference">{receipt.poNumber}</dd>
+              </div>
+            )}
             {subscription && !subscription.setupFailed && nextPayment && (
               <div className="receipt-row">
                 <dt>Next payment</dt>

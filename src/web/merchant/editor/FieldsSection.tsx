@@ -19,6 +19,8 @@ const STANDARD: { key: StandardField; label: string }[] = [
   { key: "email", label: "Email" },
   { key: "phone", label: "Phone" },
   { key: "company", label: "Company" },
+  { key: "orderId", label: "Order ID" },
+  { key: "poNumber", label: "PO number" },
   { key: "billingAddress", label: "Billing address" },
   { key: "shippingAddress", label: "Shipping address" },
 ];
@@ -151,7 +153,7 @@ export function FieldsSection({ editor, onShowSurcharge }: {
       <div className="ed-stack ed-divided" ref={root}>
         <div className="ed-heading">
           <h3 className="ed-heading-title">Custom fields</h3>
-          <p className="ed-hint">Anything else you need to ask, such as a PO number or a size.</p>
+          <p className="ed-hint">Anything else you need to ask, such as a size or a gift message.</p>
         </div>
 
         {fields.custom.length ? (
@@ -187,7 +189,7 @@ export function FieldsSection({ editor, onShowSurcharge }: {
         ) : null}
 
         <AddInput
-          label="Label for a new custom field" button="Add field" placeholder="Label, for example PO number" maxLength={120}
+          label="Label for a new custom field" button="Add field" placeholder="Label, for example Gift message" maxLength={120}
           inputRef={addBox} disabled={full} onAdd={add} error={editor.errorFor("fields.custom")}
           hint={full ? `A checkout can have up to ${MAX_CUSTOM} custom fields. Remove one to add another.` : undefined}
         />

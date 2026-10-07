@@ -545,6 +545,7 @@ export function createRoutes(deps: Deps) {
         const receipt: Receipt = {
           paymentId: p.id, checkoutId: p.checkoutId, mode: snapshot.mode, amount: p.amount,
           cardBrand: p.cardBrand, cardLast4: p.cardLast4, transactionId: p.transactionId, paidAt: p.createdAt,
+          poNumber: snapshot.poNumber ?? null, orderId: snapshot.orderId ?? null,
           headline: snapshot.headline, thankYou: snapshot.thankYou, branding: snapshot.branding,
           lines: totals.lines, subtotal: totals.subtotal, tax: totals.tax, shipping: totals.shipping,
           surcharge: snapshot.surcharge, surchargePercent: snapshot.surchargePercent,

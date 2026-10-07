@@ -16,6 +16,8 @@ export type ReceiptSnapshot = {
   surcharge: number; surchargePercent: number | null;
   /** The merchant's success link as it was when the payment was made. Missing on a snapshot stored before there were any. */
   successUrl?: string | null;
+  /** The references the customer typed, when the checkout asked for them. */
+  poNumber?: string; orderId?: string;
 };
 export type PaymentRow = {
   /** `amount` is what was charged, in cents, including `surcharge`. */
