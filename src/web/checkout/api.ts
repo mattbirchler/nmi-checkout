@@ -45,7 +45,7 @@ export const QUOTE_LIMIT_MS = 4_000;
 export async function requestSurchargeQuote(
   id: string,
   body: {
-    /** The saved card is quoted on the card on file. A typed card is quoted on its BIN, as Collect.js reports it. */
+    /** The saved card is quoted on the card on file. A typed card is quoted on its BIN, as the payment component reports it. */
     card: "saved" | "new"; bin?: string;
     billing: { address1: string; city: string; state: string; zip: string }; customAmount?: number;
   },

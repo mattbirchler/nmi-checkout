@@ -1,6 +1,6 @@
 import { formatMoney } from "../../shared/amount";
 
-/** The block Collect.js returns on `card.surcharge`, in both the lookup and the tokenization callback. */
+/** The `surcharge` block a card lookup can carry. */
 export type CardSurcharge = { allowed: boolean; max_percent: number | null; max_amount: number | null; applied_cap?: string };
 
 /**
@@ -21,7 +21,7 @@ function toCentsFloor(dollars: unknown): number {
   return Math.floor(dollars * 100 + 1e-6);
 }
 
-/** What a card object from Collect.js says the surcharge is. Anything absent, refused or unrecognized is none. */
+/** What a card lookup says the surcharge is. Anything absent, refused or unrecognized is none. */
 export function surchargeFromCard(card: { surcharge?: CardSurcharge } | null | undefined): Quote {
   const s: unknown = card?.surcharge;
   if (typeof s !== "object" || s === null) return NO_SURCHARGE;
@@ -51,7 +51,7 @@ export function noteForReason(reason: unknown): Quote["note"] {
 }
 
 /**
-  Where the figure for a card being typed comes from. A `surcharge` block from Collect.js is used as it is. Without
+  Where the figure for a card being typed comes from. A `surcharge` block from a lookup is used as it is. Without
   one (some accounts never get one), a debit or prepaid card is known to carry none, and any other card with a
   usable BIN is quoted by the server. `card` is the BIN the figure is for.
 */
@@ -75,7 +75,7 @@ export function quoteSource(lookup: { surcharge?: CardSurcharge; bin?: string; c
 export type SurchargeState = {
   /** The card the quote is for (its BIN, or "saved"). A different card starts afresh. */
   card: string;
-  /** True when the quote was read from a Collect.js `surcharge` block, which tokenization then repeats. */
+  /** True when the quote was read from a lookup's `surcharge` block, which tokenization then repeats. */
   fromBlock: boolean;
   /** The latest figure for this card, amount and address. */
   quote: Quote;
@@ -93,7 +93,7 @@ export const initialSurcharge: SurchargeState = { card: "", fromBlock: false, qu
 
 export type SurchargeEvent =
   /**
-    A figure arrived for `card` (a BIN, or "saved"): from a Collect.js `surcharge` block, or from what the BIN
+    A figure arrived for `card` (a BIN, or "saved"): from a lookup's `surcharge` block, or from what the BIN
     says (the server's quote for it, or a card category that carries no surcharge).
   */
   | { type: "quoted"; from: "block" | "bin"; card: string; quote: Quote }
@@ -201,7 +201,7 @@ export function submitDecision(
 
 /**
   The last check before a payment goes: the surcharge about to be sent must be the one that was on screen when the
-  customer clicked. The figure can change while the card is tokenized (Collect.js names the card late, and its
+  customer clicked. The figure can change while the card is tokenized (the payment component names the card late, and its
   quote lands), and a figure the customer has not seen is shown first, never sent.
 */
 export function seenAtClick<D extends SubmitDecision>(decision: D, shownAtClick: number): D | Extract<SubmitDecision, { action: "confirm" }> {

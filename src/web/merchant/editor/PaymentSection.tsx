@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CheckoutConfig } from "../../../shared/config";
+import { offeredWallets, type CheckoutConfig } from "../../../shared/config";
 import { applySurcharge, surchargeToggleState, UNREADABLE } from "../surchargeToggle";
 import type { CheckoutEditor } from "../useCheckoutEditor";
 import { Toggle } from "./controls";
@@ -12,11 +12,12 @@ const CHECKING = "Checking this account's surcharge settings";
 
 /** One line for the section's header. */
 export function describePayment(config: CheckoutConfig, surchargeTurnedOff = false): string {
+  const methods = ["Card", ...offeredWallets(config).map((w) => (w === "apple-pay" ? "Apple Pay" : "Google Pay"))].join(", ");
   const extras = [
-    config.customer.offerSave ? "the option to save it" : "",
+    config.customer.offerSave ? "the option to save a card" : "",
     config.surcharge.enabled ? "a credit card surcharge" : "",
   ].filter(Boolean);
-  const text = extras.length ? `Card, with ${extras.join(" and ")}` : "Card";
+  const text = extras.length ? `${methods}, with ${extras.join(" and ")}` : methods;
   return surchargeTurnedOff ? `${text}. ${SURCHARGE_TURNED_OFF}` : text;
 }
 
@@ -80,11 +81,29 @@ function SurchargeSetting({ editor }: { editor: CheckoutEditor }) {
   );
 }
 
-/** "Payment options": what a customer can do with their card besides pay. */
+/** Why a checkout that has the wallets switched on is not showing them, or nothing when it is. */
+function walletsHeld(config: CheckoutConfig): string | undefined {
+  if (config.charge.type === "subscription") return "Not offered on a subscription, which needs a card to keep on file for the later charges.";
+  if (config.surcharge.enabled) return "Not offered while a surcharge is on: a wallet has the customer approve the total before the card is known.";
+  return undefined;
+}
+
+/** "Payment options": how a customer can pay, and what they can do with their card besides. */
 export function PaymentSection({ editor }: { editor: CheckoutEditor }) {
   const config = editor.config!;
+  const held = walletsHeld(config);
   return (
     <div className="ed-stack ed-switches">
+      <Toggle
+        label="Apple Pay" value={config.wallets.applePay} error={editor.errorFor("wallets.applePay")}
+        hint={held ?? "Shown on Apple devices once this checkout's domain is registered for Apple Pay in your gateway account."}
+        onChange={(on) => editor.update((draft) => { draft.wallets.applePay = on; })}
+      />
+      <Toggle
+        label="Google Pay" value={config.wallets.googlePay} error={editor.errorFor("wallets.googlePay")}
+        hint={held ?? "Shown above the card fields in browsers that support it."}
+        onChange={(on) => editor.update((draft) => { draft.wallets.googlePay = on; })}
+      />
       <Toggle
         label="Let customers save their card" value={config.customer.offerSave} error={editor.errorFor("customer.offerSave")}
         hint="Adds a checkbox for saving the card to the checkout. A returning customer's saved card is passed in through the API."

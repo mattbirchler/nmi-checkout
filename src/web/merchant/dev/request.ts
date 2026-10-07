@@ -80,7 +80,7 @@ export function minimalBody(config: CheckoutConfig): Record<string, unknown> {
   const body: Plain = { name: config.name };
   if (config.mode !== DEFAULTS.mode) body.mode = config.mode;
   body.charge = chargeBody(config.charge);
-  for (const section of ["fields", "content", "branding", "customer", "surcharge", "redirects", "receipt"] as const) {
+  for (const section of ["fields", "content", "branding", "customer", "surcharge", "wallets", "redirects", "receipt"] as const) {
     const kept = without(config[section], DEFAULTS[section]);
     if (kept !== undefined) body[section] = kept;
   }

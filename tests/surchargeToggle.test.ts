@@ -126,11 +126,13 @@ test("the preview shows the disclosure only when a customer would see it", () =>
 });
 
 test("the section's header says when a surcharge is on, and when one was turned off", () => {
-  expect(describePayment(config())).toBe("Card");
+  expect(describePayment(config())).toBe("Card, Apple Pay, Google Pay");
+  expect(describePayment(config({ wallets: { applePay: false, googlePay: false } }))).toBe("Card");
+  // No wallet is offered where a surcharge applies.
   expect(describePayment(surcharging())).toBe("Card, with a credit card surcharge");
-  expect(describePayment(surcharging({ customer: { offerSave: true } }))).toBe("Card, with the option to save it and a credit card surcharge");
-  expect(describePayment(config({ customer: { offerSave: true } }))).toBe("Card, with the option to save it");
-  expect(describePayment(config(), true)).toBe("Card. Surcharging was turned off");
+  expect(describePayment(surcharging({ customer: { offerSave: true } }))).toBe("Card, with the option to save a card and a credit card surcharge");
+  expect(describePayment(config({ customer: { offerSave: true }, wallets: { applePay: false } }))).toBe("Card, Google Pay, with the option to save a card");
+  expect(describePayment(config(), true)).toBe("Card, Apple Pay, Google Pay. Surcharging was turned off");
 });
 
 test("an account's answer counts only for the mode it was asked about", () => {

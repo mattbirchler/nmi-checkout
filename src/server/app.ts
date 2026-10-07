@@ -130,7 +130,7 @@ const required = (message: string, max: number) =>
   What a surcharge quote depends on: where the customer is, the amount when they choose it, and the card. The
   address limits are the pay schema's. `card` says which card is being paid with: the saved one (the default, as
   before a typed card could be quoted) is quoted on the BIN in the vault and `bin` is ignored; a new one is quoted
-  on `bin`, the first 6 to 8 digits of the number as Collect.js reports them.
+  on `bin`, the first 6 to 8 digits of the number as the payment component reports them.
 */
 const surchargeQuoteSchema = z.object({
   billing: z.object({

@@ -875,8 +875,8 @@
 /* ---------- 9. Payment: card fields, saved card choice, alerts ---------- */
 
 /*
-  Collect.js draws each card input in an iframe. The input inside is borderless and transparent;
-  the border, radius, fill and focus ring live on this wrapper, so a card field matches .control.
+  The payment component draws the real card fields. These are the stand-ins for them: what the builder's
+  preview shows, and what holds the space while the component loads. They match .control.
 */
 :where(.checkout) .card-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--field-gap); }
 :where(.checkout) .card-fields[hidden] { display: none; }
@@ -898,29 +898,8 @@
   outline-offset: 0;
   box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
   overflow: clip;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    outline-color var(--duration-fast) var(--ease-out),
-    opacity var(--duration-fast) var(--ease-out);
 }
-:where(.checkout) .card-field:hover { border-color: var(--field-border-hover); }
-/* data-focused is set from the focus events Collect.js relays; :focus-within does not see into the iframe. */
-:where(.checkout) .card-field:is([data-focused], :focus-within) { border-color: var(--brand); outline-color: var(--focus-ring); }
-:where(.checkout) .card-field[data-invalid] { border-color: var(--danger); }
-:where(.checkout) .card-field[data-invalid]:is([data-focused], :focus-within) { outline-color: var(--danger-ring); }
-:where(.checkout) .card-fields[data-locked] .card-field { border-color: var(--border); opacity: 0.6; }
-
-:where(.checkout) .card-field-frame { height: 100%; }
-:where(.checkout) .card-field iframe {
-  display: block;
-  width: 100%;
-  /* Collect.js writes an inline height on the iframe, and on a slow load it can write 0. The wrapper decides the height. */
-  height: 100% !important;
-  border: 0;
-  /* The iframe's own page is light. Matching it keeps the iframe transparent on the dark theme. */
-  color-scheme: light;
-}
-/* Preview mode: what the empty field looks like, with nothing to type into. */
+/* What the empty field looks like, with nothing to type into. */
 :where(.checkout) .card-field-placeholder {
   display: flex;
   align-items: center;
@@ -942,9 +921,9 @@
 }
 :where(.checkout) .card-field-mark .card-brand { width: 26px; height: 18px; }
 
-/* While Collect.js loads: a quiet block the size of the field. */
+/* While the payment component loads: a quiet block the size of the field. */
 :where(.checkout) .card-field[data-loading] { background-color: color-mix(in srgb, var(--text) 5%, var(--field-bg)); border-color: transparent; box-shadow: none; }
-:where(.checkout) .card-field[data-loading] :is(.card-field-frame, .card-field-mark) { opacity: 0; }
+:where(.checkout) .card-field[data-loading] .card-field-mark { opacity: 0; }
 :where(.checkout) .card-field[data-loading]::after {
   content: "";
   position: absolute;
@@ -1284,3 +1263,56 @@
 @keyframes checkout-check-draw {
   from { stroke-dashoffset: 1; }
 }
+
+/* ---------- The payment component ---------- */
+
+/*
+  NMI's Payment Component draws the card fields and the wallet buttons itself, inside its own shadow root, from
+  the appearance it is handed. This is only the room it is given. While it loads it is on the page with no
+  height, so the placeholders above it hold the space and nothing moves when it arrives.
+*/
+:where(.checkout) .payment-widget { min-width: 0; transition: opacity var(--duration-fast) var(--ease-out); }
+:where(.checkout) .payment-widget[hidden] { display: none; }
+:where(.checkout) .payment-widget[data-loading] { height: 0; overflow: hidden; opacity: 0; }
+:where(.checkout) .payment-widget[data-locked] { opacity: 0.6; }
+:where(.checkout) .payment-widget nmi-pay-widget { display: block; }
+
+/* The builder's preview: where the wallet buttons go. Sketches, since the real ones belong to Apple and Google. */
+:where(.checkout) .wallet-sketches { display: grid; gap: var(--space-3); }
+:where(.checkout) .wallet-sketch-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-2); }
+:where(.checkout) .wallet-sketch {
+  display: grid;
+  place-items: center;
+  height: var(--control-height);
+  border-radius: var(--radius);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  user-select: none;
+}
+:where(.checkout) .wallet-or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+:where(.checkout) .wallet-or::before,
+:where(.checkout) .wallet-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+/* A payment approved in a wallet, waiting on the rest of the form. */
+:where(.checkout) .wallet-ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+:where(.checkout) .wallet-ready .text-button { flex: none; white-space: nowrap; }
+:where(.checkout) .wallet-ready-text { display: grid; gap: 2px; min-width: 0; }
+:where(.checkout) .wallet-ready-title { font-weight: var(--weight-medium); }
+:where(.checkout) .wallet-ready-detail { color: var(--muted); font-size: var(--text-label); }

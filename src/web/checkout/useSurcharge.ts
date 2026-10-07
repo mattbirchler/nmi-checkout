@@ -5,7 +5,7 @@ import {
   NO_SURCHARGE, announcement, initialSurcharge, quoteSource, shownSurcharge, submitDecision, surchargeReducer,
   type CardSurcharge, type Quote, type SubmitDecision, type SurchargeEvent,
 } from "./surchargeState";
-import type { CardLookup } from "./useCardFields";
+import type { CardLookup } from "./cardEdits";
 
 /** How long typing in the address or the amount settles before the server is asked for a quote. */
 const QUOTE_DEBOUNCE = 300;
@@ -20,16 +20,16 @@ type Options = {
   billing: { address1: string; city: string; state: string; zip: string };
   /** The saved card is the one being paid with. */
   useSaved: boolean;
-  /** What Collect.js last said about the typed card, and whether it is quoting again. */
+  /** What the payment component last said about the typed card, and whether it is quoting again. */
   lookup: CardLookup | null;
   quoting: boolean;
-  /** The typed number is complete and Collect.js has yet to say which card it is. */
+  /** The typed number is complete and the payment component has yet to say which card it is. */
   naming: boolean;
 };
 
 /**
  * The surcharge for the card in hand: where its figure comes from, what is on screen, and what is decided at
- * payment. The rules are in surchargeState.ts; this connects them to Collect.js and to the server's quote.
+ * payment. The rules are in surchargeState.ts; this connects them to the payment component and to the server's quote.
  */
 export function useSurcharge({ checkout, preview, base, billing, useSaved, lookup, quoting, naming }: Options) {
   const surchargeable = checkout.surcharge !== null;
@@ -44,7 +44,7 @@ export function useSurcharge({ checkout, preview, base, billing, useSaved, looku
   // Without an amount there is nothing for a surcharge to be a share of, so none is shown.
   const shown = base === null ? NO_SURCHARGE : shownSurcharge(current);
 
-  // A typed card: Collect.js looks the number up once it is complete, and again when the amount or address changes.
+  // A typed card: the payment component looks the number up once it is complete, and again when the amount or address changes.
   // Its `surcharge` block is the figure when there is one. Without one the card's BIN says where the figure comes from.
   const source = useMemo(() => quoteSource(lookup), [lookup]);
   useEffect(() => {
@@ -54,7 +54,7 @@ export function useSurcharge({ checkout, preview, base, billing, useSaved, looku
     else dispatch({ type: "quoted", from: source.from === "block" ? "block" : "bin", card: source.card, quote: source.quote });
   }, [surchargeable, preview, useSaved, source, quoting, dispatch]);
 
-  // The server's quote: for the saved card (from the card on file), and for a typed card that Collect.js gave no
+  // The server's quote: for the saved card (from the card on file), and for a typed card that the payment component gave no
   // surcharge block for (from its BIN). Asked again when the card, the amount or the address changes.
   const asking = !surchargeable || preview ? null : useSaved ? "saved" : source.from === "server" ? source.bin : null;
   /** The card the server was last asked about. */

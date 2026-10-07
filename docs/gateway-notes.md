@@ -26,7 +26,19 @@ The probe sends `type=sale`, `customer_vault_id`, `stored_credential_indicator=u
 ## Subscription from a prior sale
 The probe sends `recurring=add_subscription`, `source_transaction_id` (from check 1), `plan_payments=0`, `plan_amount=10.00`, monthly frequency params and `start_date` one month out. Result: approved, 100, `Subscription added`. The raw response has no `subscription_id` field; the subscription ID is in `transactionid`. The client maps this (for `recurring=add_subscription` requests, `subscriptionId` falls back to `transactionid`), so the probe prints a non-null `subscriptionId`, equal to the `transactionId`. Confirmed earlier with the Query API (`report_type=recurring`): the subscription exists with that ID, 10.00, until canceled, monthly, next charge one month out. The alternative form with `customer_vault_id` in place of `source_transaction_id` also works and returns the same shape.
 
-## Collect.js integration notes
+## Payment Component integration notes
+Observed in Chromium on 2026-10-07 with `@nmipayments/nmi-pay-react` 1.1.1 against the test tokenization key. No keys recorded here.
+
+- **One token for the life of the mount.** `onChange` reports `{ token, complete, lookupData? }`. The token is handed out early and stays the same while the customer edits the card. It is good for one sale: after a decline, call the ref's `resetFields()` for a new one.
+- **The event that carries `lookupData` says `complete: false`.** It arrives after the fields are complete and must not lower completeness, or a finished card looks unfinished.
+- **`lookupData.card`** is `{ number: "411111******1111", bin, exp, type, category, hash }`. No `surcharge` block arrived on these accounts, so the page asks its own server by BIN.
+- **The token works with classic `transact.php`** as `payment_token`. NMI's guide uses the v5 REST API. This app has not moved.
+- **Apple Pay throws on `http`** ("Trying to start an Apple Pay session from an insecure document"), so the page offers it only on `https`.
+- **`onExpressCheckout` does not say which wallet was used**, and returns no contact details. The page keeps asking for the fields it needs.
+
+## Collect.js integration notes (no longer used)
+The checkout page used Collect.js until 2026-10-07. Kept for reference.
+
 Observed in Chromium on 2026-10-03 against the test tokenization key, inline variant. No keys recorded here.
 
 - **Styling keys in `configure()` work.** `customCss`, `focusCss`, `invalidCss`, `placeholderCss`, `googleFont` and `styleSniffer: false` all take effect when passed to `CollectJS.configure()`. The `data-*` attributes on the script tag are not needed.
