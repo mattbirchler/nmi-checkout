@@ -870,3 +870,24 @@ test("the public view carries the cancel link and never the success link", async
   expect(JSON.parse(text).cancelUrl).toBe("https://shop.example/cart");
   expect(text).not.toContain("thanks");
 });
+
+test("a checkout that emails receipts asks the gateway to send one, and one that does not says nothing", async () => {
+  s = startTestServer();
+  const on = await checkout({ charge: { type: "fixed", amount: 2500 }, receipt: { email: true } });
+  await pay(on, base());
+  expect(s.calls[0]!.customer_receipt).toBe("true");
+  expect(s.calls[0]!.email).toBe("ada@example.com");
+
+  const off = await checkout({ charge: { type: "fixed", amount: 2500 } });
+  await pay(off, base());
+  expect("customer_receipt" in s.calls[1]!).toBe(false);
+});
+
+test("a subscription that emails receipts asks for them on the later charges too", async () => {
+  s = startTestServer();
+  const id = await checkout({ charge: { type: "subscription", amount: 2900, interval: "month" }, receipt: { email: true } });
+  await pay(id, base());
+  expect(s.calls).toHaveLength(2);
+  expect(s.calls[0]!.customer_receipt).toBe("true");
+  expect(s.calls[1]).toMatchObject({ recurring: "add_subscription", customer_receipt: "true" });
+});

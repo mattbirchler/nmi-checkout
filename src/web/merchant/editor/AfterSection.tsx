@@ -2,15 +2,19 @@ import { useEffect, useState } from "react";
 import { isWebUrl, type CheckoutConfig } from "../../../shared/config";
 import { completeLinkUrl } from "../linkUrl";
 import type { CheckoutEditor } from "../useCheckoutEditor";
-import { Field } from "./controls";
+import { Field, Toggle } from "./controls";
+
+const EMAIL_REQUIRED = "Email is required while this is on, so there is somewhere to send it.";
 
 /** One line for the section's header. */
 export function describeAfter(config: CheckoutConfig): string {
   const parts = [
-    config.redirects.successUrl ? "Sends customers to your page" : "Shows a receipt page",
+    config.receipt.email ? "Emails a receipt" : "",
+    config.redirects.successUrl ? "sends customers to your page" : "shows a receipt page",
     config.redirects.cancelUrl ? "has a cancel link" : "",
   ].filter(Boolean);
-  return parts.join(", ");
+  const text = parts.join(", ");
+  return text[0]!.toUpperCase() + text.slice(1);
 }
 
 /**
@@ -53,9 +57,17 @@ function LinkField({ label, hint, placeholder, value, error, onChange }: {
 
 /** "After payment": where a customer ends up once they have paid, or decided not to. */
 export function AfterSection({ editor }: { editor: CheckoutEditor }) {
-  const { redirects } = editor.config!;
+  const { redirects, receipt } = editor.config!;
   return (
     <div className="ed-stack">
+      <Toggle
+        label="Email customers a receipt" value={receipt.email} error={editor.errorFor("receipt.email")}
+        hint={receipt.email ? `The gateway sends its receipt to the customer's email address. ${EMAIL_REQUIRED}` : "The gateway sends its receipt to the customer's email address."}
+        onChange={(on) => editor.update((draft) => {
+          draft.receipt.email = on;
+          if (on) draft.fields.email = "required";
+        })}
+      />
       <LinkField
         label="Success link" placeholder="https://example.com/thanks" value={redirects.successUrl}
         error={editor.errorFor("redirects.successUrl")}

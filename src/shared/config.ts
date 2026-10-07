@@ -125,6 +125,8 @@ export const checkoutConfigSchema = z.object({
     place of this site's receipt. A cancel link puts a way back to the merchant on the checkout page.
   */
   redirects: z.object({ successUrl: optionalLink, cancelUrl: optionalLink }).default({}),
+  /** `email`: the gateway emails the customer its own receipt for the payment. */
+  receipt: z.object({ email: z.boolean().default(false) }).default({}),
 }).superRefine((c, ctx) => {
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
@@ -136,6 +138,10 @@ export const checkoutConfigSchema = z.object({
   // What a card may be surcharged depends on where the customer is, so the address has to be there.
   if (c.surcharge.enabled && c.fields.billingAddress !== "required")
     issue(["fields", "billingAddress"], "Surcharging needs a required billing address");
+
+  // A receipt has to be sent somewhere.
+  if (c.receipt.email && c.fields.email !== "required")
+    issue(["fields", "email"], "Emailing a receipt needs a required email address");
 
   // The same two limits the server applies when it computes what to charge.
   if (c.charge.type === "items") {

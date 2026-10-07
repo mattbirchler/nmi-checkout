@@ -154,6 +154,8 @@ export function saleParams(
   if (totals.tax) p.tax = toGatewayAmount(totals.tax);
   if (totals.shipping) p.shipping = toGatewayAmount(totals.shipping);
   if (surcharge) p.surcharge = toGatewayAmount(surcharge);
+  // The gateway writes and sends the receipt itself, to the address on the sale.
+  if (config.receipt.email && body.email) p.customer_receipt = "true";
 
   if (config.fields.billingAddress !== "off") {
     const b = body.billing;
@@ -200,6 +202,8 @@ export function subscriptionParams(
     first_name: first, last_name: last,
   };
   if (config.fields.email !== "off") p.email = body.email;
+  // Each later charge of the subscription is receipted the same way as the first.
+  if (config.receipt.email && body.email) p.customer_receipt = "true";
   return p;
 }
 

@@ -199,3 +199,13 @@ test("success and cancel links are optional web addresses, and an emptied box is
   expect(bad.ok).toBe(false);
   if (!bad.ok) expect(bad.errors).toEqual([{ field: "redirects.successUrl", message: "Enter a link that starts with https://" }]);
 });
+
+test("emailing a receipt needs a required email address", () => {
+  const base = { name: "x", charge: { type: "fixed", amount: 100 }, receipt: { email: true } };
+  expect(parseConfig(base).ok).toBe(true);
+  for (const email of ["optional", "off"]) {
+    const r = parseConfig({ ...base, fields: { email } });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toEqual([{ field: "fields.email", message: "Emailing a receipt needs a required email address" }]);
+  }
+});
