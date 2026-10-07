@@ -461,7 +461,8 @@ export function CheckoutPage({ checkout, preview = false }: Props) {
             )}
             {checkout.cancelUrl && phase !== "success" && (
               <p className="checkout-cancel" data-slot="cancel">
-                <a href={checkout.cancelUrl} rel="noopener noreferrer">Cancel and go back</a>
+                {/* In the builder's preview the link is only shown: following it would take the merchant out of the builder. */}
+                <a href={checkout.cancelUrl} rel="noopener noreferrer" onClick={preview ? (e) => e.preventDefault() : undefined}>Cancel and go back</a>
               </p>
             )}
 

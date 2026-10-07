@@ -188,3 +188,23 @@ test("property: 200 generated configurations round trip", () => {
   expect(configs.some((c) => c.fields.custom.some((f) => f.type === "dropdown"))).toBe(true);
   for (const c of configs) expectRoundTrip(c);
 });
+
+test("an item linked to Product Manager is sent as its SKU and quantity, and a typed one whole", () => {
+  const items = [
+    { name: "Logo tee", unitAmount: 2450, quantity: 2, sku: "TEE-1", unitTax: 100 },
+    { name: "Gift wrap", unitAmount: 300, quantity: 1 },
+  ];
+  expect(minimalBody(parsed({ name: "x", charge: { type: "items", items } })).charge).toEqual({
+    type: "items", items: [{ sku: "TEE-1", quantity: 2 }, { name: "Gift wrap", unitAmount: 300, quantity: 1 }],
+  });
+});
+
+test("the links and the receipt switch are sent only when they are set", () => {
+  const body = minimalBody(parsed({
+    name: "x", charge: { type: "fixed", amount: 100 }, receipt: { email: true }, redirects: { successUrl: "https://a.example/ok" },
+  }));
+  expect(body.receipt).toEqual({ email: true });
+  expect(body.redirects).toEqual({ successUrl: "https://a.example/ok" });
+  const plain = minimalBody(parsed({ name: "x", charge: { type: "fixed", amount: 100 } }));
+  expect("receipt" in plain || "redirects" in plain).toBe(false);
+});

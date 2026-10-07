@@ -1,5 +1,6 @@
 import type { CheckoutConfig, FieldError } from "../../shared/config";
 import type { SavedCard } from "../../shared/public";
+import type { Product } from "../../shared/products";
 import type { SurchargeAccount } from "./surchargeToggle";
 import { BUILDER_LOCAL_ONLY, KEYS_REQUIRED } from "../../shared/access";
 
@@ -158,6 +159,12 @@ export const merchantApi = {
   /** Whether the account behind a mode can surcharge, and the most it adds. */
   async getSurchargeAccount(mode: CheckoutConfig["mode"]): Promise<SurchargeAccount> {
     return (await expectOk(await fetch(`/api/account/surcharge?mode=${mode}`))).json();
+  },
+
+  /** The account's Product Manager for a mode. Null when the mode has no keys or the gateway could not be asked. */
+  async getProducts(mode: Mode): Promise<Product[] | null> {
+    const body = await (await expectOk(await fetch(`/api/products?mode=${mode}`))).json();
+    return body.available ? body.products : null;
   },
 
   async getTemplates(): Promise<MerchantTemplate[]> {

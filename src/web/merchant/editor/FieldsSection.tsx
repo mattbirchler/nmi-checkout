@@ -15,12 +15,13 @@ type StandardField = Exclude<keyof Fields, "custom">;
 const MODES: Option<FieldMode>[] = [
   { value: "off", label: "Off" }, { value: "optional", label: "Optional" }, { value: "required", label: "Required" },
 ];
-const STANDARD: { key: StandardField; label: string }[] = [
+/** `short` is how a field is named mid-sentence, where it is not simply its label in lower case. */
+const STANDARD: { key: StandardField; label: string; short?: string }[] = [
   { key: "email", label: "Email" },
   { key: "phone", label: "Phone" },
   { key: "company", label: "Company" },
-  { key: "orderId", label: "Order ID" },
-  { key: "poNumber", label: "PO number" },
+  { key: "orderId", label: "Order ID", short: "order ID" },
+  { key: "poNumber", label: "PO number", short: "PO number" },
   { key: "billingAddress", label: "Billing address" },
   { key: "shippingAddress", label: "Shipping address" },
 ];
@@ -38,7 +39,7 @@ const MAX_OPTIONS = 30;
 
 /** One line for the section's header: "Email, billing address, 2 custom fields". */
 export function describeFields(fields: Fields): string {
-  const names = STANDARD.filter((f) => fields[f.key] !== "off").map((f) => f.label.toLowerCase());
+  const names = STANDARD.filter((f) => fields[f.key] !== "off").map((f) => f.short ?? f.label.toLowerCase());
   const custom = fields.custom.length;
   if (custom) names.push(`${custom} custom field${custom === 1 ? "" : "s"}`);
   if (!names.length) return "Card details only";
