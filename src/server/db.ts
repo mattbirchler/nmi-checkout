@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import type { CheckoutConfig } from "../shared/config";
+import { checkoutConfigSchema, type CheckoutConfig } from "../shared/config";
 import type { Totals } from "../shared/amount";
 
 /** The workspace of a server on someone's own computer: one builder, one set of checkouts, no sign-in. */
@@ -35,6 +35,17 @@ export type PaymentRow = {
 type PaymentPatch = Partial<Omit<PaymentRow, "id" | "checkoutId" | "attemptId" | "createdAt" | "totals" | "snapshot" | "surcharge" | "surchargeRequestId">>;
 export type NewPayment = Pick<PaymentRow, "id" | "checkoutId" | "attemptId" | "amount" | "cardBrand" | "cardLast4" | "totals" | "snapshot">
   & Partial<Pick<PaymentRow, "surcharge" | "surchargeRequestId">>;
+
+/**
+  A checkout as it was stored, with every setting added since given its default. A checkout saved by an older
+  version has no entry for the newer ones, and the rest of the server reads them as if they were always there.
+  One the schema no longer accepts is handed back as stored, so it can still be opened and put right.
+*/
+function storedConfig(json: string): CheckoutConfig {
+  const stored = JSON.parse(json);
+  const parsed = checkoutConfigSchema.safeParse(stored);
+  return parsed.success ? parsed.data : stored;
+}
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 export function newId(prefix: "co" | "pay" | "cv" | "ws"): string {
@@ -88,7 +99,7 @@ export function createDb(source: string | Database) {
   addMissingColumns(db);
 
   const toCheckout = (r: any): CheckoutRow => ({
-    id: r.id, config: JSON.parse(r.config), createdAt: r.created_at, updatedAt: r.updated_at, workspaceId: r.workspace_id,
+    id: r.id, config: storedConfig(r.config), createdAt: r.created_at, updatedAt: r.updated_at, workspaceId: r.workspace_id,
   });
   const toWorkspace = (r: any): WorkspaceRow => ({ id: r.id, keys: r.keys, createdAt: r.created_at });
   const toPayment = (r: any): PaymentRow => ({

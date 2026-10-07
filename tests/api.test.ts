@@ -555,3 +555,17 @@ test("the phase 3 saved card route and the public view still hide the BIN on a s
     for (const secret of ["411111", "vault_ok", "bin"]) expect(text).not.toContain(secret);
   }
 });
+
+test("a checkout stored by an older version still loads for customers and for the builder", async () => {
+  s = startTestServer();
+  const { data } = await create(fixed);
+  const { redirects: _r, receipt: _e, ...older } = s.db.getCheckout(data.id)!.config as any;
+  const { orderId: _o, poNumber: _p, ...fields } = older.fields;
+  s.db.updateCheckout(data.id, { ...older, fields } as any);
+
+  const pub = await fetch(`${s.url}/api/checkouts/${data.id}/public`);
+  expect(pub.status).toBe(200);
+  expect((await pub.json() as any).cancelUrl).toBeNull();
+  const full = await fetch(`${s.url}/api/checkouts/${data.id}`);
+  expect((await full.json() as any).config.receipt).toEqual({ email: false });
+});

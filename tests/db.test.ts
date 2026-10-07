@@ -145,3 +145,16 @@ test("a database file from before surcharging gains the surcharge columns and ke
   // Opening it a second time changes nothing.
   expect(createDb(old).getPayment("pay_new")).toMatchObject({ surcharge: 62, surchargeRequestId: "req_2" });
 });
+
+test("a checkout stored before a setting existed is read with that setting's default", () => {
+  const db = createDb(":memory:");
+  // As an older version saved it: no links, no receipt switch, no order ID or PO number field.
+  const { redirects: _r, receipt: _e, ...older } = config() as any;
+  const { orderId: _o, poNumber: _p, ...fields } = older.fields;
+  db.insertCheckout("co_old", { ...older, fields } as any);
+  const read = db.getCheckout("co_old")!.config;
+  expect(read.redirects).toEqual({ successUrl: null, cancelUrl: null });
+  expect(read.receipt).toEqual({ email: false });
+  expect(read.fields).toMatchObject({ orderId: "off", poNumber: "off", email: "required" });
+  expect(db.listCheckouts()[0]!.config.redirects.cancelUrl).toBeNull();
+});
