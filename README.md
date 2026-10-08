@@ -61,7 +61,7 @@ bun run typecheck
 Open `http://localhost:3000`. The first page lists your checkouts, each with a miniature of its page, what it charges, and whether it is in Test or Live.
 
 1. Choose **New checkout** and pick a template: invoice payment, product order, donation or membership. The builder opens with the editor on the left and the real checkout page on the right.
-2. Edit it. There are six sections: what you're charging, what you collect, content, branding, payment options (Apple Pay and Google Pay, saving a card, and [surcharging](#surcharging)), and after payment (emailing a receipt, and where the customer goes next). In a line items checkout, **Add from Product Manager** picks a product from your gateway account, and its name and price then follow that product. The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
+2. Edit it. There are six sections: what you're charging, what you collect, content, branding, payment options (Apple Pay and Google Pay, saving a card, and [surcharging](#surcharging)), and after payment (emailing a receipt, where the customer goes next, and for a subscription, a link to a [subscription portal](#subscription-portals)). In a line items checkout, **Add from Product Manager** picks a product from your gateway account, and its name and price then follow that product. The preview changes as you type, and there is no save button: changes save on their own and the top bar says "Saved". If a value can't be saved, the top bar says "Fix the highlighted fields"; click it to go to the field.
 3. Click the name in the top bar to rename the checkout. The two icons in the middle of the bar switch the preview between a desktop window and a phone.
 4. Choose **Get link**. You get the checkout's address with a button to copy it, a button to open it in a new tab, and a QR code to scan with a phone. To pay from a phone on the same Wi-Fi, scan the code: there is no address to type. With the builder open on `localhost`, the code holds your computer's network address (the dialog shows it, with a button to copy it), while the link at the top stays the `localhost` one that works on this computer. If the computer has no network address, the dialog says "This code opens on this computer only." The checkout page and the receipt are served to any device. The builder is not: see [Who can reach what](#who-can-reach-what).
 5. Pay it with the test card below. The receipt has its own address, and it keeps working if you later delete the checkout.
@@ -151,6 +151,55 @@ The card fields and the wallet buttons are drawn by NMI's Payment Component (`@n
 
 Not tested here: a real wallet approval from start to finish. The buttons render and the page was driven with a stand-in approval, but no real Apple Pay or Google Pay payment has been run. Try one on the hosted address before showing it.
 
+## Subscription portals
+
+A subscription portal is a page where a subscriber manages their own subscription: sees their plan, switches plans, updates their card, cancels, and sees what they have paid. It is not a checkout, and nobody pays at it. It is built for API integrators who would otherwise have to write that interface themselves: one API call returns a private link for one subscriber.
+
+**Make one.** On the checkouts page, under **Subscription portals**, choose **New portal**. The editor works like a checkout's: settings on the left, the subscriber's page on the right with a made-up subscriber in it.
+
+- **What subscribers can do** has a switch for each action: switch plans, update their card, see billing history, and cancel. Under "Switch plans" you tick the plans a subscriber may move between, from the saved plans in your gateway account.
+- **Content** sets the headline, a description, and a link back to your own site.
+- **Branding** is the same as a checkout's.
+
+A portal is in Test or Live, like a checkout, and manages subscriptions in that account. Switching mode clears the plans you ticked, since they belong to the other account.
+
+**Get a subscriber's link.** A checkout has one link for everyone. A portal has one link per subscriber. In the editor, **Get link** asks for a subscription ID (or lets you pick from the account's subscriptions) and shows that subscriber's link. From code:
+
+```sh
+curl -X POST http://localhost:3000/api/portals/po_abc123/links \
+  -H "Content-Type: application/json" \
+  -d '{ "subscriptionId": "1234567890" }'
+```
+
+```json
+{ "id": "ml_8sK2", "url": "http://localhost:3000/m/3fQ...", "expiresAt": null }
+```
+
+- It works for any subscription in the account, however it was created.
+- The link is shown this once. Only a hash of it is stored, so keep it or ask for another.
+- `"expiresIn": 3600` (seconds, from a minute to a year) makes a link that stops working. Without it a link lasts until it is revoked with `DELETE /api/portals/:id/links/:linkId`.
+- A subscription ID the account does not have is a `422`.
+- Anyone who has the link can manage that subscription. There is no login.
+
+**Link a subscription checkout to a portal.** In a subscription checkout's **After payment** section, turn on **Let subscribers manage their subscription** (in the API: `"manage": { "portalId": "po_abc123" }`). Each new subscriber's receipt then carries a "Manage your subscription" link, made for them at payment.
+
+**What each action does at the gateway.**
+
+- **Switch plans** moves the subscription to one of the saved plans you offered. The next payment date stays where it was, so the new price starts from the next payment. There is no partial refund or catch-up charge.
+- **Update card** replaces the card on the subscription. Nothing is charged at that moment.
+- **Cancel** deletes the subscription at the gateway at once. It cannot be undone, and the gateway keeps no record of it, so this app remembers the cancellation and the page then says "You won't be charged again. Your plan runs until" the date the next payment was due.
+- **Billing history** lists the subscription's payments. For a subscription started on one of this app's checkout pages it includes the first payment, with a link to its receipt.
+
+The server checks every action against the portal's switches, so switching one off is a real refusal and not only a hidden button.
+
+### Known limits
+
+- **Card numbers pass through this server.** To update a card, the subscriber types the number and expiry into this page, and the server passes them to the gateway. They are held for that one request only: never stored, never logged, never sent back. This is a stopgap. On the checkout page, card numbers never reach this server at all, and the portal should move to the same Payment Component.
+- **Billing history from the gateway has not been seen against a real recurring charge.** It is built to NMI's Query API documentation (`subscription_id` on a transaction query). The test account has never run a recurring charge, so there was nothing for it to return. See `docs/gateway-notes.md`.
+- **A subscription can only move to a saved plan.** The gateway does not let a subscription's price be edited in place. A subscription started on a checkout page here has a one-off plan, so it can switch to a saved plan but not back.
+- **Nothing tells your system about a change.** After a subscriber switches or cancels, read the subscription from the gateway, or use the gateway's own recurring webhooks.
+- **No API tokens yet**, as with checkouts: the request above works from the builder's Developers tab but not from your own server.
+
 ## Surcharging
 
 A surcharge is a fee added to a credit card payment to cover the cost of accepting the card. A checkout adds one only when all of these hold:
@@ -234,6 +283,7 @@ Leave the `LIVE_*` keys out: they would be ignored.
 - Saving a card to the Customer Vault, and paying with a saved card.
 - Surcharging on live checkouts: one switch in the builder, a notice on the checkout before a card is entered, the card's own surcharge and new total once it is, a second check on the server at payment, and the surcharge on the receipt. To see it: a live checkout with the switch on, a credit card number typed in, and no payment unless you mean to charge a real card. See [Surcharging](#surcharging).
 - Subscriptions through NMI recurring billing: the first payment is charged at checkout and the schedule starts one interval later.
+- Subscription portals: a page where a subscriber switches plan, updates their card, cancels and sees their payments, reached by a private link made in the builder or by one API call. See [Subscription portals](#subscription-portals).
 - Declines keep what the customer typed. A payment whose outcome is unknown locks the form so it cannot be charged twice, and a repeated request for the same attempt is never charged again.
 - A receipt page that can be printed. It is a snapshot taken at payment time.
 - After payment: the gateway's own receipt emailed to the customer, a success link that replaces the receipt page, and a cancel link on the checkout.
@@ -245,6 +295,7 @@ Leave the `LIVE_*` keys out: they would be ignored.
 ## Not yet built
 
 - Surcharging on subscriptions.
+- In a subscription portal: tokenized card entry, a login, pausing, proration, and resubscribing after a cancel.
 - Apple Pay and Google Pay on subscriptions and on surcharging checkouts.
 - Refunds.
 - Products in currencies other than US dollars, and product images on the checkout page.
