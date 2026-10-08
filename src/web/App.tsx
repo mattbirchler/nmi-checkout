@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { PublicCheckout } from "../shared/public";
+import type { PublicPortal } from "../shared/portal";
+import { fetchPortal } from "./manage/api";
+import { ManagePage } from "./manage/ManagePage";
 import { fetchPublicCheckout } from "./checkout/api";
 import { CheckoutPage } from "./checkout/CheckoutPage";
 import { ReceiptPage } from "./checkout/ReceiptPage";
@@ -15,6 +18,7 @@ import { KeysWelcome } from "./merchant/keys/KeysWelcome";
 type Route =
   | { name: "checkout"; id: string }
   | { name: "receipt"; id: string }
+  | { name: "manage"; token: string }
   | { name: "home" }
   | { name: "builder"; id: string }
   | { name: "missing" };
@@ -28,6 +32,8 @@ function matchRoute(pathname: string): Route {
   if (receipt) return { name: "receipt", id: decode(receipt[1]!) };
   const checkout = pathname.match(/^\/c\/([^/]+)\/?$/);
   if (checkout) return { name: "checkout", id: decode(checkout[1]!) };
+  const manage = pathname.match(/^\/m\/([^/]+)\/?$/);
+  if (manage) return { name: "manage", token: decode(manage[1]!) };
   const builder = pathname.match(/^\/builder\/([^/]+)\/?$/);
   if (builder) return { name: "builder", id: decode(builder[1]!) };
   return pathname === "/" ? { name: "home" } : { name: "missing" };
@@ -71,6 +77,35 @@ function CheckoutRoute({ id }: { id: string }) {
   return <CheckoutPage checkout={checkout} />;
 }
 
+/** A subscriber's portal, opened by the private link in the address. */
+function ManageRoute({ token }: { token: string }) {
+  // undefined: loading. null: the link no longer works. "failed": it could not be asked, which another try may fix.
+  const [portal, setPortal] = useState<PublicPortal | null | "failed" | undefined>(undefined);
+  const [tries, setTries] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    setPortal(undefined);
+    fetchPortal(token).then(
+      (p) => { if (current) setPortal(p); },
+      () => { if (current) setPortal("failed"); },
+    );
+    return () => { current = false; };
+  }, [token, tries]);
+
+  if (portal === undefined) return <CheckoutSkeleton />;
+  if (portal === "failed") return <LoadFailed onRetry={() => setTries((n) => n + 1)} />;
+  if (portal === null) return (
+    <div className="notice-page">
+      <main className="notice-card">
+        <h1>This link no longer works</h1>
+        <p>Contact the business you subscribed with for a new one.</p>
+      </main>
+    </div>
+  );
+  return <ManagePage portal={portal} token={token} />;
+}
+
 const BackToCheckouts = () => (
   <a className="text-link" href="/" onClick={followLink}>Back to checkouts</a>
 );
@@ -108,6 +143,8 @@ export function App() {
       return <CheckoutRoute id={route.id} />;
     case "receipt":
       return <ReceiptPage checkoutId={route.id} paymentId={new URLSearchParams(location.search).get("payment")} />;
+    case "manage":
+      return <ManageRoute token={route.token} />;
     case "home":
       return <MerchantGate><HomePage /></MerchantGate>;
     case "builder":
