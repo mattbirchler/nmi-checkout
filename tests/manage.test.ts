@@ -162,3 +162,19 @@ test("a subscriber is slowed down after too many requests", async () => {
   for (let i = 0; i < 31; i++) last = (await fetch(`${s.url}/api/manage/${token}`)).status;
   expect(last).toBe(429);
 });
+
+test("a change the gateway made is reported as made, even when it cannot be read back", async () => {
+  const { token } = await open();
+  const transact = s.gateway.transact;
+  // The gateway takes the change, then stops answering.
+  s.gateway.transact = async (key, params) => { const r = await transact(key, params); s.gateway.subscriptionsDown = true; return r; };
+  const plan = await post(token, "plan", { planId: "silver" });
+  expect(plan.status).toBe(200);
+  expect(plan.body.subscription.plan).toEqual(SILVER);
+
+  s.gateway.subscriptionsDown = false;
+  const card = await post(token, "card", { number: "5431111111111111", expMonth: "11", expYear: "30" });
+  expect(card.status).toBe(200);
+  expect(card.body.subscription.card).toEqual({ brand: "mastercard", last4: "1111", exp: "1130" });
+  expect(JSON.stringify(card.body)).not.toContain("5431111111111111");
+});

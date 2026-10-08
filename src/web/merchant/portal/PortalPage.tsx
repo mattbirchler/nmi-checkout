@@ -100,7 +100,7 @@ export function PortalPage({ id }: { id: string }) {
   }, [mode]);
 
   // A change that has not reached the server yet would be lost with the page.
-  const unsaved = editor.saving === "saving";
+  const unsaved = editor.saving === "saving" || editor.saving === "failed";
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };

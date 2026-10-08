@@ -204,6 +204,11 @@ export function createDb(source: string | Database) {
       const r = db.query("SELECT * FROM portal_links WHERE id = ?").get(id);
       return r ? toLink(r) : null;
     },
+    /** Whether one of this workspace's own checkouts started the subscription. */
+    startedSubscription(workspaceId: string, subscriptionId: string): boolean {
+      return db.query(`SELECT 1 FROM payments p JOIN checkouts c ON c.id = p.checkout_id
+        WHERE p.subscription_id = ? AND c.workspace_id = ? LIMIT 1`).get(subscriptionId, workspaceId) !== null;
+    },
     getLinkByPayment(paymentId: string): LinkRow | null {
       const r = db.query("SELECT * FROM portal_links WHERE payment_id = ?").get(paymentId);
       return r ? toLink(r) : null;

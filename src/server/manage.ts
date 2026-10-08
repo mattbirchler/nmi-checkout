@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { checkCard } from "../shared/card";
-import type { Charge, Ended, PublicPortal, Subscription } from "../shared/portal";
+import type { Charge, Ended, Plan, PublicPortal, Subscription } from "../shared/portal";
 import type { Db, LinkRow, PortalRow } from "./db";
 import { GatewayUnreachable, type Gateway } from "./gateway";
 import type { Keys } from "./env";
 import type { Links } from "./portalLinks";
+import { brandOf } from "./subscriptions";
 
 /*
   What a subscriber can do with the link they hold. Every handler starts from the token alone: it finds the
@@ -64,11 +65,11 @@ export function createManage({ db, gateway, links, keysOf, now }: ManageDeps) {
     return charges.sort((a, b) => b.date.localeCompare(a.date));
   }
 
-  async function view(found: Found, known?: Subscription | null): Promise<PublicPortal> {
+  async function view(found: Found): Promise<PublicPortal> {
     const { link, portal, keys } = found;
     const ended = (): PublicPortal => ({ ...shell(portal), state: "ended", ended: link.ended });
     if (link.ended) return ended();
-    const subscription = known !== undefined ? known : await gateway.getSubscription(keys.securityKey, link.subscriptionId);
+    const subscription = await gateway.getSubscription(keys.securityKey, link.subscriptionId);
     if (!subscription) return ended();
     const offered = portal.config.actions.switchPlan ? portal.config.plans : [];
     const [plans, charges] = await Promise.all([
@@ -81,6 +82,25 @@ export function createManage({ db, gateway, links, keysOf, now }: ManageDeps) {
       plans: offered.flatMap((id) => plans.filter((p) => p.id === id)),
       history: charges,
     };
+  }
+
+  /**
+    The page after a change the gateway has made. If the gateway cannot then be read, the change still happened,
+    so the answer is the subscription as this server knows it now stands, not a failure the subscriber would
+    retry. Payments are left as "could not be loaded" until the next visit.
+  */
+  async function changed(found: Found, known: Subscription, plans: Plan[]): Promise<Answer> {
+    try {
+      return { status: 200, body: await view(found) };
+    } catch (e) {
+      if (!(e instanceof GatewayUnreachable)) throw e;
+      const offered = found.portal.config.actions.switchPlan ? found.portal.config.plans : [];
+      const body: PublicPortal = {
+        ...shell(found.portal), state: "active", subscription: known,
+        plans: offered.flatMap((id) => plans.filter((p) => p.id === id)), history: null,
+      };
+      return { status: 200, body };
+    }
   }
 
   /** Runs an action that needs a live subscription, turning the gateway being out of reach into one answer. */
@@ -118,10 +138,12 @@ export function createManage({ db, gateway, links, keysOf, now }: ManageDeps) {
       const planId = parsed.success ? parsed.data.planId : "";
       // Only a plan the portal lists and the account still has. The subscriber's own plan is no change.
       if (!found.portal.config.plans.includes(planId) || planId === sub.plan.id) return invalid("planId", "Choose one of the plans offered");
-      if (!(await gateway.listPlans(found.keys.securityKey)).some((p) => p.id === planId)) return invalid("planId", "This plan is no longer offered");
+      const plans = await gateway.listPlans(found.keys.securityKey);
+      const plan = plans.find((p) => p.id === planId);
+      if (!plan) return invalid("planId", "This plan is no longer offered");
       const r = await gateway.transact(found.keys.securityKey, { recurring: "update_subscription", subscription_id: sub.id, plan_id: planId });
       if (r.status !== "approved") return invalid("planId", "The plan could not be changed. Try again in a moment.");
-      return { status: 200, body: await view(found) };
+      return changed(found, { ...sub, plan }, plans);
     }),
 
     changeCard: (token: string, body: unknown) => act(token, (p) => p.config.actions.changeCard, async (found, sub) => {
@@ -133,7 +155,9 @@ export function createManage({ db, gateway, links, keysOf, now }: ManageDeps) {
       // own wording is not passed on either, since it can quote what it was sent.
       const r = await gateway.transact(found.keys.securityKey, { recurring: "update_subscription", subscription_id: sub.id, ccnumber: card.ccnumber, ccexp: card.ccexp });
       if (r.status !== "approved") return invalid("number", "This card could not be saved. Check the details and try again.");
-      return { status: 200, body: await view(found) };
+      // Only what a card's mask shows, should the gateway not answer when asked for the card it now holds.
+      const saved = { brand: brandOf(card.ccnumber), last4: card.ccnumber.slice(-4), exp: card.ccexp };
+      return changed(found, { ...sub, card: saved }, []);
     }),
 
     cancel: (token: string) => act(token, (p) => p.config.actions.cancel, async (found, sub) => {

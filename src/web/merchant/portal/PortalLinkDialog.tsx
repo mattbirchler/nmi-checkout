@@ -15,8 +15,8 @@ type Props = { open: boolean; portalId: string; portalName: string; mode: Mode; 
   which subscription and makes that subscriber's link. The link is shown here once and not kept.
 */
 export function PortalLinkDialog({ open, portalId, portalName, mode, onClose }: Props) {
-  // undefined: loading. null: the account's subscriptions could not be read.
-  const [subscriptions, setSubscriptions] = useState<Subscription[] | null | undefined>(undefined);
+  // undefined: loading. null: the account's subscriptions could not be read. "shared": a lent account, which lists none.
+  const [subscriptions, setSubscriptions] = useState<Subscription[] | "shared" | null | undefined>(undefined);
   const [id, setId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -30,7 +30,7 @@ export function PortalLinkDialog({ open, portalId, portalName, mode, onClose }: 
     let current = true;
     setSubscriptions(undefined); setId(""); setError(undefined); setLink(null);
     merchantApi.listSubscriptions(mode).then(
-      (r) => { if (current) setSubscriptions(r.available ? r.subscriptions : null); },
+      (r) => { if (current) setSubscriptions(r.available ? r.subscriptions : r.shared ? "shared" : null); },
       () => { if (current) setSubscriptions(null); },
     );
     return () => { current = false; };
@@ -73,6 +73,7 @@ export function PortalLinkDialog({ open, portalId, portalName, mode, onClose }: 
           <p className="share-note">Each subscriber has their own link. Enter the subscription it is for.</p>
           <TextField label="Subscription ID" value={id} onChange={(v) => { setId(v); setError(undefined); }} error={error} hint="From your gateway account, under Recurring." maxLength={40} />
           {subscriptions === undefined ? <p className="share-note" role="status">Loading this account's subscriptions</p>
+            : subscriptions === "shared" ? <p className="share-note">This demo shares one test account, so only a subscription started on one of your own checkouts can be given a link here.</p>
             : subscriptions === null ? <p className="share-note">This account's subscriptions could not be loaded. You can still enter an ID.</p>
             : subscriptions.length === 0 ? <p className="share-note">This account has no subscriptions yet. Pay a subscription checkout to make one.</p>
             : (

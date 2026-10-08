@@ -52,7 +52,7 @@ export type Deps = {
   /** Serve the builder's routes to callers on the network as well as to this machine. Off unless set. */
   allowRemoteBuilder?: boolean;
   /** The limits on the customer routes that use the merchant's keys. Left out, PAY_PER_MINUTE and QUOTES_PER_MINUTE. */
-  limits?: { pay: RateLimiter; quote: RateLimiter; keys?: RateLimiter; manage?: RateLimiter };
+  limits?: { pay: RateLimiter; quote: RateLimiter; keys?: RateLimiter; manage?: RateLimiter; links?: RateLimiter };
   /** The remembered vault lookups behind the checkout page's saved card. Left out, a cache of one minute. */
   vaultLookup?: VaultLookup;
   /** How long the checkout page waits for its saved card before it loads without one. */
@@ -67,6 +67,8 @@ export const PAY_PER_MINUTE = 10;
 export const QUOTES_PER_MINUTE = 30;
 /** A subscriber's page reads on load and after each change. Enough for a person, too few to guess a link. */
 export const MANAGE_PER_MINUTE = 30;
+/** Each link made is a call to the gateway and a row kept. Plenty for a builder, and for an integrator's server trying it out. */
+export const LINKS_PER_MINUTE = 60;
 /** Each save of a security key is a call to the gateway, and on a hosted server the first one makes a workspace. */
 export const KEY_SAVES_PER_MINUTE = 10;
 /** The most checkouts one hosted workspace may hold. */
@@ -318,6 +320,13 @@ export function createRoutes(deps: Deps) {
   const view = (req: Request, id: string, config: CheckoutConfig) =>
     ({ id, url: `${hosted?.origin ?? new URL(req.url).origin}/c/${id}`, config });
 
+  const linkLimit = limits.links ?? createRateLimiter({ limit: LINKS_PER_MINUTE, windowMs: 60_000, now });
+  /**
+    Whether a workspace is working on the account a hosted server lends. Every visitor shares that account, so
+    its subscriptions are not one visitor's to list or to hand out links for: only the ones their own checkouts
+    started. A workspace on its own keys has the whole of its own account.
+  */
+  const onLentAccount = (workspace: string, mode: Mode) => !!hosted && !workspaces.keysFor(workspace, mode);
   const manageLimit = limits.manage ?? createRateLimiter({ limit: MANAGE_PER_MINUTE, windowMs: 60_000, now });
   const manage = createManage({ db, gateway, links, keysOf, now });
   /** A subscriber route: limited per link and address, and guesses at tokens share one bucket per address. */
@@ -551,7 +560,10 @@ export function createRoutes(deps: Deps) {
         const parsed = parseConfig(whole.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
         const refused = portalRefusal(parsed.config, workspace);
-        if (refused) return refused;
+        // A portal that was fine when it was chosen and has since been deleted, or moved to the other mode, is
+        // dropped. Refusing would block every later save of a checkout for something its merchant did not touch.
+        if (refused && parsed.config.manage.portalId === row.config.manage.portalId) parsed.config.manage.portalId = null;
+        else if (refused) return refused;
         db.updateCheckout(row.id, parsed.config);
         return Response.json(view(req, row.id, parsed.config));
       }),
@@ -616,9 +628,12 @@ export function createRoutes(deps: Deps) {
           return Response.json({ errors: parsed.error.issues.map((i) => ({ field: i.path.join("."), message: i.message })) }, { status: 422 });
         const keys = keysOf(workspace, row.config.mode);
         if (!keys) return Response.json({ error: KEYS_REQUIRED }, { status: 401 });
+        if (!linkLimit.allow(workspace)) return Response.json({ error: TOO_MANY }, { status: 429 });
+        const theirs = !onLentAccount(workspace, row.config.mode) || db.startedSubscription(workspace, parsed.data.subscriptionId);
         try {
-          // A link to a subscription the account does not have would open a page that says it has ended.
-          if (!(await gateway.getSubscription(keys.securityKey, parsed.data.subscriptionId)))
+          // A link to a subscription the account does not have would open a page that says it has ended. One
+          // that is not this workspace's to manage is answered the same way.
+          if (!theirs || !(await gateway.getSubscription(keys.securityKey, parsed.data.subscriptionId)))
             return Response.json({ errors: [{ field: "subscriptionId", message: "The gateway has no subscription with this ID in this account." }] }, { status: 422 });
         } catch (e) {
           if (!(e instanceof GatewayUnreachable)) throw e;
@@ -656,6 +671,8 @@ export function createRoutes(deps: Deps) {
       GET: merchant(async (req: Request, workspace) => {
         const mode = modeOf(req);
         if (!mode) return Response.json({ error: "mode must be test or live" }, { status: 400 });
+        // On a lent account there is nothing to pick from: see onLentAccount.
+        if (onLentAccount(workspace, mode)) return Response.json({ available: false, shared: true, subscriptions: [] });
         const keys = keysOf(workspace, mode);
         try {
           return Response.json(keys ? { available: true, subscriptions: await gateway.listSubscriptions(keys.securityKey) } : { available: false, subscriptions: [] });
@@ -716,9 +733,11 @@ export function createRoutes(deps: Deps) {
           { ...deps, keysFor: (mode) => keysOf(workspaceId, mode) }, req.params.id!, body.value, ip,
           (config) => surchargeApplies({ config, workspaceId }), new Date(now()),
           (config) => current(config, workspaceId),
-          // A portal deleted since the checkout was saved leaves the payment as it is, without a link.
-          (portalId, subscriptionId, paymentId) => {
-            if (db.getPortal(portalId)?.workspaceId === workspaceId) links.create(portalId, subscriptionId, { paymentId });
+          // A portal deleted or moved to the other mode since the checkout was saved leaves the payment as it
+          // is, without a link: the link would open the subscription with the wrong account's keys.
+          (portalId, subscriptionId, paymentId, mode) => {
+            const portal = db.getPortal(portalId);
+            if (portal?.workspaceId === workspaceId && portal.config.mode === mode) links.create(portalId, subscriptionId, { paymentId });
           },
         );
         return Response.json(r.body, { status: r.status });

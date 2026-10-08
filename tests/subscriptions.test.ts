@@ -60,3 +60,10 @@ test("the brand is told from the masked number", () => {
   expect(brandOf("6xxxxxxxxxxx0009")).toBe("discover");
   expect(brandOf("")).toBeNull();
 });
+
+test("names the gateway escaped for XML are read back as they were typed", () => {
+  const xml = `<nm_response><plan><plan_id>ab</plan_id><plan_name>Gold &amp; Silver &lt;Plus&gt; &quot;A&quot; &apos;B&apos; &#38; &#x26;</plan_name><plan_amount>10.00</plan_amount><day_frequency>30</day_frequency></plan></nm_response>`;
+  expect(parsePlans(xml)[0]!.name).toBe(`Gold & Silver <Plus> "A" 'B' & &`);
+  // An escaped ampersand stays an ampersand: it is decoded once, not twice.
+  expect(parsePlans(xml.replace(/<plan_name>.*<\/plan_name>/, "<plan_name>&amp;lt;</plan_name>"))[0]!.name).toBe("&lt;");
+});

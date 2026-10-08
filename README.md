@@ -199,6 +199,7 @@ The server checks every action against the portal's switches, so switching one o
 - **A subscription can only move to a saved plan.** The gateway does not let a subscription's price be edited in place. A subscription started on a checkout page here has a one-off plan, so it can switch to a saved plan but not back.
 - **Nothing tells your system about a change.** After a subscriber switches or cancels, read the subscription from the gateway, or use the gateway's own recurring webhooks.
 - **No API tokens yet**, as with checkouts: the request above works from the builder's Developers tab but not from your own server.
+- **On a hosted server's shared test account, a visitor can only link their own subscriptions.** Every visitor without keys of their own works on the same lent test account, so the builder does not list that account's subscriptions there, and a link is only made for a subscription one of the visitor's own checkouts started. A workspace on its own keys can link any subscription in its account.
 
 ## Surcharging
 

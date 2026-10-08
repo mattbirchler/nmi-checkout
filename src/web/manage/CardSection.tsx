@@ -3,15 +3,10 @@ import { checkCard } from "../../shared/card";
 import type { PublicPortal } from "../../shared/portal";
 import { CardBrand, cardBrandName } from "../checkout/CardBrand";
 import { sendAction } from "./api";
-import { formatExp } from "./format";
+import { formatExp, shapeExp } from "./format";
 
 type Active = Extract<PublicPortal, { state: "active" }>;
 
-/** "MM / YY" as it is typed: digits only, with the slash put in after the month. */
-const shapeExp = (text: string): string => {
-  const d = text.replace(/\D/g, "").slice(0, 4);
-  return d.length > 2 ? `${d.slice(0, 2)} / ${d.slice(2)}` : d;
-};
 /** A card number in groups of four, as people read it off the card. */
 const shapeNumber = (text: string): string => text.replace(/\D/g, "").slice(0, 19).replace(/(.{4})(?=.)/g, "$1 ");
 

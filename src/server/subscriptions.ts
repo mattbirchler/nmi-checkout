@@ -5,7 +5,14 @@ import type { Charge, Plan, Subscription } from "../shared/portal";
   there and nothing else: a missing field is empty, never a guess.
 */
 
-const field = (xml: string, tag: string): string => xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1]?.trim() ?? "";
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+/** Text as it was before the gateway escaped it for XML. One pass, so "&amp;lt;" comes back as "&lt;". */
+const unescape = (text: string): string => text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi, (whole, dec, hex, name) => {
+  if (name) return NAMED[name.toLowerCase()]!;
+  const code = dec ? Number(dec) : parseInt(hex, 16);
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+});
+const field = (xml: string, tag: string): string => unescape(xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1]?.trim() ?? "");
 /** Each `<tag ...>...</tag>` block at any depth, in order. */
 const blocks = (xml: string, tag: string): string[] => xml.match(new RegExp(`<${tag}[ >][\\s\\S]*?</${tag}>`, "g")) ?? [];
 const cents = (amount: string): number => {

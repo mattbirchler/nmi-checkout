@@ -28,10 +28,11 @@ export function createLinks(db: Db, box: SecretBox, now: () => number = Date.now
       if (link.expiresAt && Date.parse(link.expiresAt) <= now()) return null;
       return link;
     },
-    /** The token of the link made when this payment started a subscription, for its receipt. */
+    /** The token of the link made when this payment started a subscription, for its receipt. Null once the link would no longer open anything. */
     tokenFor(paymentId: string): string | null {
       const link = db.getLinkByPayment(paymentId);
-      return link?.sealedToken && !link.revokedAt ? box.open(link.sealedToken) : null;
+      if (!link?.sealedToken || link.revokedAt || !db.getPortal(link.portalId)) return null;
+      return box.open(link.sealedToken);
     },
   };
 }

@@ -37,10 +37,10 @@ const NETWORK: SaveResult = { ok: false, network: true };
  * Saves the latest configuration a little after the merchant stops editing. Only the newest config is ever
  * waiting, and one save runs at a time: a config pushed during a save goes out as soon as that save answers.
  */
-export function createSaveQueue(save: (config: CheckoutConfig) => Promise<SaveResult>, opts: Options) {
+export function createSaveQueue<T = CheckoutConfig>(save: (config: T) => Promise<SaveResult>, opts: Options) {
   // Wrapped, not passed bare: a browser's clearTimeout throws when it is called as a method of another object.
   const timers: Timers = opts.timers ?? { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle) };
-  let waiting: CheckoutConfig | null = null;
+  let waiting: T | null = null;
   let timer: unknown = null;
   let inFlight: Promise<void> | null = null;
   let disposed = false;
@@ -64,7 +64,7 @@ export function createSaveQueue(save: (config: CheckoutConfig) => Promise<SaveRe
   };
 
   /** A save that throws is a save that never arrived. */
-  const attempt = (config: CheckoutConfig): Promise<SaveResult> => {
+  const attempt = (config: T): Promise<SaveResult> => {
     try { return save(config).catch(() => NETWORK); } catch { return Promise.resolve(NETWORK); }
   };
 
@@ -103,7 +103,7 @@ export function createSaveQueue(save: (config: CheckoutConfig) => Promise<SaveRe
   }
 
   return {
-    push(config: CheckoutConfig) {
+    push(config: T) {
       if (disposed || stopped) return;
       waiting = config;
       if (inFlight) return;

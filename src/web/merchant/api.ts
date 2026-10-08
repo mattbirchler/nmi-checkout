@@ -106,8 +106,8 @@ export const merchantApi = {
   async listPlans(mode: Mode): Promise<{ available: boolean; plans: Plan[] }> {
     return await (await expectOk(await fetch(`/api/plans?mode=${mode}`))).json() as { available: boolean; plans: Plan[] };
   },
-  async listSubscriptions(mode: Mode): Promise<{ available: boolean; subscriptions: Subscription[] }> {
-    return await (await expectOk(await fetch(`/api/subscriptions?mode=${mode}`))).json() as { available: boolean; subscriptions: Subscription[] };
+  async listSubscriptions(mode: Mode): Promise<{ available: boolean; shared?: boolean; subscriptions: Subscription[] }> {
+    return await (await expectOk(await fetch(`/api/subscriptions?mode=${mode}`))).json() as { available: boolean; shared?: boolean; subscriptions: Subscription[] };
   },
   async createLink(portalId: string, body: { subscriptionId: string; expiresIn?: number }):
     Promise<{ ok: true; link: { id: string; url: string; expiresAt: string | null } } | { ok: false; error: string }> {

@@ -1,5 +1,6 @@
 import { test, expect, afterEach } from "bun:test";
-import { startTestServer, json } from "./helpers";
+import { startTestServer, json, STUB_KEYS } from "./helpers";
+import { LINKS_PER_MINUTE } from "../src/server/app";
 import type { Subscription } from "../src/shared/portal";
 
 let s: ReturnType<typeof startTestServer>;
@@ -84,4 +85,43 @@ test("the builder can list the account's plans and subscriptions", async () => {
   s.gateway.subscriptionsDown = true;
   expect(await (await fetch(`${s.url}/api/subscriptions?mode=test`)).json()).toEqual({ available: false, subscriptions: [] });
   expect((await fetch(`${s.url}/api/plans`)).status).toBe(400);
+});
+
+const ORIGIN = "https://checkout.example";
+/** A first visit to a hosted server that lends its test account, and the cookie it was given. */
+async function visitHosted(): Promise<RequestInit> {
+  s = startTestServer({ hosted: { origin: ORIGIN }, keysFor: (mode) => mode === "test" ? STUB_KEYS : null });
+  const cookie = (await fetch(`${s.url}/api/account`)).headers.get("set-cookie")!.split(";")[0]!;
+  return { headers: { cookie } };
+}
+const as = (who: RequestInit, init: RequestInit): RequestInit => ({ ...init, headers: { ...init.headers, ...who.headers, origin: ORIGIN } });
+
+test("a visitor on the hosted server's lent account cannot see or take over its other subscriptions", async () => {
+  const me = await visitHosted();
+  s.gateway.subscriptions = [SUB];
+  expect(await (await fetch(`${s.url}/api/subscriptions?mode=test`, me)).json()).toEqual({ available: false, shared: true, subscriptions: [] });
+  const portal = await (await fetch(`${s.url}/api/portals`, as(me, json("POST", { name: "Members" })))).json() as any;
+  const res = await fetch(`${s.url}/api/portals/${portal.id}/links`, as(me, json("POST", { subscriptionId: SUB.id })));
+  expect(res.status).toBe(422);
+  expect(s.db.listLinks(portal.id)).toHaveLength(0);
+});
+
+test("on the lent account a visitor can still link a subscription their own checkout started", async () => {
+  const me = await visitHosted();
+  s.gateway.subscriptions = [SUB];
+  const portal = await (await fetch(`${s.url}/api/portals`, as(me, json("POST", { name: "Members" })))).json() as any;
+  const mine = (await (await fetch(`${s.url}/api/checkouts`, me)).json() as any).checkouts[0].id;
+  s.db.insertPayment({ id: "pay_mine", checkoutId: mine, attemptId: "a1", amount: 2900, cardBrand: null, cardLast4: null, totals: null, snapshot: null });
+  s.db.updatePayment("pay_mine", { status: "paid", subscriptionId: SUB.id });
+  const res = await fetch(`${s.url}/api/portals/${portal.id}/links`, as(me, json("POST", { subscriptionId: SUB.id })));
+  expect(res.status).toBe(201);
+});
+
+test("making links is limited per workspace", async () => {
+  s = startTestServer();
+  s.gateway.subscriptions = [SUB];
+  const { data } = await make();
+  const post = () => fetch(`${s.url}/api/portals/${data.id}/links`, json("POST", { subscriptionId: SUB.id }));
+  for (let i = 0; i < LINKS_PER_MINUTE; i++) expect((await post()).status).toBe(201);
+  expect((await post()).status).toBe(429);
 });
