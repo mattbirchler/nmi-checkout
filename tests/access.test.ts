@@ -36,6 +36,10 @@ const merchantRequests = (id: string): [string, string, RequestInit?][] => [
   ["templates", "/api/templates"],
   ["account", "/api/account"],
   ["account surcharge", "/api/account/surcharge?mode=test"],
+  ["portals", "/api/portals"],
+  ["create portal", "/api/portals", json("POST", { name: "Members" })],
+  ["plans", "/api/plans?mode=test"],
+  ["subscriptions", "/api/subscriptions?mode=test"],
   // Last, so the routes above still have a checkout to answer for.
   ["delete", `/api/checkouts/${id}`, { method: "DELETE" }],
 ];
