@@ -8,6 +8,7 @@ import { CheckoutPage } from "./checkout/CheckoutPage";
 import { ReceiptPage } from "./checkout/ReceiptPage";
 import { LoadFailed, Unavailable } from "./checkout/Unavailable";
 import { BuilderPage } from "./merchant/BuilderPage";
+import { PortalPage } from "./merchant/portal/PortalPage";
 import { HomePage } from "./merchant/HomePage";
 import { MerchantShell } from "./merchant/MerchantShell";
 import { followLink, usePathname } from "./navigate";
@@ -21,6 +22,7 @@ type Route =
   | { name: "manage"; token: string }
   | { name: "home" }
   | { name: "builder"; id: string }
+  | { name: "portal"; id: string }
   | { name: "missing" };
 
 function decode(segment: string): string {
@@ -36,6 +38,8 @@ function matchRoute(pathname: string): Route {
   if (manage) return { name: "manage", token: decode(manage[1]!) };
   const builder = pathname.match(/^\/builder\/([^/]+)\/?$/);
   if (builder) return { name: "builder", id: decode(builder[1]!) };
+  const portal = pathname.match(/^\/portal\/([^/]+)\/?$/);
+  if (portal) return { name: "portal", id: decode(portal[1]!) };
   return pathname === "/" ? { name: "home" } : { name: "missing" };
 }
 
@@ -150,6 +154,8 @@ export function App() {
     case "builder":
       // Keyed, so opening another checkout starts a fresh editor instead of carrying this one's state over.
       return <MerchantGate><BuilderPage key={route.id} id={route.id} /></MerchantGate>;
+    case "portal":
+      return <MerchantGate><PortalPage key={route.id} id={route.id} /></MerchantGate>;
     case "missing":
       return <MissingPage title="Page not found" text="There is nothing at this address." />;
   }

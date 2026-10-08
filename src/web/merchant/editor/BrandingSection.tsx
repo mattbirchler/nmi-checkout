@@ -4,7 +4,6 @@ import { pageColor, readableOn, themeVars } from "../../checkout/theme";
 import { useGoogleFont } from "../../checkout/useGoogleFont";
 import { contrastNote, couldBecomeHex, readHex } from "../color";
 import { LOGO_ACCEPT, logoVisibilityNote, readLogoFile, sampleLogo } from "../logo";
-import type { CheckoutEditor } from "../useCheckoutEditor";
 import { Field, Segmented, type Option } from "./controls";
 
 type Branding = CheckoutConfig["branding"];
@@ -22,9 +21,17 @@ const UploadIcon = () => (
   </svg>
 );
 
+type Branded = { branding: Branding };
+/** What the branding controls need of an editor. The checkout's editor and the portal's both fit. */
+export type BrandingEditor = {
+  config: Branded | null; validConfig: Branded | null;
+  update: (mutator: (draft: Branded) => void) => void;
+  errorFor: (path: string) => string | undefined;
+};
+
 const hasFiles = (e: { dataTransfer: DataTransfer | null }) => Boolean(e.dataTransfer?.types.includes("Files"));
 
-function LogoField({ editor }: { editor: CheckoutEditor }) {
+function LogoField({ editor }: { editor: BrandingEditor }) {
   const { logo } = editor.config!.branding;
   const shown = editor.validConfig!.branding;
   const [refusal, setRefusal] = useState<string>();
@@ -147,7 +154,7 @@ const CheckIcon = () => (
  * Swatches, the system's color picker and a box for a hex code, all showing the same color. Only a whole
  * color reaches the checkout: a code that is half typed waits, and one that can never be a color is marked.
  */
-function ColorField({ editor }: { editor: CheckoutEditor }) {
+function ColorField({ editor }: { editor: BrandingEditor }) {
   const draftColor = editor.config!.branding.color;
   // The last color that was valid. The swatches and the picker show it while the box holds something else.
   const shown = editor.validConfig!.branding;
@@ -322,7 +329,7 @@ const THEMES: Option<Branding["theme"]>[] = [
 /* ---------- The section ---------- */
 
 /** "Branding": the logo, color, type and shape that make the checkout the merchant's own. */
-export function BrandingSection({ editor }: { editor: CheckoutEditor }) {
+export function BrandingSection({ editor }: { editor: BrandingEditor }) {
   const branding = editor.config!.branding;
   const shown = editor.validConfig!.branding;
   const set = (mutate: (branding: Branding) => void) => editor.update((draft) => { mutate(draft.branding); });

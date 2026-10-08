@@ -63,7 +63,7 @@ function SaveState({ state, onFix }: { state: SaveStatus["state"]; onFix: () => 
 }
 
 const MODES: Option<CheckoutConfig["mode"]>[] = [{ value: "test", label: "Test" }, { value: "live", label: "Live" }];
-const DEVICES: Option<PreviewDevice>[] = [
+export const DEVICES: Option<PreviewDevice>[] = [
   { value: "desktop", label: "Desktop preview", icon: <DesktopIcon /> },
   { value: "phone", label: "Phone preview", icon: <PhoneIcon /> },
 ];
@@ -75,8 +75,10 @@ type LiveAnswer = "confirm" | "not-set-up" | "unknown";
  * Test or Live. Going live is never one click: the merchant is asked first, in plain words, because from then
  * on the link charges real cards. On an account that cannot take live payments yet it says so instead.
  */
-function ModeSwitch({ mode, account, onChange }: {
+export function ModeSwitch({ mode, account, onChange, what = "checkout" }: {
   mode: CheckoutConfig["mode"]; account: Account | null; onChange: (mode: CheckoutConfig["mode"]) => void;
+  /** What is being switched, as the dialog names it. */
+  what?: "checkout" | "portal";
 }) {
   const [asking, setAsking] = useState<LiveAnswer | null>(null);
   const ids = useId();
@@ -95,9 +97,11 @@ function ModeSwitch({ mode, account, onChange }: {
       <Dialog open={asking !== null} onClose={close} role="alertdialog" className="modal-small" labelledBy={`${ids}-title`} describedBy={`${ids}-text`}>
         {asking === "confirm" ? (
           <>
-            <h2 className="modal-title" id={`${ids}-title`}>Switch this checkout to Live?</h2>
+            <h2 className="modal-title" id={`${ids}-title`}>Switch this {what} to Live?</h2>
             <p className="modal-text" id={`${ids}-text`}>
-              Anyone who pays at its link will be charged real money. Test cards will stop working on it.
+              {what === "portal"
+                ? "It will then manage subscriptions in your live account, where changes and cancellations are real."
+                : "Anyone who pays at its link will be charged real money. Test cards will stop working on it."}
             </p>
             <div className="modal-actions">
               <button type="button" className="button" data-autofocus onClick={close}>Keep in Test</button>
@@ -111,7 +115,7 @@ function ModeSwitch({ mode, account, onChange }: {
             </h2>
             <p className="modal-text" id={`${ids}-text`}>
               {asking === "not-set-up"
-                ? "This checkout can take test payments in the meantime. Add your live API keys from the Checkouts page, under API keys, and you can switch it to Live here."
+                ? `This ${what} works on your test account in the meantime. Add your live API keys from the Checkouts page, under API keys, and you can switch it to Live here.`
                 : "We couldn't confirm that live payments are set up. Reload the page and try again."}
             </p>
             <div className="modal-actions">
@@ -324,7 +328,7 @@ function useLeaveGuard(editor: CheckoutEditor) {
 const BackToCheckouts = () => <a className="text-link" href="/" onClick={followLink}>Back to checkouts</a>;
 
 /** The builder's own frame: the bar across the top, then whatever fills the rest of the window. */
-function BuilderFrame({ title, lead, bar, gone, live, leaving, frameRef, onHome = followLink, children }: {
+export function BuilderFrame({ title, lead, bar, gone, live, leaving, frameRef, onHome = followLink, children }: {
   title: string; gone?: boolean; live?: boolean; frameRef?: Ref<HTMLDivElement>; children: ReactNode;
   /** The link home was clicked and the last change is being saved before the page is left. */
   leaving?: boolean;

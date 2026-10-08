@@ -22,7 +22,7 @@ export function describeAfter(config: CheckoutConfig): string {
  * never blocks the rest of the checkout from saving. Leaving the box completes "example.com/thanks" and hands
  * over whatever is there, so an address that will not do is refused where the merchant can see why.
  */
-function LinkField({ label, hint, placeholder, value, error, onChange }: {
+export function LinkField({ label, hint, placeholder, value, error, onChange }: {
   label: string; hint: string; placeholder: string; value: string | null; error?: string;
   onChange: (value: string | null) => void;
 }) {
