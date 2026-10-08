@@ -280,7 +280,7 @@ test("receipt has display data and no internal ids", async () => {
     lines: [{ label: "Invoice 7", amount: 2500 }],
   });
   expect(Object.keys(receipt).sort()).toEqual([
-    "amount", "branding", "cardBrand", "cardLast4", "checkoutId", "headline", "lines", "mode", "orderId", "paidAt",
+    "amount", "branding", "cardBrand", "cardLast4", "checkoutId", "headline", "lines", "manageUrl", "mode", "orderId", "paidAt",
     "paymentId", "poNumber", "shipping", "subscription", "subtotal", "surcharge", "surchargePercent", "tax", "thankYou", "transactionId",
   ]);
   expect(receipt).toMatchObject({ surcharge: 0, surchargePercent: null });
@@ -936,4 +936,53 @@ test("a subscription is filed under the customer's order ID too", async () => {
   await pay(id, base({ orderId: "ORD-77" }));
   expect(s.calls[0]!.orderid).toBe("ORD-77");
   expect(s.calls[1]).toMatchObject({ recurring: "add_subscription", orderid: "ORD-77" });
+});
+
+test("a subscription checkout that names a portal puts a manage link on the receipt", async () => {
+  const gateway = stubGateway([{ transactionId: "5001" }, { subscriptionId: "888" }]);
+  s = startTestServer({ gateway });
+  const portal = await (await fetch(`${s.url}/api/portals`, json("POST", { name: "Members" }))).json() as any;
+  const id = await checkout({ charge: { type: "subscription", amount: 2900, interval: "month" }, manage: { portalId: portal.id } });
+  const r = await pay(id, base());
+  expect(r.data.status).toBe("paid");
+  const receipt = await (await fetch(`${s.url}/api/payments/${r.data.paymentId}/receipt`)).json() as any;
+  expect(receipt.manageUrl).toMatch(/^\/m\/[A-Za-z0-9_-]{43}$/);
+  // The same link each time the receipt is opened.
+  expect((await (await fetch(`${s.url}/api/payments/${r.data.paymentId}/receipt`)).json() as any).manageUrl).toBe(receipt.manageUrl);
+
+  // The link opens that subscription, and its history has the first payment with its receipt.
+  gateway.subscriptions = [{
+    id: "888", plan: { id: "x", name: "", amount: 2900, every: { unit: "month", count: 1 }, payments: null },
+    nextChargeDate: "2026-11-08", completedPayments: 0, card: { brand: "visa", last4: "1111", exp: "1029" }, email: null,
+  }];
+  const page = await (await fetch(`${s.url}/api/manage/${receipt.manageUrl.slice(3)}`)).json() as any;
+  expect(page.state).toBe("active");
+  expect(page.history).toEqual([expect.objectContaining({ id: "5001", amount: 2900, status: "paid", receiptUrl: `/c/${id}/success?payment=${r.data.paymentId}` })]);
+});
+
+test("a checkout cannot name a portal that is not its own, and a one-time receipt has no manage link", async () => {
+  s = startTestServer();
+  const res = await fetch(`${s.url}/api/checkouts`, json("POST", { name: "Club", charge: { type: "subscription", amount: 2900, interval: "month" }, manage: { portalId: "po_nope" } }));
+  expect(res.status).toBe(422);
+  expect((await res.json() as any).errors).toEqual([{ field: "manage.portalId", message: "Choose one of your portals" }]);
+
+  // A portal in the other mode is not this checkout's either.
+  const live = await (await fetch(`${s.url}/api/portals`, json("POST", { name: "Live members", mode: "live" }))).json() as any;
+  const cross = await fetch(`${s.url}/api/checkouts`, json("POST", { name: "Club", charge: { type: "subscription", amount: 2900, interval: "month" }, manage: { portalId: live.id } }));
+  expect(cross.status).toBe(422);
+
+  const id = await checkout({ charge: { type: "fixed", amount: 2500 } });
+  const r = await pay(id, base());
+  expect((await (await fetch(`${s.url}/api/payments/${r.data.paymentId}/receipt`)).json() as any).manageUrl).toBeNull();
+});
+
+test("a portal deleted after the checkout was saved leaves the payment whole, without a link", async () => {
+  const gateway = stubGateway([{ transactionId: "5002" }, { subscriptionId: "889" }]);
+  s = startTestServer({ gateway });
+  const portal = await (await fetch(`${s.url}/api/portals`, json("POST", { name: "Members" }))).json() as any;
+  const id = await checkout({ charge: { type: "subscription", amount: 2900, interval: "month" }, manage: { portalId: portal.id } });
+  await fetch(`${s.url}/api/portals/${portal.id}`, { method: "DELETE" });
+  const r = await pay(id, base());
+  expect(r.data.status).toBe("paid");
+  expect((await (await fetch(`${s.url}/api/payments/${r.data.paymentId}/receipt`)).json() as any).manageUrl).toBeNull();
 });

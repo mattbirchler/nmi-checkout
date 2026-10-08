@@ -225,6 +225,15 @@ export function createRoutes(deps: Deps) {
     return filled.ok ? filled : { ok: false, response: Response.json({ errors: filled.errors }, { status: 422 }) };
   }
 
+  /** A checkout may name only a portal of its own workspace and mode. The refusal, or null when it may. */
+  const portalRefusal = (config: CheckoutConfig, workspace: string): Response | null => {
+    const id = config.manage.portalId;
+    if (!id) return null;
+    const portal = db.getPortal(id);
+    return portal && portal.workspaceId === workspace && portal.config.mode === config.mode ? null
+      : Response.json({ errors: [{ field: "manage.portalId", message: "Choose one of your portals" }] }, { status: 422 });
+  };
+
   /**
     Whose builder a request is for, or the refusal it gets. On a local server that is the one local workspace,
     and only for this machine: the server listens on every interface so a phone can open a checkout link, and
@@ -516,6 +525,8 @@ export function createRoutes(deps: Deps) {
         if (!whole.ok) return whole.response;
         const parsed = parseConfig(whole.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
+        const refused = portalRefusal(parsed.config, workspace);
+        if (refused) return refused;
         if (hosted && db.countCheckouts(workspace) >= HOSTED_CHECKOUT_LIMIT)
           return Response.json({ error: `A workspace holds at most ${HOSTED_CHECKOUT_LIMIT} checkouts. Delete one to make another.` }, { status: 409 });
         const id = newId("co");
@@ -539,6 +550,8 @@ export function createRoutes(deps: Deps) {
         if (!whole.ok) return whole.response;
         const parsed = parseConfig(whole.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
+        const refused = portalRefusal(parsed.config, workspace);
+        if (refused) return refused;
         db.updateCheckout(row.id, parsed.config);
         return Response.json(view(req, row.id, parsed.config));
       }),
@@ -703,6 +716,10 @@ export function createRoutes(deps: Deps) {
           { ...deps, keysFor: (mode) => keysOf(workspaceId, mode) }, req.params.id!, body.value, ip,
           (config) => surchargeApplies({ config, workspaceId }), new Date(now()),
           (config) => current(config, workspaceId),
+          // A portal deleted since the checkout was saved leaves the payment as it is, without a link.
+          (portalId, subscriptionId, paymentId) => {
+            if (db.getPortal(portalId)?.workspaceId === workspaceId) links.create(portalId, subscriptionId, { paymentId });
+          },
         );
         return Response.json(r.body, { status: r.status });
       },
@@ -762,6 +779,8 @@ export function createRoutes(deps: Deps) {
         // The stored totals are before any surcharge. A row without them has only the amount to go on.
         const base = p.amount - snapshot.surcharge;
         const totals = p.totals ?? { lines: [], subtotal: base, tax: 0, shipping: 0, total: base };
+        // The link made for this subscriber when the payment started their subscription, if the checkout has a portal.
+        const manageToken = p.subscriptionId ? links.tokenFor(p.id) : null;
         const receipt: Receipt = {
           paymentId: p.id, checkoutId: p.checkoutId, mode: snapshot.mode, amount: p.amount,
           cardBrand: p.cardBrand, cardLast4: p.cardLast4, transactionId: p.transactionId, paidAt: p.createdAt,
@@ -772,6 +791,7 @@ export function createRoutes(deps: Deps) {
           subscription: snapshot.interval
             ? { interval: snapshot.interval, nextBillingDate: p.nextBillingDate, setupFailed: Boolean(p.subscriptionError) }
             : null,
+          manageUrl: manageToken ? `/m/${manageToken}` : null,
         };
         return Response.json(receipt);
       },

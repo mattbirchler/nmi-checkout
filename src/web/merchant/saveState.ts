@@ -34,7 +34,7 @@ export type Place = "name" | "charge" | "fields" | "content" | "branding" | "pay
 
 const PLACES: Record<string, Place> = {
   name: "name", charge: "charge", fields: "fields", content: "content", branding: "branding",
-  customer: "payment", surcharge: "payment", wallets: "payment", redirects: "after", receipt: "after",
+  customer: "payment", surcharge: "payment", wallets: "payment", redirects: "after", receipt: "after", manage: "after",
 };
 
 /** Where the field behind a validation error is edited, from the error's path: "charge.items.0.name" is in "charge". */

@@ -143,6 +143,8 @@ export const checkoutConfigSchema = z.object({
   wallets: z.object({ applePay: z.boolean().default(true), googlePay: z.boolean().default(true) }).default({}),
   /** `email`: the gateway emails the customer its own receipt for the payment. */
   receipt: z.object({ email: z.boolean().default(false) }).default({}),
+  /** The subscription portal this checkout's subscribers manage their subscription in, when it has one. */
+  manage: z.object({ portalId: z.string().trim().max(40).nullable().default(null) }).default({}),
 }).superRefine((c, ctx) => {
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
@@ -158,6 +160,9 @@ export const checkoutConfigSchema = z.object({
   // A receipt has to be sent somewhere.
   if (c.receipt.email && c.fields.email !== "required")
     issue(["fields", "email"], "Emailing a receipt needs a required email address");
+
+  if (c.manage.portalId && c.charge.type !== "subscription")
+    issue(["manage", "portalId"], "Only a subscription checkout can link to a portal");
 
   // The same two limits the server applies when it computes what to charge.
   if (c.charge.type === "items") {

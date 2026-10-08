@@ -238,6 +238,8 @@ export async function handlePay(
   surchargeApplies: (config: CheckoutConfig) => Promise<boolean>, now: Date = new Date(),
   /** Brings the stored checkout up to date before it is charged: its linked items take Product Manager's current prices. */
   current: (config: CheckoutConfig) => Promise<CheckoutConfig> = async (config) => config,
+  /** Told when a payment has started a subscription on a checkout that names a portal, so its subscriber can be given a link. */
+  onSubscribed?: (portalId: string, subscriptionId: string, paymentId: string) => void,
 ): Promise<Result> {
   const { db, gateway } = deps;
   const row = db.getCheckout(checkoutId);
@@ -343,7 +345,10 @@ export async function handlePay(
       try {
         const sub = await gateway.transact(keys.securityKey,
           subscriptionParams(config.charge, config, body, sale.transactionId ?? "", paymentId, now));
-        if (sub.status === "approved") patch.subscriptionId = sub.subscriptionId;
+        if (sub.status === "approved") {
+          patch.subscriptionId = sub.subscriptionId;
+          if (sub.subscriptionId && config.manage.portalId) onSubscribed?.(config.manage.portalId, sub.subscriptionId, paymentId);
+        }
         else patch.subscriptionError = sub.text || "Subscription setup failed";
       } catch (e) {
         patch.subscriptionError = e instanceof Error ? e.message : "Subscription setup failed";

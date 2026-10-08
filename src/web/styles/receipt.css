@@ -264,6 +264,8 @@
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 :where(.receipt) .receipt-print svg { flex: none; color: var(--muted); }
+/* The way on to the subscriber's portal: the same shape as the print button, in the merchant's color. */
+:where(.receipt) .receipt-manage { color: var(--brand); text-decoration: none; }
 :where(.receipt) .receipt-print:hover { background: var(--surface); }
 :where(.receipt) .receipt-print:active { background: color-mix(in srgb, var(--border) 60%, var(--surface)); }
 :where(.receipt) .receipt-print:focus-visible { outline: 2px solid var(--focus-strong); outline-offset: 0; }
