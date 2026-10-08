@@ -1,0 +1,71 @@
+/* The subscriber's page. It sits inside .checkout, which gives it the layout, the theme and the summary panel. */
+:where(.manage) .manage-sections { display: grid; gap: var(--space-6); }
+:where(.manage) .manage-section { display: grid; gap: var(--space-3); }
+:where(.manage) .manage-section .section-title { margin: 0; }
+:where(.manage) .manage-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+:where(.manage) .manage-strong { margin: 0; font-weight: var(--weight-medium); color: var(--text); }
+:where(.manage) .manage-detail, :where(.manage) .manage-note { margin: 0; color: var(--muted); }
+:where(.manage) .manage-card { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+:where(.manage) .manage-card .card-brand { width: 30px; height: 20px; flex: none; }
+
+:where(.manage) .manage-button {
+  flex: none; height: 36px; padding: 0 var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--radius-button); background: var(--field-bg); color: var(--text);
+  font: inherit; font-weight: var(--weight-medium); cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+}
+:where(.manage) .manage-button:hover:not(:disabled) { border-color: var(--field-border-hover); }
+:where(.manage) .manage-button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 0; border-color: var(--brand); }
+:where(.manage) .manage-button:disabled { opacity: 0.6; cursor: default; }
+:where(.manage) .manage-button-primary { border-color: var(--brand); background: var(--brand); color: var(--on-brand); }
+:where(.manage) .manage-button-danger { border-color: var(--danger); background: var(--danger); color: #fff; }
+
+:where(.manage) .manage-panel {
+  display: grid; gap: var(--space-3); padding: var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+:where(.manage) .manage-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+:where(.manage) .manage-error { margin: 0; color: var(--danger); font-size: var(--text-label); }
+
+:where(.manage) .manage-choices { display: grid; gap: var(--space-2); }
+:where(.manage) .manage-choice {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--space-3);
+  padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--field-bg); cursor: pointer;
+}
+:where(.manage) .manage-choice[data-chosen] { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+:where(.manage) .manage-choice input { accent-color: var(--brand); }
+
+:where(.manage) .manage-fields { display: grid; grid-template-columns: minmax(0, 1fr) 8rem; gap: var(--space-3); align-items: start; }
+:where(.manage) .manage-field { display: grid; gap: var(--space-1); }
+:where(.manage) .manage-label { font-size: var(--text-label); font-weight: var(--weight-medium); }
+
+:where(.manage) .manage-history { display: grid; margin: 0; padding: 0; list-style: none; }
+:where(.manage) .manage-history-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 5.5rem 4rem; align-items: baseline; gap: var(--space-3);
+  padding: var(--space-2) 0; border-top: 1px solid var(--border);
+}
+:where(.manage) .manage-history-row:first-child { border-top: 0; }
+:where(.manage) .manage-figure { font-variant-numeric: tabular-nums; }
+:where(.manage) .manage-status { color: var(--muted); }
+:where(.manage) .manage-status[data-status="declined"] { color: var(--danger); }
+:where(.manage) .manage-link { color: var(--brand); text-underline-offset: 3px; }
+
+:where(.manage) .manage-cancel { margin: 0; }
+:where(.manage) .manage-quiet { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+:where(.manage) .manage-quiet:hover { color: var(--danger); }
+
+:where(.manage) .manage-summary { display: grid; gap: var(--space-1); margin-top: var(--space-5); }
+:where(.manage) .manage-summary-plan { margin: 0; opacity: 0.85; }
+:where(.manage) .manage-summary-price { margin: 0; font-size: var(--text-amount-sm); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+:where(.manage) .manage-summary-next { margin: 0; opacity: 0.85; }
+:where(.manage) .manage-return { margin: var(--space-6) 0 0; }
+:where(.manage) .manage-return a { color: inherit; text-underline-offset: 3px; }
+
+:where(.manage) .manage-ended { display: grid; gap: var(--space-2); }
+:where(.manage) .manage-ended-title { margin: 0; font-size: var(--text-title); }
+
+@media (max-width: 480px) {
+  :where(.manage) .manage-row { flex-direction: column; }
+  :where(.manage) .manage-fields { grid-template-columns: minmax(0, 1fr); }
+  :where(.manage) .manage-history-row { grid-template-columns: minmax(0, 1fr) auto; }
+}

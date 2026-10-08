@@ -10,7 +10,7 @@ const amountType = { invalid_type_error: "Enter an amount", required_error: "Ent
 const cents = z.number(amountType).int("Enter an amount in dollars and cents").min(0, "Enter an amount").max(99_999_999, "That amount is too large");
 /** An amount that is charged on its own, so it cannot be nothing. */
 const price = cents.min(1, "Enter an amount greater than zero");
-const text = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer`);
+export const text = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer`);
 
 export const isWebUrl = (value: string) => {
   try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
@@ -18,7 +18,7 @@ export const isWebUrl = (value: string) => {
 const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]/i;
 
 /** A link the merchant typed, or none. An emptied box is none. */
-const optionalLink = z.preprocess(
+export const optionalLink = z.preprocess(
   (v) => (typeof v === "string" && v.trim() === "" ? null : v),
   z.string().trim().max(500, "Use 500 characters or fewer").refine(isWebUrl, "Enter a link that starts with https://").nullable(),
 ).default(null);
@@ -106,7 +106,7 @@ const content = z.object({
   thankYou: text(500).default("Thank you. Your payment was received."),
 }).default({});
 
-const branding = z.object({
+export const branding = z.object({
   // An http(s) URL or an image data URL. Anything else (javascript:, data:text/html) could run code in the page.
   logo: z.string().max(700_000, "That image is too large. Use one under 400 KB.")
     .refine((v) => isWebUrl(v) || IMAGE_DATA_URL.test(v), "The logo must be an image")
@@ -143,6 +143,8 @@ export const checkoutConfigSchema = z.object({
   wallets: z.object({ applePay: z.boolean().default(true), googlePay: z.boolean().default(true) }).default({}),
   /** `email`: the gateway emails the customer its own receipt for the payment. */
   receipt: z.object({ email: z.boolean().default(false) }).default({}),
+  /** The subscription portal this checkout's subscribers manage their subscription in, when it has one. */
+  manage: z.object({ portalId: z.string().trim().max(40).nullable().default(null) }).default({}),
 }).superRefine((c, ctx) => {
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
@@ -158,6 +160,9 @@ export const checkoutConfigSchema = z.object({
   // A receipt has to be sent somewhere.
   if (c.receipt.email && c.fields.email !== "required")
     issue(["fields", "email"], "Emailing a receipt needs a required email address");
+
+  if (c.manage.portalId && c.charge.type !== "subscription")
+    issue(["manage", "portalId"], "Only a subscription checkout can link to a portal");
 
   // The same two limits the server applies when it computes what to charge.
   if (c.charge.type === "items") {

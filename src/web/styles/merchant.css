@@ -3524,3 +3524,83 @@
   padding: var(--space-5) 0 var(--space-2);
   color: var(--m-muted);
 }
+
+/* ---------- Subscription portals ---------- */
+
+/* On the checkouts page: the portals, listed apart from the checkouts. */
+:where(.merchant) .portals { margin-top: var(--space-7); }
+:where(.merchant) .group-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+:where(.merchant) .group-title { font-size: 17px; font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+:where(.merchant) .group-text { margin-top: 2px; color: var(--m-muted); font-size: var(--m-text-ui); }
+:where(.merchant) .portal-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius);
+  background: var(--m-panel);
+}
+:where(.merchant) .portal-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--m-border);
+}
+:where(.merchant) .portal-row:first-child { border-top: 0; }
+:where(.merchant) .portal-row-main { flex: 1; min-width: 0; }
+:where(.merchant) .portal-row-name { color: var(--m-text); font-weight: var(--weight-semibold); text-decoration: none; }
+:where(.merchant) .portal-row-name:hover { color: var(--m-accent); text-decoration: underline; text-underline-offset: 3px; }
+:where(.merchant) .portal-row-text { color: var(--m-muted); font-size: var(--m-text-ui); }
+:where(.merchant) .portal-row-confirm { display: flex; align-items: center; gap: var(--space-2); }
+@media (max-width: 720px) {
+  :where(.merchant) .portal-row { flex-wrap: wrap; }
+  :where(.merchant) .portal-row-main { flex-basis: 100%; }
+}
+
+/* In the portal editor: the account's plans, ticked to offer them. */
+:where(.merchant) .ed-plans { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--m-border); border-radius: var(--m-radius-control); }
+:where(.merchant) .ed-plan { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); font-size: var(--m-text-ui); cursor: pointer; }
+:where(.merchant) .ed-plan input { accent-color: var(--m-accent); }
+:where(.merchant) .ed-plan-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+:where(.merchant) .ed-plan-price { color: var(--m-muted); font-variant-numeric: tabular-nums; }
+
+/* "Get link" for a portal: which subscriber, then their link. */
+:where(.merchant) .portal-link { display: grid; gap: var(--space-4); }
+:where(.merchant) .portal-link-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+:where(.merchant) .portal-link .share-url { overflow-wrap: anywhere; }
+:where(.merchant) .portal-subs-title { margin-bottom: var(--space-2); color: var(--m-muted); font-size: var(--m-text-ui); }
+:where(.merchant) .portal-subs-list {
+  max-height: 208px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius-control);
+}
+:where(.merchant) .portal-sub {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-top: 1px solid var(--m-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+:where(.merchant) li:first-child > .portal-sub { border-top: 0; }
+:where(.merchant) .portal-sub:hover { background: var(--m-hover); }
+:where(.merchant) .portal-sub[aria-pressed="true"] { background: var(--m-accent-tint); }
+:where(.merchant) .portal-sub:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
+:where(.merchant) .portal-sub-plan { font-size: var(--m-text-ui); font-weight: var(--weight-medium); }
+:where(.merchant) .portal-sub-who { color: var(--m-muted); font-size: var(--m-text-sm); }

@@ -1,18 +1,23 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { CheckoutConfig } from "../../shared/config";
 import { toPublicCheckout, type SavedCard } from "../../shared/public";
 import { CheckoutPage } from "../checkout/CheckoutPage";
 import { frameFor, type PreviewDevice } from "./previewFrame";
 
 type Props = {
-  /** The last valid configuration. */
-  config: CheckoutConfig;
+  /** The last valid configuration of the checkout to show. Left out when `children` is the page. */
+  config?: CheckoutConfig;
   id: string;
   device: PreviewDevice;
   /** The card a returning customer would be offered, when the checkout names one. The vault ID itself never comes here. */
-  savedCard: SavedCard | null;
+  savedCard?: SavedCard | null;
   /** The most a credit card could be surcharged, as "3.00", when a customer of this checkout would be told so. */
-  surchargePercent: string | null;
+  surchargePercent?: string | null;
+  /** What the address bar shows after the host. Left out, the checkout's own address. */
+  address?: string;
+  /** Another page to show in the frame, in place of the checkout. `watch` is whatever it is drawn from. */
+  children?: ReactNode;
+  watch?: unknown;
 };
 
 /** How long the frame takes to change shape. The stylesheet's transition uses the same figure. */
@@ -39,12 +44,12 @@ const MoreIcon = () => (
  * The real checkout page, in a browser window or a phone. The page stays mounted while the configuration
  * and the device change, so anything typed into it while exploring is kept.
  */
-export function Preview({ config, id, device, savedCard, surchargePercent }: Props) {
+export function Preview({ config, id, device, savedCard = null, surchargePercent = null, address, children, watch }: Props) {
   const pane = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null);
   // With a rate, the page shows what a customer sees before a card is entered. A preview never asks for a quote.
   const checkout = useMemo(
-    () => toPublicCheckout(id, config, "preview", savedCard, surchargePercent === null ? null : { displayPercent: surchargePercent }),
+    () => config ? toPublicCheckout(id, config, "preview", savedCard, surchargePercent === null ? null : { displayPercent: surchargePercent }) : null,
     [id, config, savedCard, surchargePercent],
   );
 
@@ -87,7 +92,7 @@ export function Preview({ config, id, device, savedCard, surchargePercent }: Pro
     for (const child of Array.from(el.children)) observer.observe(child);
     return () => { el.removeEventListener("scroll", check); observer.disconnect(); };
     // Looked at again whenever the page could have grown or shrunk: an edit, the other device, a reshaped frame.
-  }, [box, config, device, reshaping]);
+  }, [box, config, watch, device, reshaping]);
 
   const frame = box ? frameFor(device, box) : null;
   const style = frame && {
@@ -107,12 +112,12 @@ export function Preview({ config, id, device, savedCard, surchargePercent }: Pro
             <span className="preview-dots"><i /><i /><i /></span>
             <span className="preview-address">
               <LockIcon />
-              <span className="preview-address-text">{location.host}/c/{id}</span>
+              <span className="preview-address-text">{location.host}{address ?? `/c/${id}`}</span>
             </span>
           </div>
           <div className="preview-screen" ref={screen}>
             {/* The page decides which card is selected when it opens, so a saved card arriving or leaving opens it afresh. */}
-            <CheckoutPage key={savedCard ? "returning" : "new"} checkout={checkout} preview />
+            {children ?? (checkout ? <CheckoutPage key={savedCard ? "returning" : "new"} checkout={checkout} preview /> : null)}
           </div>
           <div className="preview-home" aria-hidden="true" />
         </div>

@@ -73,4 +73,6 @@ export type Receipt = {
   /** The rate the surcharge was quoted at, as 2.49 for 2.49%. Null when there was none. */
   surchargePercent: number | null;
   subscription: { interval: "week" | "month" | "year"; nextBillingDate: string | null; setupFailed: boolean } | null;
+  /** Where this subscriber manages their subscription, when the checkout gave them a portal. A path on this site. */
+  manageUrl: string | null;
 };

@@ -149,6 +149,7 @@ function ReceiptView({ receipt }: { receipt: Receipt }) {
           )}
 
           <footer className="receipt-footer">
+            {receipt.manageUrl && <a className="receipt-print receipt-manage" href={receipt.manageUrl}>Manage your subscription</a>}
             <button type="button" className="receipt-print" onClick={() => window.print()}>
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                 <path d="M4.5 6V2.5h7V6M4.5 11.5h-1A1.5 1.5 0 0 1 2 10V7.5A1.5 1.5 0 0 1 3.5 6h9A1.5 1.5 0 0 1 14 7.5V10a1.5 1.5 0 0 1-1.5 1.5h-1M4.5 9.5h7v4h-7z" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />

@@ -2,14 +2,17 @@ import { parseConfig, type CheckoutConfig } from "../shared/config";
 import { toPublicCheckout, type PayResponse, type PublicCheckout, type Receipt, type SavedCard } from "../shared/public";
 import { z } from "zod";
 import { AmountError, computeTotals } from "../shared/amount";
-import { LOCAL_WORKSPACE, newId, type CheckoutRow, type Db, type ReceiptSnapshot } from "./db";
+import { LOCAL_WORKSPACE, newId, type CheckoutRow, type Db, type PortalRow, type ReceiptSnapshot } from "./db";
 import type { Gateway, VaultCustomer } from "./gateway";
 import type { Keys } from "./env";
 import { parsedTemplates } from "../shared/templates";
 import { handlePay, receiptSnapshot, serverSurcharge } from "./pay";
 import { cachedAccountLookup, type AccountSurcharge, type SurchargeClient } from "./surcharge";
 import { BUILDER_LOCAL_ONLY, KEYS_REQUIRED } from "../shared/access";
-import { createSecretBox } from "./secretBox";
+import { createSecretBox, type SecretBox } from "./secretBox";
+import { createLinks } from "./portalLinks";
+import { createManage } from "./manage";
+import { parsePortal, type PortalConfig } from "../shared/portal";
 import { createWorkspaces, type KeySummary, type Mode, type Workspaces } from "./workspaces";
 import { seedWorkspace } from "./seed";
 import { GatewayUnreachable } from "./gateway";
@@ -31,6 +34,8 @@ export type Deps = {
   db: Db; gateway: Gateway; surcharge: SurchargeClient; keysFor: (mode: "test" | "live") => Keys | null;
   /** The keys people saved, by workspace. Left out, a store over `db` that nothing else can read. */
   workspaces?: Workspaces;
+  /** Seals what must be read back later: saved keys, and the link a receipt shows. Left out, one nothing else can open. */
+  secretBox?: SecretBox;
   /**
     Set when the server is on the public internet, with the origin people reach it at. Each browser then has
     its own workspace (checkouts and any keys it saved, found by a cookie), and of the environment's keys only
@@ -47,7 +52,7 @@ export type Deps = {
   /** Serve the builder's routes to callers on the network as well as to this machine. Off unless set. */
   allowRemoteBuilder?: boolean;
   /** The limits on the customer routes that use the merchant's keys. Left out, PAY_PER_MINUTE and QUOTES_PER_MINUTE. */
-  limits?: { pay: RateLimiter; quote: RateLimiter; keys?: RateLimiter };
+  limits?: { pay: RateLimiter; quote: RateLimiter; keys?: RateLimiter; manage?: RateLimiter; links?: RateLimiter };
   /** The remembered vault lookups behind the checkout page's saved card. Left out, a cache of one minute. */
   vaultLookup?: VaultLookup;
   /** How long the checkout page waits for its saved card before it loads without one. */
@@ -60,6 +65,10 @@ export type Deps = {
 
 export const PAY_PER_MINUTE = 10;
 export const QUOTES_PER_MINUTE = 30;
+/** A subscriber's page reads on load and after each change. Enough for a person, too few to guess a link. */
+export const MANAGE_PER_MINUTE = 30;
+/** Each link made is a call to the gateway and a row kept. Plenty for a builder, and for an integrator's server trying it out. */
+export const LINKS_PER_MINUTE = 60;
 /** Each save of a security key is a call to the gateway, and on a hosted server the first one makes a workspace. */
 export const KEY_SAVES_PER_MINUTE = 10;
 /** The most checkouts one hosted workspace may hold. */
@@ -158,7 +167,9 @@ export function createRoutes(deps: Deps) {
     quote: createRateLimiter({ limit: QUOTES_PER_MINUTE, windowMs: 60_000, now }),
   };
   const keyLimit = limits.keys ?? createRateLimiter({ limit: KEY_SAVES_PER_MINUTE, windowMs: 60_000, now });
-  const workspaces = deps.workspaces ?? createWorkspaces(db, createSecretBox(crypto.randomUUID()));
+  const box = deps.secretBox ?? createSecretBox(crypto.randomUUID());
+  const workspaces = deps.workspaces ?? createWorkspaces(db, box);
+  const links = createLinks(db, box, now);
   /**
     The environment's keys as far as this server lends them out. A hosted server lends its test account to every
     visitor, so they can try the builder without keys of their own, and never its live account: real money only
@@ -216,6 +227,15 @@ export function createRoutes(deps: Deps) {
     return filled.ok ? filled : { ok: false, response: Response.json({ errors: filled.errors }, { status: 422 }) };
   }
 
+  /** A checkout may name only a portal of its own workspace and mode. The refusal, or null when it may. */
+  const portalRefusal = (config: CheckoutConfig, workspace: string): Response | null => {
+    const id = config.manage.portalId;
+    if (!id) return null;
+    const portal = db.getPortal(id);
+    return portal && portal.workspaceId === workspace && portal.config.mode === config.mode ? null
+      : Response.json({ errors: [{ field: "manage.portalId", message: "Choose one of your portals" }] }, { status: 422 });
+  };
+
   /**
     Whose builder a request is for, or the refusal it gets. On a local server that is the one local workspace,
     and only for this machine: the server listens on every interface so a phone can open a checkout link, and
@@ -253,6 +273,22 @@ export function createRoutes(deps: Deps) {
     const row = db.getCheckout(id);
     return row && row.workspaceId === workspace ? row : null;
   };
+  /** A portal, for the workspace that owns it. */
+  const ownedPortal = (workspace: string, id: string): PortalRow | null => {
+    const row = db.getPortal(id);
+    return row && row.workspaceId === workspace ? row : null;
+  };
+  const portalView = (id: string, config: PortalConfig) => ({ id, config });
+  const origin = (req: Request) => hosted?.origin ?? new URL(req.url).origin;
+  /** `?mode=` as the builder's lookups take it, or null for anything else. */
+  const modeOf = (req: Request): Mode | null => {
+    const modes = new URL(req.url).searchParams.getAll("mode");
+    return modes.length === 1 && (modes[0] === "test" || modes[0] === "live") ? modes[0] : null;
+  };
+  const linkSchema = z.object({
+    subscriptionId: z.string({ required_error: "Enter a subscription ID", invalid_type_error: "Enter a subscription ID" }).trim().min(1, "Enter a subscription ID").max(40),
+    expiresIn: z.number().int().min(60, "A link lasts at least a minute").max(60 * 60 * 24 * 365, "A link lasts at most a year").optional(),
+  });
 
   const summaryOf = (workspace: string | null, mode: Mode): KeySummary | null => workspace ? workspaces.summary(workspace, mode) : null;
   /** What the builder is told about the account: which modes can take payments and what is saved, never a secret key. */
@@ -283,6 +319,31 @@ export function createRoutes(deps: Deps) {
     limiter.allow(`${req.params.id}|${clientAddress(req, server) ?? "unknown"}`);
   const view = (req: Request, id: string, config: CheckoutConfig) =>
     ({ id, url: `${hosted?.origin ?? new URL(req.url).origin}/c/${id}`, config });
+
+  const linkLimit = limits.links ?? createRateLimiter({ limit: LINKS_PER_MINUTE, windowMs: 60_000, now });
+  /**
+    Whether a workspace is working on the account a hosted server lends. Every visitor shares that account, so
+    its subscriptions are not one visitor's to list or to hand out links for: only the ones their own checkouts
+    started. A workspace on its own keys has the whole of its own account.
+  */
+  const onLentAccount = (workspace: string, mode: Mode) => !!hosted && !workspaces.keysFor(workspace, mode);
+  const manageLimit = limits.manage ?? createRateLimiter({ limit: MANAGE_PER_MINUTE, windowMs: 60_000, now });
+  const manage = createManage({ db, gateway, links, keysOf, now });
+  /** A subscriber route: limited per link and address, and guesses at tokens share one bucket per address. */
+  const subscriber = (run: (token: string, body: unknown) => Promise<{ status: number; body: unknown }>, reads = true) =>
+    async (req: Req, server: Peer) => {
+      const token = req.params.token!;
+      if (!manageLimit.allow(`${manage.limitKey(token)}|${clientAddress(req, server) ?? "unknown"}`))
+        return Response.json({ error: TOO_MANY }, { status: 429 });
+      let value: unknown = {};
+      if (reads) {
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        value = body.value;
+      }
+      const answer = await run(token, value);
+      return Response.json(answer.body, { status: answer.status });
+    };
 
   const templates = parsedTemplates();
 
@@ -473,6 +534,8 @@ export function createRoutes(deps: Deps) {
         if (!whole.ok) return whole.response;
         const parsed = parseConfig(whole.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
+        const refused = portalRefusal(parsed.config, workspace);
+        if (refused) return refused;
         if (hosted && db.countCheckouts(workspace) >= HOSTED_CHECKOUT_LIMIT)
           return Response.json({ error: `A workspace holds at most ${HOSTED_CHECKOUT_LIMIT} checkouts. Delete one to make another.` }, { status: 409 });
         const id = newId("co");
@@ -496,11 +559,128 @@ export function createRoutes(deps: Deps) {
         if (!whole.ok) return whole.response;
         const parsed = parseConfig(whole.value);
         if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
+        const refused = portalRefusal(parsed.config, workspace);
+        // A portal that was fine when it was chosen and has since been deleted, or moved to the other mode, is
+        // dropped. Refusing would block every later save of a checkout for something its merchant did not touch.
+        if (refused && parsed.config.manage.portalId === row.config.manage.portalId) parsed.config.manage.portalId = null;
+        else if (refused) return refused;
         db.updateCheckout(row.id, parsed.config);
         return Response.json(view(req, row.id, parsed.config));
       }),
       DELETE: merchant((req: Req, workspace) =>
         owned(workspace, req.params.id!) && db.deleteCheckout(req.params.id!) ? new Response(null, { status: 204 }) : notFound()),
+    },
+
+    "/api/portals": {
+      GET: merchant((_req: Request, workspace) => Response.json({
+        portals: db.listPortals(workspace).map((p) => ({ ...portalView(p.id, p.config), createdAt: p.createdAt, updatedAt: p.updatedAt })),
+      })),
+      POST: merchant(async (req: Request, workspace) => {
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        const parsed = parsePortal(body.value);
+        if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
+        if (hosted && db.listPortals(workspace).length >= HOSTED_CHECKOUT_LIMIT)
+          return Response.json({ error: `A workspace holds at most ${HOSTED_CHECKOUT_LIMIT} portals. Delete one to make another.` }, { status: 409 });
+        const id = newId("po");
+        db.insertPortal(id, parsed.config, workspace);
+        return Response.json(portalView(id, parsed.config), { status: 201 });
+      }),
+    },
+
+    "/api/portals/:id": {
+      GET: merchant((req: Req, workspace) => {
+        const row = ownedPortal(workspace, req.params.id!);
+        return row ? Response.json(portalView(row.id, row.config)) : notFound();
+      }),
+      PATCH: merchant(async (req: Req, workspace) => {
+        const row = ownedPortal(workspace, req.params.id!);
+        if (!row) return notFound();
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        const parsed = parsePortal(deepMerge(row.config, body.value));
+        if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 422 });
+        db.updatePortal(row.id, parsed.config);
+        return Response.json(portalView(row.id, parsed.config));
+      }),
+      DELETE: merchant((req: Req, workspace) =>
+        ownedPortal(workspace, req.params.id!) && db.deletePortal(req.params.id!) ? new Response(null, { status: 204 }) : notFound()),
+    },
+
+    // A subscriber's private link. The answer to POST is the only time the link is shown: only its hash is kept.
+    "/api/portals/:id/links": {
+      GET: merchant((req: Req, workspace) => {
+        const row = ownedPortal(workspace, req.params.id!);
+        if (!row) return notFound();
+        return Response.json({
+          links: db.listLinks(row.id).map((l) => ({
+            id: l.id, subscriptionId: l.subscriptionId, createdAt: l.createdAt, expiresAt: l.expiresAt, revokedAt: l.revokedAt, ended: l.ended !== null,
+          })),
+        });
+      }),
+      POST: merchant(async (req: Req, workspace) => {
+        const row = ownedPortal(workspace, req.params.id!);
+        if (!row) return notFound();
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        const parsed = linkSchema.safeParse(body.value);
+        if (!parsed.success)
+          return Response.json({ errors: parsed.error.issues.map((i) => ({ field: i.path.join("."), message: i.message })) }, { status: 422 });
+        const keys = keysOf(workspace, row.config.mode);
+        if (!keys) return Response.json({ error: KEYS_REQUIRED }, { status: 401 });
+        if (!linkLimit.allow(workspace)) return Response.json({ error: TOO_MANY }, { status: 429 });
+        const theirs = !onLentAccount(workspace, row.config.mode) || db.startedSubscription(workspace, parsed.data.subscriptionId);
+        try {
+          // A link to a subscription the account does not have would open a page that says it has ended. One
+          // that is not this workspace's to manage is answered the same way.
+          if (!theirs || !(await gateway.getSubscription(keys.securityKey, parsed.data.subscriptionId)))
+            return Response.json({ errors: [{ field: "subscriptionId", message: "The gateway has no subscription with this ID in this account." }] }, { status: 422 });
+        } catch (e) {
+          if (!(e instanceof GatewayUnreachable)) throw e;
+          return Response.json({ error: "The gateway could not be reached to check this subscription. Try again in a moment." }, { status: 502 });
+        }
+        const made = links.create(row.id, parsed.data.subscriptionId, { expiresIn: parsed.data.expiresIn });
+        return Response.json({ id: made.id, url: `${origin(req)}/m/${made.token}`, expiresAt: made.expiresAt }, { status: 201 });
+      }),
+    },
+
+    "/api/portals/:id/links/:linkId": {
+      DELETE: merchant((req: Req, workspace) => {
+        const row = ownedPortal(workspace, req.params.id!);
+        const link = row ? db.getLink(req.params.linkId!) : null;
+        if (!link || link.portalId !== row!.id) return notFound();
+        return db.revokeLink(link.id, new Date(now()).toISOString()) ? new Response(null, { status: 204 }) : notFound();
+      }),
+    },
+
+    // For the builder's pickers. `available` is false when the mode has no keys or the gateway could not be asked.
+    "/api/plans": {
+      GET: merchant(async (req: Request, workspace) => {
+        const mode = modeOf(req);
+        if (!mode) return Response.json({ error: "mode must be test or live" }, { status: 400 });
+        const keys = keysOf(workspace, mode);
+        try {
+          return Response.json(keys ? { available: true, plans: await gateway.listPlans(keys.securityKey) } : { available: false, plans: [] });
+        } catch (e) {
+          if (!(e instanceof GatewayUnreachable)) throw e;
+          return Response.json({ available: false, plans: [] });
+        }
+      }),
+    },
+    "/api/subscriptions": {
+      GET: merchant(async (req: Request, workspace) => {
+        const mode = modeOf(req);
+        if (!mode) return Response.json({ error: "mode must be test or live" }, { status: 400 });
+        // On a lent account there is nothing to pick from: see onLentAccount.
+        if (onLentAccount(workspace, mode)) return Response.json({ available: false, shared: true, subscriptions: [] });
+        const keys = keysOf(workspace, mode);
+        try {
+          return Response.json(keys ? { available: true, subscriptions: await gateway.listSubscriptions(keys.securityKey) } : { available: false, subscriptions: [] });
+        } catch (e) {
+          if (!(e instanceof GatewayUnreachable)) throw e;
+          return Response.json({ available: false, subscriptions: [] });
+        }
+      }),
     },
 
     // ---- Customer routes: open to any caller that has the checkout's link. ----
@@ -553,6 +733,12 @@ export function createRoutes(deps: Deps) {
           { ...deps, keysFor: (mode) => keysOf(workspaceId, mode) }, req.params.id!, body.value, ip,
           (config) => surchargeApplies({ config, workspaceId }), new Date(now()),
           (config) => current(config, workspaceId),
+          // A portal deleted or moved to the other mode since the checkout was saved leaves the payment as it
+          // is, without a link: the link would open the subscription with the wrong account's keys.
+          (portalId, subscriptionId, paymentId, mode) => {
+            const portal = db.getPortal(portalId);
+            if (portal?.workspaceId === workspaceId && portal.config.mode === mode) links.create(portalId, subscriptionId, { paymentId });
+          },
         );
         return Response.json(r.body, { status: r.status });
       },
@@ -612,6 +798,8 @@ export function createRoutes(deps: Deps) {
         // The stored totals are before any surcharge. A row without them has only the amount to go on.
         const base = p.amount - snapshot.surcharge;
         const totals = p.totals ?? { lines: [], subtotal: base, tax: 0, shipping: 0, total: base };
+        // The link made for this subscriber when the payment started their subscription, if the checkout has a portal.
+        const manageToken = p.subscriptionId ? links.tokenFor(p.id) : null;
         const receipt: Receipt = {
           paymentId: p.id, checkoutId: p.checkoutId, mode: snapshot.mode, amount: p.amount,
           cardBrand: p.cardBrand, cardLast4: p.cardLast4, transactionId: p.transactionId, paidAt: p.createdAt,
@@ -622,9 +810,16 @@ export function createRoutes(deps: Deps) {
           subscription: snapshot.interval
             ? { interval: snapshot.interval, nextBillingDate: p.nextBillingDate, setupFailed: Boolean(p.subscriptionError) }
             : null,
+          manageUrl: manageToken ? `/m/${manageToken}` : null,
         };
         return Response.json(receipt);
       },
     },
+
+    // ---- Subscriber routes: open to whoever holds a subscription's private link. ----
+    "/api/manage/:token": { GET: subscriber((token) => manage.get(token), false) },
+    "/api/manage/:token/plan": { POST: subscriber((token, body) => manage.switchPlan(token, body)) },
+    "/api/manage/:token/card": { POST: subscriber((token, body) => manage.changeCard(token, body)) },
+    "/api/manage/:token/cancel": { POST: subscriber((token) => manage.cancel(token), false) },
   };
 }

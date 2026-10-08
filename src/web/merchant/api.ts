@@ -1,6 +1,7 @@
 import type { CheckoutConfig, FieldError } from "../../shared/config";
 import type { SavedCard } from "../../shared/public";
 import type { Product } from "../../shared/products";
+import type { Plan, PortalConfig, Subscription } from "../../shared/portal";
 import type { SurchargeAccount } from "./surchargeToggle";
 import { BUILDER_LOCAL_ONLY, KEYS_REQUIRED } from "../../shared/access";
 
@@ -32,6 +33,9 @@ export type ApiResponse = { status: number; statusText: string; body: unknown };
 export type PatchResult = { ok: true; config: CheckoutConfig } | { ok: false; errors: FieldError[] };
 
 const path = (id: string) => `/api/checkouts/${encodeURIComponent(id)}`;
+export type PortalView = { id: string; config: PortalConfig };
+export type PortalSummary = PortalView & { createdAt: string; updatedAt: string };
+const portalPath = (id: string) => `/api/portals/${encodeURIComponent(id)}`;
 
 const json = (method: string, body: unknown): RequestInit => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -81,6 +85,37 @@ async function expectOk(res: Response): Promise<Response> {
 const STATUS_TEXT: Record<number, string> = { 201: "Created", 400: "Bad Request", 422: "Unprocessable Entity" };
 
 export const merchantApi = {
+  async listPortals(): Promise<PortalSummary[]> {
+    return ((await (await expectOk(await fetch("/api/portals"))).json()) as { portals: PortalSummary[] }).portals;
+  },
+  async createPortal(body: unknown): Promise<PortalView> {
+    return await (await expectOk(await fetch("/api/portals", json("POST", body)))).json() as PortalView;
+  },
+  async getPortal(id: string): Promise<PortalView | null> {
+    const res = await fetch(portalPath(id));
+    return res.status === 404 ? null : await (await expectOk(res)).json() as PortalView;
+  },
+  async patchPortal(id: string, patch: unknown): Promise<{ ok: true; config: PortalConfig } | { ok: false; errors: FieldError[] }> {
+    const res = await fetch(portalPath(id), json("PATCH", patch));
+    if (res.status === 422) return { ok: false, errors: ((await res.json()) as { errors: FieldError[] }).errors };
+    return { ok: true, config: ((await (await expectOk(res)).json()) as PortalView).config };
+  },
+  async deletePortal(id: string): Promise<void> {
+    await expectOk(await fetch(portalPath(id), { method: "DELETE" }));
+  },
+  async listPlans(mode: Mode): Promise<{ available: boolean; plans: Plan[] }> {
+    return await (await expectOk(await fetch(`/api/plans?mode=${mode}`))).json() as { available: boolean; plans: Plan[] };
+  },
+  async listSubscriptions(mode: Mode): Promise<{ available: boolean; shared?: boolean; subscriptions: Subscription[] }> {
+    return await (await expectOk(await fetch(`/api/subscriptions?mode=${mode}`))).json() as { available: boolean; shared?: boolean; subscriptions: Subscription[] };
+  },
+  async createLink(portalId: string, body: { subscriptionId: string; expiresIn?: number }):
+    Promise<{ ok: true; link: { id: string; url: string; expiresAt: string | null } } | { ok: false; error: string }> {
+    const res = await fetch(`${portalPath(portalId)}/links`, json("POST", body));
+    const data = await res.json().catch(() => ({})) as any;
+    return res.ok ? { ok: true, link: data } : { ok: false, error: data.errors?.[0]?.message ?? data.error ?? "The link could not be made. Try again." };
+  },
+
   async listCheckouts(): Promise<CheckoutSummary[]> {
     const res = await expectOk(await fetch("/api/checkouts"));
     return (await res.json()).checkouts;

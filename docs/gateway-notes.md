@@ -26,6 +26,20 @@ The probe sends `type=sale`, `customer_vault_id`, `stored_credential_indicator=u
 ## Subscription from a prior sale
 The probe sends `recurring=add_subscription`, `source_transaction_id` (from check 1), `plan_payments=0`, `plan_amount=10.00`, monthly frequency params and `start_date` one month out. Result: approved, 100, `Subscription added`. The raw response has no `subscription_id` field; the subscription ID is in `transactionid`. The client maps this (for `recurring=add_subscription` requests, `subscriptionId` falls back to `transactionid`), so the probe prints a non-null `subscriptionId`, equal to the `transactionId`. Confirmed earlier with the Query API (`report_type=recurring`): the subscription exists with that ID, 10.00, until canceled, monthly, next charge one month out. The alternative form with `customer_vault_id` in place of `source_transaction_id` also works and returns the same shape.
 
+## Subscriptions (for the subscription portal)
+Checked on the test account on 2026-10-08. No keys recorded here.
+
+- **One subscription:** `query.php` with `report_type=recurring&subscription_id=`. The answer has a `<subscription>` holding a nested `<plan>` (`plan_id`, `plan_name`, `plan_amount`, `plan_payments`, and either `day_frequency` or `month_frequency` with `day_of_month`), then `next_charge_date` (YYYY-MM-DD), `completed_payments`, `attempted_payments`, the billing name and `email` when they were sent at signup, and `cc_number` (masked as `4xxxxxxxxxxx1111`), `cc_exp` (MMYY) and `cc_bin`. There is no card type field: the brand is told from the mask's first digit.
+- **An unknown ID returns an empty `<nm_response>`.** So does a cancelled or finished subscription. There is no status field, and the three cannot be told apart.
+- **Saved plans:** `report_type=recurring_plans`. `plan_payments` is spelled `until_cancelled` here and `until_canceled` in the subscription report.
+- **A plan made by `add_subscription` with plan fields** (how this app's checkouts make them) has a numeric `plan_id` and an empty `plan_name`.
+- **Switch plan:** `transact.php` with `recurring=update_subscription`, `subscription_id` and `plan_id`. The amount and frequency change and `next_charge_date` stays. Confirmed from a one-off plan to a saved plan, and between saved plans.
+- **Editing the price in place does nothing.** `update_subscription` with `plan_amount` and frequency fields answers "Subscription Updated" and leaves the subscription as it was.
+- **Change card:** `update_subscription` with `ccnumber` and `ccexp`. The new card shows on the next read. Nothing is charged and the card is not verified. Not tried with a Payment Component `payment_token`.
+- **Cancel:** `recurring=delete_subscription` answers "Recurring Transaction Deleted". The subscription is then gone from the recurring report.
+- **A subscription's payments:** the Query API reference documents `subscription_id` on a transaction query ("will return all transactions associated with this subscription"), and passing the subscription ID as `transaction_id`. Both are accepted and both returned an empty list for every subscription on the account, with and without a wide date range. None of the account's 401 transactions has `source=recurring`, so no recurring charge has ever been recorded on it. The portal's billing history follows the documentation and has not been seen against a real charge. Three test subscriptions were due on 11, 13 and 15 October 2026: if the test account runs recurring billing, the query can be checked against one of them.
+- **The first payment of a checkout's subscription is not attached to it.** It is a sale made before the subscription exists, so it would not come back under `subscription_id`. The portal adds it from this app's own record.
+
 ## Payment Component integration notes
 Observed in Chromium on 2026-10-07 with `@nmipayments/nmi-pay-react` 1.1.1 against the test tokenization key. No keys recorded here.
 

@@ -3,6 +3,7 @@ import { createDb, type Db } from "../src/server/db";
 import { computeTotals } from "../src/shared/amount";
 import { GatewayUnreachable, type Gateway, type GatewayResult } from "../src/server/gateway";
 import type { Product } from "../src/shared/products";
+import type { Charge, Plan, Subscription } from "../src/shared/portal";
 import type { AccountSurcharge, QuoteInput, SurchargeClient, SurchargeQuote } from "../src/server/surcharge";
 
 const approved: GatewayResult = {
@@ -17,7 +18,17 @@ export function stubGateway(results: Partial<GatewayResult>[] = []) {
     calls,
     async transact(_key: string, params: Record<string, string>) {
       calls.push(params);
-      return { ...approved, ...(queue.shift() ?? {}) };
+      const result = { ...approved, ...(queue.shift() ?? {}) };
+      // An approved change to a subscription shows in what the gateway then reports, as the real one's does.
+      const sub = gateway.subscriptions.find((x) => x.id === params.subscription_id);
+      if (result.status === "approved" && sub) {
+        if (params.recurring === "delete_subscription") gateway.subscriptions = gateway.subscriptions.filter((x) => x !== sub);
+        const plan = gateway.plans.find((x) => x.id === params.plan_id);
+        if (params.recurring === "update_subscription" && plan) sub.plan = plan;
+        if (params.recurring === "update_subscription" && params.ccnumber)
+          sub.card = { brand: params.ccnumber.startsWith("5") ? "mastercard" : "visa", last4: params.ccnumber.slice(-4), exp: params.ccexp ?? null };
+      }
+      return result;
     },
     async checkKey(key: string) { return !key.startsWith("wrong"); },
     products: [
@@ -32,11 +43,35 @@ export function stubGateway(results: Partial<GatewayResult>[] = []) {
       if (gateway.productsDown) throw new GatewayUnreachable("down");
       return gateway.products;
     },
+    subscriptions: [] as Subscription[],
+    plans: [] as Plan[],
+    charges: {} as Record<string, Charge[]>,
+    subscriptionsDown: false,
+    chargesDown: false,
+    async getSubscription(_key: string, id: string) {
+      if (gateway.subscriptionsDown) throw new GatewayUnreachable("down");
+      return gateway.subscriptions.find((s) => s.id === id) ?? null;
+    },
+    async listSubscriptions(_key: string) {
+      if (gateway.subscriptionsDown) throw new GatewayUnreachable("down");
+      return gateway.subscriptions;
+    },
+    async listPlans(_key: string) {
+      if (gateway.subscriptionsDown) throw new GatewayUnreachable("down");
+      return gateway.plans;
+    },
+    async listCharges(_key: string, id: string) {
+      if (gateway.chargesDown) throw new GatewayUnreachable("down");
+      return gateway.charges[id] ?? [];
+    },
     async getVaultCustomer(_key: string, vaultId: string) {
       return vaultId === "vault_ok" ? { brand: "visa", last4: "1111", exp: "1029", bin: "411111" } : null;
     },
   };
-  return gateway as Gateway & { calls: Record<string, string>[]; products: Product[]; productCalls: number; productsDown: boolean };
+  return gateway as Gateway & {
+    calls: Record<string, string>[]; products: Product[]; productCalls: number; productsDown: boolean;
+    subscriptions: Subscription[]; plans: Plan[]; charges: Record<string, Charge[]>; subscriptionsDown: boolean; chargesDown: boolean;
+  };
 }
 
 /** Distinctive values, so a test can search a response for a leaked key. */

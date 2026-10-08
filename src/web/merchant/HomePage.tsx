@@ -6,6 +6,7 @@ import { BuilderUnavailable } from "./BuilderUnavailable";
 import { CheckoutThumb } from "./CheckoutThumb";
 import { describeCharge, describeEdited } from "./describe";
 import { MerchantShell } from "./MerchantShell";
+import { PortalList } from "./portal/PortalList";
 import { TemplatePicker } from "./TemplatePicker";
 
 const icon = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true } as const;
@@ -322,6 +323,7 @@ export function HomePage() {
             ))}
           </ul>
         )}
+        {Array.isArray(checkouts) ? <PortalList now={now} onSay={say} /> : null}
       </div>
 
       <TemplatePicker open={picking} onClose={() => setPicking(false)} />

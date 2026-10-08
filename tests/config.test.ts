@@ -209,3 +209,11 @@ test("emailing a receipt needs a required email address", () => {
     if (!r.ok) expect(r.errors).toEqual([{ field: "fields.email", message: "Emailing a receipt needs a required email address" }]);
   }
 });
+
+test("a portal can be named only on a subscription checkout", () => {
+  const sub = { name: "M", charge: { type: "subscription", amount: 2900, interval: "month" }, manage: { portalId: "po_1" } };
+  expect(parseConfig(sub)).toMatchObject({ ok: true, config: { manage: { portalId: "po_1" } } });
+  expect(parseConfig({ name: "M", charge: { type: "fixed", amount: 100 } })).toMatchObject({ ok: true, config: { manage: { portalId: null } } });
+  const fixed = parseConfig({ name: "M", charge: { type: "fixed", amount: 100 }, manage: { portalId: "po_1" } });
+  expect(fixed.ok ? [] : fixed.errors).toEqual([{ field: "manage.portalId", message: "Only a subscription checkout can link to a portal" }]);
+});

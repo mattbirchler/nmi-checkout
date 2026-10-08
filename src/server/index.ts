@@ -22,10 +22,12 @@ for (const warning of hosting.warnings) console.warn(warning);
 const hosted = hosting.origin ? { origin: hosting.origin, clientIpHeader: hosting.clientIpHeader } : undefined;
 
 mkdirSync(hosting.dataDir, { recursive: true });
+// One box for everything the server seals: saved keys, and the link a receipt shows.
+const box = createSecretBox(hosting.secret ?? localSecret(join(hosting.dataDir, "keys.secret")));
 const db = createDb(join(hosting.dataDir, "checkout.sqlite"));
 const deps = {
   db, gateway: createGateway(), surcharge: createSurchargeClient(), keysFor, hosted,
-  workspaces: createWorkspaces(db, createSecretBox(hosting.secret ?? localSecret(join(hosting.dataDir, "keys.secret")))),
+  workspaces: createWorkspaces(db, box), secretBox: box,
   // The builder answers only this machine unless this is set. See "Who can reach what" in the README.
   allowRemoteBuilder: process.env.ALLOW_REMOTE_BUILDER === "1",
   // Read on each request, so a network joined after the server started is found. `server` exists by then.
