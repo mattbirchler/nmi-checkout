@@ -53,7 +53,7 @@ export const TEMPLATES: Template[] = [
     description: "Let supporters choose how much to give, with suggested amounts.",
     config: {
       charge: { type: "custom", minimum: 500, presets: [2500, 5000, 10000], description: "Autumn program fund" },
-      fields: { billingAddress: "optional", custom: [{ id: "dedication", label: "Dedication", type: "text" }] },
+      fields: { custom: [{ id: "dedication", label: "Dedication", type: "text" }] },
       content: {
         headline: "Riverbend Arts Collective", description: "Your gift funds free workshops for local students.",
         blocks: [{ id: "tax", text: "Riverbend Arts Collective is a registered nonprofit. Donations are tax deductible." }],
@@ -69,7 +69,6 @@ export const TEMPLATES: Template[] = [
     description: "Charge a recurring fee for a membership or subscription.",
     config: {
       charge: { type: "subscription", amount: 2900, interval: "month", description: "Studio membership" },
-      fields: { phone: "required" },
       content: {
         headline: "Northside Climbing", description: "Unlimited access, cancel any time.",
         consents: [{ id: "waiver", label: "I have read and accept the liability waiver", required: true }],
