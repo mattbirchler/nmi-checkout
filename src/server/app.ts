@@ -11,6 +11,7 @@ import { cachedAccountLookup, type AccountSurcharge, type SurchargeClient } from
 import { BUILDER_LOCAL_ONLY, KEYS_REQUIRED } from "../shared/access";
 import { createSecretBox, type SecretBox } from "./secretBox";
 import { createLinks } from "./portalLinks";
+import { createManage } from "./manage";
 import { parsePortal, type PortalConfig } from "../shared/portal";
 import { createWorkspaces, type KeySummary, type Mode, type Workspaces } from "./workspaces";
 import { seedWorkspace } from "./seed";
@@ -51,7 +52,7 @@ export type Deps = {
   /** Serve the builder's routes to callers on the network as well as to this machine. Off unless set. */
   allowRemoteBuilder?: boolean;
   /** The limits on the customer routes that use the merchant's keys. Left out, PAY_PER_MINUTE and QUOTES_PER_MINUTE. */
-  limits?: { pay: RateLimiter; quote: RateLimiter; keys?: RateLimiter };
+  limits?: { pay: RateLimiter; quote: RateLimiter; keys?: RateLimiter; manage?: RateLimiter };
   /** The remembered vault lookups behind the checkout page's saved card. Left out, a cache of one minute. */
   vaultLookup?: VaultLookup;
   /** How long the checkout page waits for its saved card before it loads without one. */
@@ -64,6 +65,8 @@ export type Deps = {
 
 export const PAY_PER_MINUTE = 10;
 export const QUOTES_PER_MINUTE = 30;
+/** A subscriber's page reads on load and after each change. Enough for a person, too few to guess a link. */
+export const MANAGE_PER_MINUTE = 30;
 /** Each save of a security key is a call to the gateway, and on a hosted server the first one makes a workspace. */
 export const KEY_SAVES_PER_MINUTE = 10;
 /** The most checkouts one hosted workspace may hold. */
@@ -305,6 +308,24 @@ export function createRoutes(deps: Deps) {
     limiter.allow(`${req.params.id}|${clientAddress(req, server) ?? "unknown"}`);
   const view = (req: Request, id: string, config: CheckoutConfig) =>
     ({ id, url: `${hosted?.origin ?? new URL(req.url).origin}/c/${id}`, config });
+
+  const manageLimit = limits.manage ?? createRateLimiter({ limit: MANAGE_PER_MINUTE, windowMs: 60_000, now });
+  const manage = createManage({ db, gateway, links, keysOf, now });
+  /** A subscriber route: limited per link and address, and guesses at tokens share one bucket per address. */
+  const subscriber = (run: (token: string, body: unknown) => Promise<{ status: number; body: unknown }>, reads = true) =>
+    async (req: Req, server: Peer) => {
+      const token = req.params.token!;
+      if (!manageLimit.allow(`${manage.limitKey(token)}|${clientAddress(req, server) ?? "unknown"}`))
+        return Response.json({ error: TOO_MANY }, { status: 429 });
+      let value: unknown = {};
+      if (reads) {
+        const body = await readJson(req);
+        if (!body.ok) return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        value = body.value;
+      }
+      const answer = await run(token, value);
+      return Response.json(answer.body, { status: answer.status });
+    };
 
   const templates = parsedTemplates();
 
@@ -755,5 +776,11 @@ export function createRoutes(deps: Deps) {
         return Response.json(receipt);
       },
     },
+
+    // ---- Subscriber routes: open to whoever holds a subscription's private link. ----
+    "/api/manage/:token": { GET: subscriber((token) => manage.get(token), false) },
+    "/api/manage/:token/plan": { POST: subscriber((token, body) => manage.switchPlan(token, body)) },
+    "/api/manage/:token/card": { POST: subscriber((token, body) => manage.changeCard(token, body)) },
+    "/api/manage/:token/cancel": { POST: subscriber((token) => manage.cancel(token), false) },
   };
 }

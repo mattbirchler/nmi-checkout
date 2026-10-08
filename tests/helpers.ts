@@ -18,7 +18,17 @@ export function stubGateway(results: Partial<GatewayResult>[] = []) {
     calls,
     async transact(_key: string, params: Record<string, string>) {
       calls.push(params);
-      return { ...approved, ...(queue.shift() ?? {}) };
+      const result = { ...approved, ...(queue.shift() ?? {}) };
+      // An approved change to a subscription shows in what the gateway then reports, as the real one's does.
+      const sub = gateway.subscriptions.find((x) => x.id === params.subscription_id);
+      if (result.status === "approved" && sub) {
+        if (params.recurring === "delete_subscription") gateway.subscriptions = gateway.subscriptions.filter((x) => x !== sub);
+        const plan = gateway.plans.find((x) => x.id === params.plan_id);
+        if (params.recurring === "update_subscription" && plan) sub.plan = plan;
+        if (params.recurring === "update_subscription" && params.ccnumber)
+          sub.card = { brand: params.ccnumber.startsWith("5") ? "mastercard" : "visa", last4: params.ccnumber.slice(-4), exp: params.ccexp ?? null };
+      }
+      return result;
     },
     async checkKey(key: string) { return !key.startsWith("wrong"); },
     products: [
