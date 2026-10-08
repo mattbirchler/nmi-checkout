@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { settlePortal } from "./settlePortal";
 import { parseConfig, type CheckoutConfig, type FieldError } from "../../shared/config";
 import { BuilderLocalOnly, HttpError, KeysRequired, merchantApi, type Account } from "./api";
 import { createSaveQueue, type SaveResult, type SaveStatus } from "./saveQueue";
@@ -134,6 +135,7 @@ export function useCheckoutEditor(id: string) {
     if (!draft.current || gone.current) return;
     const next = structuredClone(draft.current);
     mutator(next);
+    settlePortal(draft.current, next);
     // Whatever the edit was, it never leaves surcharging on where the checkout could not then be saved.
     // Said until the next edit, which has then been made knowing it.
     setSurchargeTurnedOff(settleSurcharge(next));
