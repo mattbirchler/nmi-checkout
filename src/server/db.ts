@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { checkoutConfigSchema, type CheckoutConfig } from "../shared/config";
 import type { Totals } from "../shared/amount";
+import { portalConfigSchema, type Ended, type PortalConfig } from "../shared/portal";
 
 /** The workspace of a server on someone's own computer: one builder, one set of checkouts, no sign-in. */
 export const LOCAL_WORKSPACE = "local";
@@ -32,6 +33,15 @@ export type PaymentRow = {
   cardBrand: string | null; cardLast4: string | null; message: string | null;
   nextBillingDate: string | null; customerVaultId: string | null; createdAt: string;
 };
+export type PortalRow = { id: string; config: PortalConfig; createdAt: string; updatedAt: string; workspaceId: string };
+/**
+  A subscriber's way in. `sealedToken` is kept only for a link a checkout made, so its receipt can show the link
+  again. `ended` is what was true when the subscriber cancelled through the portal.
+*/
+export type LinkRow = {
+  id: string; portalId: string; subscriptionId: string; createdAt: string;
+  expiresAt: string | null; revokedAt: string | null; ended: Ended | null; paymentId: string | null; sealedToken: string | null;
+};
 type PaymentPatch = Partial<Omit<PaymentRow, "id" | "checkoutId" | "attemptId" | "createdAt" | "totals" | "snapshot" | "surcharge" | "surchargeRequestId">>;
 export type NewPayment = Pick<PaymentRow, "id" | "checkoutId" | "attemptId" | "amount" | "cardBrand" | "cardLast4" | "totals" | "snapshot">
   & Partial<Pick<PaymentRow, "surcharge" | "surchargeRequestId">>;
@@ -48,7 +58,7 @@ function storedConfig(json: string): CheckoutConfig {
 }
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-export function newId(prefix: "co" | "pay" | "cv" | "ws"): string {
+export function newId(prefix: "co" | "pay" | "cv" | "ws" | "po" | "ml"): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return `${prefix}_${Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("")}`;
 }
@@ -96,10 +106,26 @@ export function createDb(source: string | Database) {
     created_at TEXT NOT NULL)`);
   // Facts about the database itself, such as whether the samples have been added.
   db.run("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  db.run(`CREATE TABLE IF NOT EXISTS portals (
+    id TEXT PRIMARY KEY, config TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, workspace_id TEXT NOT NULL)`);
+  db.run(`CREATE TABLE IF NOT EXISTS portal_links (
+    id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, portal_id TEXT NOT NULL, subscription_id TEXT NOT NULL,
+    created_at TEXT NOT NULL, expires_at TEXT, revoked_at TEXT, ended TEXT, payment_id TEXT, sealed_token TEXT)`);
   addMissingColumns(db);
 
   const toCheckout = (r: any): CheckoutRow => ({
     id: r.id, config: storedConfig(r.config), createdAt: r.created_at, updatedAt: r.updated_at, workspaceId: r.workspace_id,
+  });
+  // Read the way a checkout is: through its schema, so a setting added later has its default.
+  const toPortal = (r: any): PortalRow => {
+    const stored = JSON.parse(r.config);
+    const parsed = portalConfigSchema.safeParse(stored);
+    return { id: r.id, config: parsed.success ? parsed.data : stored, createdAt: r.created_at, updatedAt: r.updated_at, workspaceId: r.workspace_id };
+  };
+  const toLink = (r: any): LinkRow => ({
+    id: r.id, portalId: r.portal_id, subscriptionId: r.subscription_id, createdAt: r.created_at,
+    expiresAt: r.expires_at, revokedAt: r.revoked_at, ended: r.ended ? JSON.parse(r.ended) : null,
+    paymentId: r.payment_id, sealedToken: r.sealed_token,
   });
   const toWorkspace = (r: any): WorkspaceRow => ({ id: r.id, keys: r.keys, createdAt: r.created_at });
   const toPayment = (r: any): PaymentRow => ({
@@ -148,6 +174,49 @@ export function createDb(source: string | Database) {
     countCheckouts(workspaceId: string): number {
       return (db.query("SELECT COUNT(*) AS n FROM checkouts WHERE workspace_id = ?").get(workspaceId) as { n: number }).n;
     },
+    insertPortal(id: string, config: PortalConfig, workspaceId: string) {
+      db.query("INSERT INTO portals (id, config, created_at, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)")
+        .run(id, JSON.stringify(config), now(), now(), workspaceId);
+    },
+    getPortal(id: string): PortalRow | null {
+      const r = db.query("SELECT * FROM portals WHERE id = ?").get(id);
+      return r ? toPortal(r) : null;
+    },
+    updatePortal(id: string, config: PortalConfig): boolean {
+      return db.query("UPDATE portals SET config = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(config), now(), id).changes > 0;
+    },
+    /** The portal goes. Its links stay as rows and open nothing, since there is no portal to show them in. */
+    deletePortal(id: string): boolean {
+      return db.query("DELETE FROM portals WHERE id = ?").run(id).changes > 0;
+    },
+    listPortals(workspaceId: string): PortalRow[] {
+      return db.query("SELECT * FROM portals WHERE workspace_id = ? ORDER BY created_at DESC").all(workspaceId).map(toPortal);
+    },
+    insertLink(l: { id: string; tokenHash: string; portalId: string; subscriptionId: string; createdAt: string; expiresAt: string | null; paymentId: string | null; sealedToken: string | null }) {
+      db.query(`INSERT INTO portal_links (id, token_hash, portal_id, subscription_id, created_at, expires_at, payment_id, sealed_token)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(l.id, l.tokenHash, l.portalId, l.subscriptionId, l.createdAt, l.expiresAt, l.paymentId, l.sealedToken);
+    },
+    getLinkByHash(tokenHash: string): LinkRow | null {
+      const r = db.query("SELECT * FROM portal_links WHERE token_hash = ?").get(tokenHash);
+      return r ? toLink(r) : null;
+    },
+    getLink(id: string): LinkRow | null {
+      const r = db.query("SELECT * FROM portal_links WHERE id = ?").get(id);
+      return r ? toLink(r) : null;
+    },
+    getLinkByPayment(paymentId: string): LinkRow | null {
+      const r = db.query("SELECT * FROM portal_links WHERE payment_id = ?").get(paymentId);
+      return r ? toLink(r) : null;
+    },
+    listLinks(portalId: string): LinkRow[] {
+      return db.query("SELECT * FROM portal_links WHERE portal_id = ? ORDER BY created_at DESC").all(portalId).map(toLink);
+    },
+    revokeLink(id: string, at: string): boolean {
+      return db.query("UPDATE portal_links SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(at, id).changes > 0;
+    },
+    endLink(id: string, ended: Ended) {
+      db.query("UPDATE portal_links SET ended = ? WHERE id = ?").run(JSON.stringify(ended), id);
+    },
     /** `tokenHash` is null for a workspace that no cookie leads to: the local one. */
     insertWorkspace(id: string, tokenHash: string | null) {
       db.query("INSERT INTO workspaces (id, token_hash, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING").run(id, tokenHash, now());
@@ -170,6 +239,7 @@ export function createDb(source: string | Database) {
     deleteWorkspace(id: string) {
       db.transaction(() => {
         db.query("DELETE FROM checkouts WHERE workspace_id = ?").run(id);
+        db.query("DELETE FROM portals WHERE workspace_id = ?").run(id);
         db.query("DELETE FROM workspaces WHERE id = ?").run(id);
       })();
     },
