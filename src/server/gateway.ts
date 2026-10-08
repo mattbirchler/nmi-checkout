@@ -1,4 +1,6 @@
 import type { Product } from "../shared/products";
+import type { Charge, Plan, Subscription } from "../shared/portal";
+import { parseCharges, parsePlans, parseSubscriptions } from "./subscriptions";
 
 const HOST = "https://secure.nmi.com";
 
@@ -61,6 +63,13 @@ export function createGateway(fetchImpl: typeof fetch = fetch) {
     } catch (e) {
       throw new GatewayUnreachable(e instanceof Error ? e.message : "request failed");
     }
+  }
+
+  /** A read of the Query API. An answer that is not the gateway's own XML, or is an error, is "could not ask". */
+  async function query(securityKey: string, params: Record<string, string>): Promise<string> {
+    const xml = await post("/api/query.php", form(securityKey, params));
+    if (!xml.includes("<nm_response") || xmlText(xml, "error_response")) throw new GatewayUnreachable("the gateway could not answer");
+    return xml;
   }
 
   return {
@@ -134,6 +143,23 @@ export function createGateway(fetchImpl: typeof fetch = fetch) {
         exp: xmlText(xml, "cc_exp"),
         bin: xmlText(xml, "cc_bin"),
       };
+    },
+
+    /** One subscription, or null when the account has none by that ID (never made, finished, or cancelled). */
+    async getSubscription(securityKey: string, id: string): Promise<Subscription | null> {
+      return parseSubscriptions(await query(securityKey, { report_type: "recurring", subscription_id: id }))
+        .find((s) => s.id === id) ?? null;
+    },
+    async listSubscriptions(securityKey: string): Promise<Subscription[]> {
+      return parseSubscriptions(await query(securityKey, { report_type: "recurring" }));
+    },
+    /** The account's saved plans. */
+    async listPlans(securityKey: string): Promise<Plan[]> {
+      return parsePlans(await query(securityKey, { report_type: "recurring_plans" }));
+    },
+    /** The payments the gateway has taken for a subscription, approved and declined. */
+    async listCharges(securityKey: string, id: string): Promise<Charge[]> {
+      return parseCharges(await query(securityKey, { subscription_id: id }));
     },
   };
 }
