@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NMI Checkout Design Handoff</title>
+<meta name="description" content="User journeys, screens and working notes for the NMI Checkout concept, for the designer and their Claude.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Public+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a fixed contents rail on the left at desktop width, one reading column beside it that widens for screenshots. */
+:root {
+  --bg: #F7F6FA;
+  --panel: #FFFFFF;
+  --ink: #1B1626;
+  --ink-2: #554D63;
+  --ink-3: #7E7690;
+  --line: #E4E0EC;
+  --line-2: #CFC9DB;
+  --accent: #5B2DA6;          /* the builder's purple: everything the merchant touches */
+  --accent-ink: #FFFFFF;
+  --accent-tint: #F1EBFA;
+  --customer: #0E6E63;        /* everything the customer touches */
+  --customer-tint: #E3F3F0;
+  --subscriber: #A3540F;      /* the subscriber, after paying */
+  --subscriber-tint: #FBEEDF;
+  --warn-tint: #FFF2CF;
+  --warn-ink: #6B4E00;
+  --code-bg: #15111F;
+  --code-ink: #E9E4F3;
+  --shadow: 0 1px 2px rgb(27 22 38 / .06), 0 12px 32px -12px rgb(27 22 38 / .18);
+  --display: "Bricolage Grotesque", "Public Sans", system-ui, sans-serif;
+  --body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --rail: 248px;
+  --measure: 68ch;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141019; --panel: #1D1826; --ink: #EEE9F6; --ink-2: #B8B0C8; --ink-3: #8A8299; --line: #2C2538; --line-2: #403850;
+    --accent: #B894F5; --accent-ink: #1B1626; --accent-tint: #2A2040;
+    --customer: #5FD2C2; --customer-tint: #12302C; --subscriber: #F0A75A; --subscriber-tint: #3A2812;
+    --warn-tint: #3A3012; --warn-ink: #F3D27A; --code-bg: #0E0B14; --code-ink: #E9E4F3;
+    --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 32px -12px rgb(0 0 0 / .6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141019; --panel: #1D1826; --ink: #EEE9F6; --ink-2: #B8B0C8; --ink-3: #8A8299; --line: #2C2538; --line-2: #403850;
+  --accent: #B894F5; --accent-ink: #1B1626; --accent-tint: #2A2040;
+  --customer: #5FD2C2; --customer-tint: #12302C; --subscriber: #F0A75A; --subscriber-tint: #3A2812;
+  --warn-tint: #3A3012; --warn-ink: #F3D27A; --code-bg: #0E0B14; --code-ink: #E9E4F3;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 32px -12px rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3, h4 { font-family: var(--display); line-height: 1.15; text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(34px, 5vw, 52px); font-weight: 700; }
+h2 { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--line-2); }
+h3 { font-size: 21px; font-weight: 600; margin-top: 44px; }
+h4 { font-size: 16px; font-weight: 600; margin-top: 28px; font-family: var(--body); }
+p, ul, ol, dl { margin: 12px 0; max-width: var(--measure); }
+li { margin: 4px 0; }
+li::marker { color: var(--ink-3); }
+strong { font-weight: 600; }
+small, .muted { color: var(--ink-2); }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--accent-tint); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code-bg); color: var(--code-ink); font-family: var(--mono); font-size: 13px; line-height: 1.55; padding: 16px 18px; border-radius: 10px; overflow-x: auto; max-width: 100%; margin: 14px 0; }
+pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+header + h2 { border-top: 0; margin-top: 44px; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 32px 0; }
+
+.shell { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: 100dvh; }
+.rail {
+  position: sticky; top: 0; height: 100dvh; overflow-y: auto;
+  border-right: 1px solid var(--line); background: var(--panel);
+  padding: 28px 18px 28px max(18px, env(safe-area-inset-left, 0px));
+  font-size: 13.5px;
+}
+.rail-title { font-family: var(--display); font-weight: 700; font-size: 15px; margin: 0 0 4px; }
+.rail-sub { color: var(--ink-3); margin: 0 0 18px; font-size: 12.5px; }
+.rail nav a { display: block; color: var(--ink-2); text-decoration: none; padding: 5px 8px; border-radius: 6px; }
+.rail nav a:hover { background: var(--accent-tint); color: var(--ink); }
+.rail nav a.sub { padding-left: 20px; font-size: 12.5px; }
+.rail nav .group { margin-top: 14px; padding: 0 8px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+.rail nav .group[data-lane="merchant"] { color: var(--accent); }
+.rail nav .group[data-lane="customer"] { color: var(--customer); }
+.rail nav .group[data-lane="subscriber"] { color: var(--subscriber); }
+main { min-width: 0; padding-block: 48px 120px; padding-left: max(32px, env(safe-area-inset-left, 0px)); padding-right: max(32px, env(safe-area-inset-right, 0px)); }
+.content { max-width: 1080px; }
+@media (max-width: 960px) {
+  .shell { grid-template-columns: 1fr; }
+  .rail { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 20px max(16px, env(safe-area-inset-right, 0px)) 20px max(16px, env(safe-area-inset-left, 0px)); }
+  .rail nav { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+  .rail nav .group { width: 100%; }
+  .rail nav a.sub { display: none; }
+  main { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 80px; }
+  h2 { margin-top: 56px; }
+}
+
+/* Header */
+.eyebrow { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: var(--accent); margin: 0 0 14px; }
+.lede { font-size: 19px; line-height: 1.5; color: var(--ink-2); max-width: 60ch; margin: 18px 0 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 24px 0 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--ink-2); max-width: none; }
+.meta dt { color: var(--ink-3); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 2px; }
+.meta dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+.meta div { min-width: 120px; }
+
+/* Lanes: a colored stripe says whose side of the product a section is about. */
+.lane { border-left: 3px solid var(--line-2); padding-left: 18px; margin-top: 18px; }
+.lane[data-lane="merchant"] { border-color: var(--accent); }
+.lane[data-lane="customer"] { border-color: var(--customer); }
+.lane[data-lane="subscriber"] { border-color: var(--subscriber); }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }
+.tag[data-lane="merchant"] { background: var(--accent-tint); color: var(--accent); }
+.tag[data-lane="customer"] { background: var(--customer-tint); color: var(--customer); }
+.tag[data-lane="subscriber"] { background: var(--subscriber-tint); color: var(--subscriber); }
+.tag[data-lane="route"] { background: var(--panel); border: 1px solid var(--line-2); color: var(--ink-2); font-family: var(--mono); text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+/* Figures */
+figure { margin: 22px 0; max-width: 100%; }
+figure.shot img { border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); background: var(--panel); cursor: zoom-in; }
+figure.shot.narrow { max-width: 760px; }
+figure.phone img { border-radius: 18px; }
+figcaption { font-size: 13.5px; color: var(--ink-2); margin-top: 10px; max-width: var(--measure); }
+figcaption b { color: var(--ink); font-weight: 600; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; align-items: start; }
+.pair figure { margin: 0; }
+.phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; align-items: start; max-width: 100%; }
+.phones figure { margin: 0; }
+.phones img { max-height: 760px; width: auto; object-fit: cover; object-position: top; }
+.diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; overflow-x: auto; }
+.diagram svg { display: block; max-width: 100%; height: auto; min-width: 560px; color: var(--ink); font-family: var(--body); }
+.diagram .merchant { color: var(--accent); }
+.diagram .customer { color: var(--customer); }
+.diagram .subscriber { color: var(--subscriber); }
+.diagram .box { fill: var(--panel); stroke: currentColor; stroke-width: 1.5; }
+.diagram .box-tint-m { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+.diagram .box-tint-c { fill: var(--customer-tint); stroke: var(--customer); stroke-width: 1.5; }
+.diagram .box-tint-s { fill: var(--subscriber-tint); stroke: var(--subscriber); stroke-width: 1.5; }
+.diagram .label { font-size: 12.5px; fill: var(--ink); font-weight: 500; }
+.diagram .small { font-size: 11px; fill: var(--ink-2); }
+.diagram .edge { stroke: var(--ink-2); stroke-width: 1.4; fill: none; }
+.diagram .edge-dashed { stroke-dasharray: 5 4; }
+.diagram .edge-m { stroke: var(--accent); }
+.diagram .edge-c { stroke: var(--customer); }
+.diagram .edge-s { stroke: var(--subscriber); }
+.diagram .zone { fill: none; stroke: var(--line-2); stroke-dasharray: 3 4; }
+.diagram .zone-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+td code { white-space: nowrap; }
+
+/* Callouts and lists */
+.callout { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin: 20px 0; max-width: 100%; }
+.callout.warn { background: var(--warn-tint); border-color: transparent; color: var(--warn-ink); }
+.callout.warn code { background: rgb(0 0 0 / .08); color: inherit; }
+.callout p:first-child { margin-top: 0; } .callout p:last-child { margin-bottom: 0; }
+.steps { counter-reset: step; list-style: none; padding: 0; max-width: var(--measure); }
+.steps li { counter-increment: step; position: relative; padding-left: 40px; margin: 12px 0; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-family: var(--display); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+.lane[data-lane="customer"] .steps li::before { background: var(--customer); color: #fff; }
+.lane[data-lane="subscriber"] .steps li::before { background: var(--subscriber); color: #fff; }
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding: 0; list-style: none; max-width: 100%; }
+.states li { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+.states li b { display: block; font-weight: 600; margin-bottom: 4px; }
+.states li .copy { display: block; font-style: italic; color: var(--ink-2); margin-top: 6px; }
+.cast { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; max-width: 100%; }
+.cast > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; border-top: 4px solid var(--line-2); }
+.cast > div[data-lane="merchant"] { border-top-color: var(--accent); }
+.cast > div[data-lane="customer"] { border-top-color: var(--customer); }
+.cast > div[data-lane="subscriber"] { border-top-color: var(--subscriber); }
+.cast h4 { margin: 0 0 6px; font-family: var(--display); font-size: 18px; }
+.cast p { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; list-style: none; max-width: 100%; }
+.swatches li { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-family: var(--mono); }
+.swatches i { width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgb(0 0 0 / .12); display: inline-block; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: 14.5px; max-width: 100%; }
+.kv dt { color: var(--ink-3); } .kv dd { margin: 0; }
+.copy-btn { font: 500 12.5px var(--body); background: var(--panel); color: var(--ink); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.copy-btn:hover { background: var(--accent-tint); }
+.pre-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+.pre-head + pre { margin-top: 8px; }
+
+/* Lightbox */
+dialog.lightbox { border: 0; padding: 0; background: transparent; max-width: min(96vw, 1800px); max-height: 96vh; }
+dialog.lightbox::backdrop { background: rgb(10 7 16 / .82); }
+dialog.lightbox img { max-height: 92vh; max-width: 96vw; width: auto; border-radius: 10px; box-shadow: 0 30px 80px rgb(0 0 0 / .5); cursor: zoom-out; }
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="rail">
+  <p class="rail-title">NMI Checkout</p>
+  <p class="rail-sub">Design handoff, October 2026</p>
+  <nav aria-label="Contents">
+    <a href="#what">What this is</a>
+    <a href="#cast">Who is in it</a>
+    <a href="#map">The map</a>
+    <p class="group" data-lane="merchant">Merchant</p>
+    <a href="#m-first">First visit</a>
+    <a href="#m-create">Creating a checkout</a>
+    <a href="#m-edit">Editing</a>
+    <a href="#m-live">Test and Live</a>
+    <a href="#m-share">Sharing the link</a>
+    <a href="#m-dev">Developers tab</a>
+    <a href="#m-manage">Managing checkouts and keys</a>
+    <a href="#m-portal">Subscription portals</a>
+    <a href="#m-flow">The flow in one picture</a>
+    <p class="group" data-lane="customer">Customer</p>
+    <a href="#c-arrive">Arriving</a>
+    <a href="#c-fill">Filling in</a>
+    <a href="#c-pay">Paying</a>
+    <a href="#c-outcomes">What happens next</a>
+    <a href="#c-surcharge">Surcharging</a>
+    <a href="#c-edges">Edge pages</a>
+    <p class="group" data-lane="subscriber">Subscriber</p>
+    <a href="#s-portal">Managing a subscription</a>
+    <p class="group">Reference</p>
+    <a href="#inventory">Screen inventory</a>
+    <a href="#system">The visual system as built</a>
+    <a href="#questions">Open questions and rough edges</a>
+    <a href="#claude">Notes for your Claude</a>
+  </nav>
+</aside>
+
+<main>
+<div class="content">
+
+<header>
+  <p class="eyebrow">Design handoff</p>
+  <h1>NMI Checkout: the journeys, the screens, and how it all fits</h1>
+  <p class="lede">A working concept of a hosted checkout for NMI merchants. A merchant builds a payment page in a browser, or creates the same page with one API call, and sends a link. A customer pays at that link. This document walks both journeys with real screenshots, so a designer can see what exists before deciding what should.</p>
+  <dl class="meta">
+    <div><dt>Written</dt><dd>16 October 2026</dd></div>
+    <div><dt>Matches commit</dt><dd><code>0596d92</code> on <code>main</code></dd></div>
+    <div><dt>Hosted demo</dt><dd><a href="https://nmi-checkout-production-0133.up.railway.app">nmi-checkout-production-0133.up.railway.app</a></dd></div>
+    <div><dt>Screenshots</dt><dd>55, taken from the running app on test keys</dd></div>
+    <div><dt>For</dt><dd>The designer, and the Claude working with them</dd></div>
+  </dl>
+</header>
+
+<h2 id="what">What this is</h2>
+<p>NMI Checkout is a concept, built end to end so it can be demoed with real test payments. It is one Bun server with a React front end. Nothing in it is a mock: the builder saves to a database, the checkout page tokenizes cards with NMI's Payment Component, and the server runs sales, subscriptions and surcharge checks on the real gateway (the test account, unless a checkout is deliberately switched to Live).</p>
+<p>The pitch it was built to make has one argument. <strong>One product serves two audiences.</strong> Developers create a checkout with one API call. Non-developers build the same thing in a web interface. Both produce a link to the same customer-facing page. The builder's Developers tab is where the two meet: it shows the exact API request for whatever you have built by hand.</p>
+<p>Three things to hold in mind while reading:</p>
+<ul>
+  <li><strong>It is a concept, not a product.</strong> There are no accounts or logins. On a laptop the builder answers only that machine. On the hosted demo, a workspace belongs to a browser cookie. Design should feel free to assume real accounts exist later.</li>
+  <li><strong>The merchant side borrows NMI's portal look.</strong> The dark purple top bar and the side navigation are there for context. Only "Checkout" in that navigation is real. Everything else is a placeholder that goes nowhere.</li>
+  <li><strong>The customer side belongs to the merchant.</strong> The checkout page takes its color, font, corners, theme and layout from what the merchant set. It is the merchant's brand, with a quiet "Powered by NMI" at the bottom.</li>
+</ul>
+<div class="callout warn"><p><strong>Money is real on Live.</strong> A checkout switched to Live charges real cards. Nobody has ever paid at a live checkout from this project, and nobody should. Every screenshot here was taken on the test account, apart from the two surcharge screenshots, which show a live checkout with a card typed in and the pay button never pressed. This matters for your Claude too: see <a href="#claude">the notes at the end</a>.</p></div>
+
+<h2 id="cast">Who is in it</h2>
+<div class="cast">
+  <div data-lane="merchant"><h4>The merchant</h4><p>Owns an NMI gateway account. Wants to get paid without building a website. Builds checkouts in the browser, shares links, watches payments land in their gateway. Lives in the purple interface.</p></div>
+  <div data-lane="merchant"><h4>The integrator</h4><p>A developer at the merchant. Wants the same checkout from code. Reads the Developers tab, copies the request, posts it from their own system. Same screens as the merchant, different tab.</p></div>
+  <div data-lane="customer"><h4>The customer</h4><p>Receives a link by email, text, or QR code. Has never heard of NMI. Sees the merchant's brand, pays, gets a receipt. Should never have to think about any of this.</p></div>
+  <div data-lane="subscriber"><h4>The subscriber</h4><p>A customer who paid for a subscription. Later needs to change their card, switch plans, or cancel. Follows a private link to a portal the merchant set up. No login.</p></div>
+</div>
+<p>Behind all of them is <strong>the gateway</strong>: NMI's payment platform, where the keys live, where sales and subscriptions are recorded, and where surcharge rules come from. The app asks it questions and sends it instructions. It is never shown to the customer.</p>
+
+<h2 id="map">The map</h2>
+<p>Everything in the product hangs off one object: a <strong>checkout</strong>, which is a JSON configuration with a public link. The merchant side writes that configuration. The customer side reads it. A second, smaller object, the <strong>portal</strong>, exists only for subscriptions.</p>
+<figure class="diagram">
+<svg viewBox="0 0 1000 400" role="img" aria-label="The merchant builds a checkout in the builder or creates one through the API. Both produce one link. The customer opens the link, pays, and lands on a receipt. For a subscription, the receipt carries a private link to a portal where the subscriber manages it.">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+  </defs>
+  <!-- zones -->
+  <rect x="12" y="20" width="420" height="360" rx="12" class="zone"/>
+  <text x="28" y="44" class="zone-label merchant" fill="currentColor">Merchant side · localhost or the merchant's workspace</text>
+  <rect x="560" y="20" width="428" height="360" rx="12" class="zone"/>
+  <text x="576" y="44" class="zone-label customer" fill="currentColor">Customer side · open to anyone with the link</text>
+
+  <!-- merchant boxes -->
+  <g class="merchant">
+    <rect x="40" y="80" width="170" height="54" rx="8" class="box-tint-m"/>
+    <text x="125" y="103" text-anchor="middle" class="label">Builder</text>
+    <text x="125" y="120" text-anchor="middle" class="small">/builder/:id · six sections</text>
+
+    <rect x="40" y="170" width="170" height="54" rx="8" class="box-tint-m"/>
+    <text x="125" y="193" text-anchor="middle" class="label">API</text>
+    <text x="125" y="210" text-anchor="middle" class="small">POST /api/checkouts</text>
+
+    <rect x="260" y="118" width="150" height="72" rx="8" class="box"/>
+    <text x="335" y="146" text-anchor="middle" class="label">Checkout</text>
+    <text x="335" y="163" text-anchor="middle" class="small">one JSON config</text>
+    <text x="335" y="178" text-anchor="middle" class="small">+ one public link</text>
+
+    <rect x="40" y="290" width="170" height="54" rx="8" class="box-tint-m"/>
+    <text x="125" y="313" text-anchor="middle" class="label">Portal editor</text>
+    <text x="125" y="330" text-anchor="middle" class="small">/portal/:id · subscriptions only</text>
+
+    <rect x="260" y="290" width="150" height="54" rx="8" class="box"/>
+    <text x="335" y="313" text-anchor="middle" class="label">Portal</text>
+    <text x="335" y="330" text-anchor="middle" class="small">one link per subscriber</text>
+  </g>
+  <!-- merchant edges -->
+  <path d="M210 107 L260 140" class="edge edge-m" marker-end="url(#arr)"/>
+  <text x="222" y="112" class="small">saves</text>
+  <path d="M210 197 L260 168" class="edge edge-m" marker-end="url(#arr)"/>
+  <text x="222" y="200" class="small">creates</text>
+  <path d="M125 134 L125 170" class="edge edge-m edge-dashed" marker-end="url(#arr)"/>
+  <text x="132" y="150" class="small">Developers tab</text>
+  <text x="132" y="163" class="small">shows this request</text>
+  <path d="M210 317 L260 317" class="edge edge-m" marker-end="url(#arr)"/>
+  <path d="M335 190 L335 290" class="edge edge-m edge-dashed" marker-end="url(#arr)"/>
+  <text x="342" y="245" class="small">a subscription checkout</text>
+  <text x="342" y="260" class="small">may point at a portal</text>
+
+  <!-- the link crossing -->
+  <path d="M410 154 L600 154" class="edge" marker-end="url(#arr)"/>
+  <text x="505" y="146" text-anchor="middle" class="label">the link, /c/:id</text>
+  <text x="505" y="172" text-anchor="middle" class="small">email, text, or a QR code</text>
+
+  <!-- customer boxes -->
+  <g class="customer">
+    <rect x="600" y="118" width="160" height="72" rx="8" class="box-tint-c"/>
+    <text x="680" y="146" text-anchor="middle" class="label">Checkout page</text>
+    <text x="680" y="163" text-anchor="middle" class="small">the merchant's brand</text>
+    <text x="680" y="178" text-anchor="middle" class="small">card, Apple Pay, Google Pay</text>
+
+    <rect x="810" y="118" width="150" height="72" rx="8" class="box-tint-c"/>
+    <text x="885" y="146" text-anchor="middle" class="label">Receipt</text>
+    <text x="885" y="163" text-anchor="middle" class="small">/c/:id/success</text>
+    <text x="885" y="178" text-anchor="middle" class="small">a snapshot, kept forever</text>
+  </g>
+  <path d="M760 154 L810 154" class="edge edge-c" marker-end="url(#arr)"/>
+  <text x="785" y="146" text-anchor="middle" class="small">pays</text>
+  <path d="M885 190 L885 290" class="edge edge-s" marker-end="url(#arr)"/>
+  <text x="877" y="235" text-anchor="end" class="small">subscription only:</text>
+  <text x="877" y="250" text-anchor="end" class="small">"Manage your subscription"</text>
+
+  <g class="subscriber">
+    <rect x="600" y="290" width="360" height="54" rx="8" class="box-tint-s"/>
+    <text x="780" y="313" text-anchor="middle" class="label">Subscriber portal page</text>
+    <text x="780" y="330" text-anchor="middle" class="small">/m/:token · switch plan, update card, history, cancel</text>
+  </g>
+  <path d="M410 317 L600 317" class="edge edge-s edge-dashed" marker-end="url(#arr)"/>
+  <text x="505" y="306" text-anchor="middle" class="small">or a link made for them</text>
+
+  <!-- gateway -->
+  <rect x="440" y="360" width="120" height="0" class="zone"/>
+  <text x="500" y="392" text-anchor="middle" class="small">Every box talks to the NMI gateway through the server. The customer never sees it.</text>
+</svg>
+<figcaption><b>The whole product in one picture.</b> Two ways in on the left, one link across the middle, and a page that is the merchant's brand on the right. The subscriber row only exists for subscription checkouts.</figcaption>
+</figure>
+
+<h3>Routes, in order of appearance</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Route</th><th>Who</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><code>/</code></td><td><span class="tag" data-lane="merchant">merchant</span></td><td>The checkouts list, with the subscription portals list below it. Behind a "Connect your NMI account" screen until keys exist.</td></tr>
+<tr><td><code>/builder/:id</code></td><td><span class="tag" data-lane="merchant">merchant</span></td><td>The checkout builder: editor on the left, the real checkout page on the right, Developers tab, Get link.</td></tr>
+<tr><td><code>/portal/:id</code></td><td><span class="tag" data-lane="merchant">merchant</span></td><td>The portal editor. Same frame as the builder, with the subscriber's page in the preview.</td></tr>
+<tr><td><code>/c/:id</code></td><td><span class="tag" data-lane="customer">customer</span></td><td>The checkout page. One link for everyone.</td></tr>
+<tr><td><code>/c/:id/success?payment=…</code></td><td><span class="tag" data-lane="customer">customer</span></td><td>The receipt. A snapshot taken at payment time, so it survives later edits and deletion of the checkout.</td></tr>
+<tr><td><code>/m/:token</code></td><td><span class="tag" data-lane="subscriber">subscriber</span></td><td>The subscriber's portal page. One private link per subscription.</td></tr>
+</tbody></table></div>
+
+<!-- ===================================================== MERCHANT ===================================================== -->
+<h2 id="merchant"><span class="tag" data-lane="merchant">Merchant</span>&nbsp; The merchant's journey</h2>
+<p>The merchant's side is a tool. It is deliberately quiet: neutral panels, one accent, NMI's purple on the solid buttons. The checkouts it shows bring all the color. The interface font is Public Sans. Each checkout page brings its own font.</p>
+
+<div class="lane" data-lane="merchant">
+<h3 id="m-first">1. First visit: connect an account</h3>
+<p>The first thing a merchant with no keys sees is a request for them. The screen explains that payments run through their own gateway account, asks for the test account first, and offers live keys as a second, optional card. The "Continue" button stays disabled until at least one account is connected. On the hosted demo this screen is usually skipped, because the server lends every visitor a shared test account.</p>
+<figure class="shot"><img src="img/m-welcome.webp" alt="Connect your NMI account screen with a test account card open and a collapsed live account card" width="1440" height="900" loading="lazy"><figcaption><b>Connect your NMI account.</b> Test first, live later. Secret keys are encrypted and never shown again. Note the wordmark in the top bar reads "NMICheckout" with no space: a bug, not a decision.</figcaption></figure>
+<p>Once connected, the merchant lands on the checkouts list. On a fresh database the server seeds four sample checkouts, one per template, so there is something to look at. If they delete all four, they get an empty state instead.</p>
+<figure class="shot"><img src="img/m-home.webp" alt="Checkouts list with five checkout cards and a subscription portals list below" width="1440" height="900" loading="lazy"><figcaption><b>The checkouts list.</b> Each card is a miniature of the page in the merchant's brand color, what it charges, Test or Live, and when it was edited. The whole card is one link to the builder. The overflow menu holds Open, Copy link and Delete. Subscription portals have their own list below, as rows rather than cards, because nobody pays at a portal.</figcaption></figure>
+<figure class="shot"><img src="img/m-home-empty.webp" alt="Empty state: Create your first checkout" width="1440" height="900" loading="lazy"><figcaption><b>Empty state.</b> "A checkout is a payment page with its own link. Share the link and your customers can pay you, no website needed."</figcaption></figure>
+
+<h3 id="m-create">2. Creating a checkout: one question</h3>
+<p>"New checkout" does not open a blank editor. It asks one question, in the merchant's own words, with four answers. Each answer is a template. Choosing one creates the checkout immediately and opens the builder on it. The four answers are ordered by how common they are expected to be.</p>
+<figure class="shot"><img src="img/m-templates.webp" alt="Dialog titled What are you taking payment for? with four illustrated answers" width="1440" height="900" loading="lazy"><figcaption><b>What are you taking payment for?</b> Selling products, an invoice payment, donations, a membership. The sketches show what the customer will be asked to pay, not a page preview. "Pick the closest fit. You can change everything afterwards."</figcaption></figure>
+<p>The four templates map to the four charge types the product supports:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Answer</th><th>Charge type</th><th>Sample merchant</th><th>What the customer sees</th></tr></thead>
+<tbody>
+<tr><td>I'm selling products</td><td><code>items</code></td><td>Fernwood Goods (split, serif, green)</td><td>Line items with tax and shipping, billing and shipping address, "Save this card", a terms checkbox</td></tr>
+<tr><td>I'm taking an invoice payment</td><td><code>fixed</code></td><td>Halvorsen Design Studio (centered, navy)</td><td>One amount, billing address, a PO number field</td></tr>
+<tr><td>I'm accepting donations</td><td><code>custom</code></td><td>Riverbend Arts Collective (centered, pill corners, rust)</td><td>An amount they type, with $25 / $50 / $100 presets and a $5 minimum, a dedication field, a newsletter opt-in</td></tr>
+<tr><td>I'm selling a membership</td><td><code>subscription</code></td><td>Northside Climbing (split, dark theme, amber)</td><td>$29 per month, a waiver checkbox, "Subscribe" instead of "Pay"</td></tr>
+</tbody></table></div>
+
+<h3 id="m-edit">3. Editing: six sections and a live page</h3>
+<p>The builder is two panes. The editor takes about a third of the width. The preview takes the rest and renders the real checkout page component, not a mock, so every keystroke shows up. There is no save button. Changes save on their own and the top bar says "Saved", "Saving", or "Fix the highlighted fields". Clicking that last one scrolls to the field.</p>
+<p>The top bar, left to right: the NMI mark, a back link, the checkout's name (click to rename in place), the save state, a desktop/phone preview switch, the Test/Live switch, and "Get link".</p>
+<figure class="shot"><img src="img/m-builder-charge.webp" alt="Builder with What you're charging open and the invoice checkout page in a desktop frame" width="1440" height="900" loading="lazy"><figcaption><b>What you're charging.</b> Four charge types as cards, then the fields for the chosen one. Only one section is open at a time. Closed sections show a one-line summary of their settings ("Email, company, billing address, 1 custom field"), which is how a merchant scans the whole configuration without opening anything.</figcaption></figure>
+<div class="pair">
+<figure class="shot"><img src="img/m-builder-fields.webp" alt="What you collect section open" width="1440" height="900" loading="lazy"><figcaption><b>What you collect.</b> Email, phone, company, order ID, PO number, billing and shipping address, each Off / Optional / Required. Then up to ten custom fields: text, dropdown or checkbox.</figcaption></figure>
+<figure class="shot"><img src="img/m-builder-content.webp" alt="Content section open" width="1440" height="900" loading="lazy"><figcaption><b>Content.</b> Headline, description, text blocks, consent checkboxes, policy links, and the thank-you line on the receipt.</figcaption></figure>
+<figure class="shot"><img src="img/m-builder-branding.webp" alt="Branding section open" width="1440" height="900" loading="lazy"><figcaption><b>Branding.</b> Logo upload, eight brand swatches or any hex, five fonts, three corner styles, light or dark, three layouts. Text on the brand color picks black or white for contrast on its own.</figcaption></figure>
+<figure class="shot"><img src="img/m-builder-payment.webp" alt="Payment options section open with surcharge disabled" width="1440" height="900" loading="lazy"><figcaption><b>Payment options.</b> Apple Pay, Google Pay, "Let customers save their card", and the surcharge switch. The surcharge switch is off and explains why: "Surcharging applies to live checkouts only."</figcaption></figure>
+<figure class="shot"><img src="img/m-builder-after.webp" alt="After payment section open" width="1440" height="900" loading="lazy"><figcaption><b>After payment.</b> Email the gateway's receipt, a success link that replaces the receipt page, a cancel link on the checkout, and for a subscription, which portal its subscribers manage it in.</figcaption></figure>
+<figure class="shot"><img src="img/m-builder-phone.webp" alt="Builder with the phone preview and Branding open" width="1440" height="900" loading="lazy"><figcaption><b>Phone preview.</b> The same page in a phone frame. On a narrow builder window the phone is the default, because a scaled-down desktop page is unreadable.</figcaption></figure>
+</div>
+<figure class="shot"><img src="img/m-builder-invalid.webp" alt="Top bar says Fix the highlighted fields and the amount field shows an error" width="1440" height="900" loading="lazy"><figcaption><b>A value that cannot be saved.</b> The field is highlighted with a plain-language message and the top bar changes. The last valid version stays saved and stays in the preview. Leaving the page with an unsaved change asks "Your last change hasn't saved. Leave anyway?"</figcaption></figure>
+<div class="pair">
+<figure class="shot"><img src="img/m-builder-order.webp" alt="Line items checkout in the builder" width="1440" height="900" loading="lazy"><figcaption><b>Line items.</b> Each item has a name, price and quantity, plus tax and shipping below. "Add from Product Manager" pulls a product from the merchant's gateway account.</figcaption></figure>
+<figure class="shot"><img src="img/m-product-picker.webp" alt="Product picker dialog listing products from the gateway's Product Manager" width="1440" height="900" loading="lazy"><figcaption><b>Product picker.</b> An item picked here stays linked: the checkout page charges the product's current price, and the item shows "SKU 0001" to say so.</figcaption></figure>
+</div>
+<figure class="shot"><img src="img/m-builder-membership.webp" alt="Membership checkout in the builder with a dark themed preview" width="1440" height="900" loading="lazy"><figcaption><b>A subscription, dark theme.</b> Amount, interval (week, month, year) and an optional number of payments. The preview says "Then $29.00 every month" under the amount and the button reads "Subscribe for $29.00 per month".</figcaption></figure>
+
+<h3 id="m-live">4. Test and Live</h3>
+<p>Every checkout is in Test or Live. Test is the default and uses the test gateway account, where the test card <code>4111 1111 1111 1111</code> works and nothing is real. The switch is in the top bar. Switching to Live asks first.</p>
+<figure class="shot"><img src="img/m-builder-live-dialog.webp" alt="Dialog: Switch this checkout to Live? Anyone who pays at its link will be charged real money." width="1440" height="900" loading="lazy"><figcaption><b>Switch this checkout to Live?</b> "Anyone who pays at its link will be charged real money. Test cards will stop working on it." The safe answer, Keep in Test, has focus. Without live keys the dialog says instead that live payments need them, and points at the API keys dialog.</figcaption></figure>
+<p>A live checkout is marked "Live: real payments" in the top bar and in the Get link dialog, and its card in the list gets a green Live badge. Surcharging is only possible on a live checkout, which is why the surcharge switch stays off in Test.</p>
+<figure class="shot"><img src="img/m-builder-surcharge.webp" alt="A live checkout with Add a surcharge on credit cards turned on" width="1440" height="900" loading="lazy"><figcaption><b>Surcharging on a live checkout.</b> "Up to 2.50% on credit cards. Each card's rate can be lower, and debit cards are never surcharged." Turning it on also forces the billing address to Required and hides the wallet buttons, and says so. The preview already shows the disclosure sentence the customer will see.</figcaption></figure>
+
+<h3 id="m-share">5. Sharing the link</h3>
+<p>"Get link" is the moment the merchant leaves the builder and the customer's journey begins. The dialog has the link with a copy button, a QR code, an open-in-new-tab button, and one line that says whether the checkout is in Test or Live. When the builder runs on a laptop, the QR code points at the laptop's network address, so a phone on the same Wi-Fi can scan it and pay.</p>
+<figure class="shot"><img src="img/m-getlink.webp" alt="Share this checkout dialog with the link, a copy button, a QR code and Open checkout" width="1440" height="900" loading="lazy"><figcaption><b>Share this checkout.</b> The link, a QR code to "Scan to open on a phone", and "Test mode: no real charges". On Live the same line reads "Customers are charged for real" and the dialog carries a green "Live: real payments" banner.</figcaption></figure>
+<p>Get link is disabled while a change is still saving, and if the editor holds an invalid value the dialog says "The link isn't ready yet" with a button that takes the merchant to the field.</p>
+
+<h3 id="m-dev">6. The Developers tab</h3>
+<p>Beside "Editor" sits "Developers". It is the pitch made visible: everything the editor sets is one API call, and this tab writes that call for the checkout being edited, in curl, JavaScript or Python. It only sends what differs from the defaults, so it stays short. As the merchant edits, the lines that changed light up for a moment.</p>
+<div class="pair">
+<figure class="shot"><img src="img/m-developers.webp" alt="Developers tab showing the POST request in curl" width="1440" height="900" loading="lazy"><figcaption><b>The request.</b> "Everything you set in the editor is one API call. This is the request for this checkout."</figcaption></figure>
+<figure class="shot"><img src="img/m-developers-run.webp" alt="Developers tab after Run request, showing 201 Created and the response body" width="1440" height="900" loading="lazy"><figcaption><b>Run request.</b> Posts it for real and shows the response. "This created a new checkout. It appears in your list." It is named after the original with "(API)" on the end.</figcaption></figure>
+</div>
+<p>The tab also has a "Returning customer" field for a Customer Vault ID. Setting one makes the preview show that customer's saved card as a choice above the card fields, which is how an integrator sees what a repeat customer gets.</p>
+
+<h3 id="m-manage">7. Managing checkouts and keys</h3>
+<div class="pair">
+<figure class="shot"><img src="img/m-home-menu.webp" alt="A checkout card's menu open: Open checkout, Copy link, Delete" width="1440" height="900" loading="lazy"><figcaption><b>The card menu.</b> Open checkout, Copy link, Delete. Copy shows a toast, "Link copied".</figcaption></figure>
+<figure class="shot"><img src="img/m-home-delete.webp" alt="Delete confirmation in the same popover" width="1440" height="900" loading="lazy"><figcaption><b>Delete, confirmed in place.</b> "Its link will stop working for anyone who has it. This cannot be undone." Receipts for payments already made keep working.</figcaption></figure>
+</div>
+<figure class="shot"><img src="img/m-keys.webp" alt="API keys dialog with the test and live account cards" width="1440" height="900" loading="lazy"><figcaption><b>API keys.</b> The same two account cards as the welcome screen, reached from the top bar. Keys can be replaced or removed. On the hosted demo there is also "Delete this workspace", which forgets the browser's keys and checkouts.</figcaption></figure>
+<figure class="shot narrow"><img src="img/m-builder-unavailable.webp" alt="Page saying the builder is only available on the computer running it" width="1440" height="900" loading="lazy"><figcaption><b>From another device.</b> The builder answers only the machine running the server. A phone that follows the QR code to <code>/</code> instead of <code>/c/…</code> sees this.</figcaption></figure>
+
+<h3 id="m-portal">8. Subscription portals</h3>
+<p>A portal is a second kind of object. It is the page a subscriber manages their subscription on. It is not a checkout, and nobody pays at it. It was built for integrators who would otherwise write that interface themselves: one API call returns a private link for one subscriber. The builder gets an editor for it so the idea can be tried without code.</p>
+<p>"New portal" on the checkouts page creates one and opens its editor. The editor is the builder's frame with three sections and a sample subscriber in the preview.</p>
+<figure class="shot"><img src="img/m-portal-editor.webp" alt="Portal editor with What subscribers can do open and a sample subscriber page in the preview" width="1440" height="900" loading="lazy"><figcaption><b>What subscribers can do.</b> Four switches: switch plans, update their card, see billing history, cancel. Under "Switch plans", the saved plans from the gateway account to tick. Fewer than two ticked and the switch explains there is nothing to switch between. The server enforces each switch, so turning one off is a refusal, not a hidden button.</figcaption></figure>
+<div class="pair">
+<figure class="shot"><img src="img/m-portal-content.webp" alt="Portal Content section: headline, description, link back to your site" width="1440" height="900" loading="lazy"><figcaption><b>Content.</b> Headline, description, and an optional link back to the merchant's own site. Branding is the same component as a checkout's.</figcaption></figure>
+<figure class="shot"><img src="img/m-portal-getlink.webp" alt="Get a subscriber's link dialog with a subscription ID field and a list of the account's subscriptions" width="1440" height="900" loading="lazy"><figcaption><b>Get a subscriber's link.</b> A checkout has one link for everyone. A portal has one per subscriber, so this asks which subscription. Type an ID, or pick from the account's subscriptions. The link is shown once and not stored, only its hash.</figcaption></figure>
+</div>
+<figure class="shot"><img src="img/m-portal-developers.webp" alt="Portal Developers tab with the create-link request" width="1440" height="900" loading="lazy"><figcaption><b>Developers, for a portal.</b> The one call an integrator makes: <code>POST /api/portals/:id/links</code> with a subscription ID, optionally with an expiry.</figcaption></figure>
+<figure class="shot"><img src="img/m-builder-after-portal.webp" alt="After payment section of a subscription checkout with Let subscribers manage their subscription turned on" width="1440" height="900" loading="lazy"><figcaption><b>Linking a checkout to a portal.</b> In a subscription checkout's After payment section, "Let subscribers manage their subscription" with a portal picker. Every new subscriber's receipt then carries a "Manage your subscription" link made for them at payment.</figcaption></figure>
+
+<h3 id="m-flow">9. The flow in one picture</h3>
+<figure class="diagram">
+<svg viewBox="0 0 1000 300" role="img" aria-label="The merchant's path: connect keys once, then from the checkouts list either create a checkout from a template and edit it, or create a portal. From the builder they switch Test or Live, open Get link, or read the Developers tab. Deleting returns them to the list.">
+  <defs><marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+  <g class="merchant">
+    <rect x="20" y="110" width="140" height="56" rx="8" class="box"/>
+    <text x="90" y="134" text-anchor="middle" class="label">Connect account</text>
+    <text x="90" y="151" text-anchor="middle" class="small">once · keys</text>
+
+    <rect x="220" y="110" width="140" height="56" rx="8" class="box-tint-m"/>
+    <text x="290" y="134" text-anchor="middle" class="label">Checkouts list</text>
+    <text x="290" y="151" text-anchor="middle" class="small">/ · home</text>
+
+    <rect x="420" y="30" width="150" height="56" rx="8" class="box"/>
+    <text x="495" y="54" text-anchor="middle" class="label">Pick a template</text>
+    <text x="495" y="71" text-anchor="middle" class="small">one question, four answers</text>
+
+    <rect x="640" y="30" width="150" height="56" rx="8" class="box-tint-m"/>
+    <text x="715" y="54" text-anchor="middle" class="label">Builder</text>
+    <text x="715" y="71" text-anchor="middle" class="small">edit · autosave · preview</text>
+
+    <rect x="850" y="10" width="130" height="40" rx="8" class="box"/>
+    <text x="915" y="35" text-anchor="middle" class="label">Get link</text>
+    <rect x="850" y="60" width="130" height="40" rx="8" class="box"/>
+    <text x="915" y="85" text-anchor="middle" class="label">Developers</text>
+    <rect x="850" y="110" width="130" height="40" rx="8" class="box"/>
+    <text x="915" y="135" text-anchor="middle" class="label">Test / Live</text>
+
+    <rect x="420" y="200" width="150" height="56" rx="8" class="box"/>
+    <text x="495" y="224" text-anchor="middle" class="label">New portal</text>
+    <text x="495" y="241" text-anchor="middle" class="small">no template</text>
+
+    <rect x="640" y="200" width="150" height="56" rx="8" class="box-tint-m"/>
+    <text x="715" y="224" text-anchor="middle" class="label">Portal editor</text>
+    <text x="715" y="241" text-anchor="middle" class="small">actions · content · branding</text>
+
+    <rect x="850" y="208" width="130" height="40" rx="8" class="box"/>
+    <text x="915" y="233" text-anchor="middle" class="label">Get subscriber link</text>
+  </g>
+  <path d="M160 138 L220 138" class="edge edge-m" marker-end="url(#arr2)"/>
+  <path d="M360 128 L420 68" class="edge edge-m" marker-end="url(#arr2)"/>
+  <text x="372" y="92" class="small">New checkout</text>
+  <path d="M570 58 L640 58" class="edge edge-m" marker-end="url(#arr2)"/>
+  <text x="605" y="50" text-anchor="middle" class="small">creates</text>
+  <path d="M360 148 L420 218" class="edge edge-m" marker-end="url(#arr2)"/>
+  <path d="M570 228 L640 228" class="edge edge-m" marker-end="url(#arr2)"/>
+  <path d="M790 48 L850 30" class="edge edge-m" marker-end="url(#arr2)"/>
+  <path d="M790 60 L850 80" class="edge edge-m" marker-end="url(#arr2)"/>
+  <path d="M790 72 L850 128" class="edge edge-m" marker-end="url(#arr2)"/>
+  <path d="M790 228 L850 228" class="edge edge-m" marker-end="url(#arr2)"/>
+  <path d="M640 76 C 500 140, 420 140, 362 140" class="edge edge-m edge-dashed" marker-end="url(#arr2)"/>
+  <text x="520" y="128" text-anchor="middle" class="small">Back, or open any card again later</text>
+  <text x="290" y="190" text-anchor="middle" class="small">card menu: open · copy link · delete</text>
+</svg>
+<figcaption><b>The merchant's path.</b> Connect once, then live in the list. Every creation goes through a template question except portals, which start blank. The builder's three exits sit in its top bar.</figcaption>
+</figure>
+</div>
+
+<!-- ===================================================== CUSTOMER ===================================================== -->
+<h2 id="customer"><span class="tag" data-lane="customer">Customer</span>&nbsp; The customer's journey</h2>
+<p>The customer has one job: pay. They arrive from a link, see the merchant's brand, fill in what the merchant asked for, pay with a card or a wallet, and get a receipt. Every design decision on this side is about not giving them a reason to leave. The page is built to look like a premium product next to Stripe Checkout, on desktop and on a phone.</p>
+
+<div class="lane" data-lane="customer">
+<h3 id="c-arrive">1. Arriving</h3>
+<p>The page loads a neutral skeleton first, because the branding is not known until the configuration arrives. Then the real page, in one of three layouts the merchant chose. A test checkout wears a "Test mode" ribbon across the top.</p>
+<figure class="shot"><img src="img/c-checkout-invoice.webp" alt="Centered layout: Halvorsen Design Studio invoice for $485 with contact, billing address and payment fields in one card" width="1440" height="1790" loading="lazy"><figcaption><b>Centered layout.</b> One column card with the summary on top. The invoice template. Note the field order: contact, address, additional information (the PO number), then payment, then the button with the exact amount on it.</figcaption></figure>
+<figure class="shot"><img src="img/c-checkout-order.webp" alt="Split layout: Fernwood Goods order with a green summary panel on the left and the form on the right" width="1440" height="1482" loading="lazy"><figcaption><b>Split layout.</b> Summary on a brand-tinted panel on the left, form on the right. The order template, with line items, subtotal, tax, shipping and total. Serif font, green brand color.</figcaption></figure>
+<div class="pair">
+<figure class="shot"><img src="img/c-checkout-compact.webp" alt="Compact layout: a slim form with the amount only in the pay button" width="1440" height="968" loading="lazy"><figcaption><b>Compact layout.</b> One line of summary and the amount lives in the pay button. For merchants who want the page to get out of the way.</figcaption></figure>
+<figure class="shot"><img src="img/c-checkout-membership.webp" alt="Dark theme split layout: Northside Climbing membership at $29 per month" width="1440" height="900" loading="lazy"><figcaption><b>Dark theme.</b> The membership template. "$29.00 per month", "Then $29.00 every month", and a button that says "Subscribe for $29.00 per month".</figcaption></figure>
+</div>
+<figure class="shot"><img src="img/c-checkout-donation.webp" alt="Centered layout with pill corners: Riverbend Arts Collective donation with an amount field and preset chips" width="1440" height="1626" loading="lazy"><figcaption><b>Customer chooses the amount.</b> The donation template on desktop. The amount input sits in the summary, with "Minimum $5.00" and three preset chips. The total row stays empty until the amount is valid. Pill corners throughout, including the chips and the button.</figcaption></figure>
+<h4>On a phone</h4>
+<p>All three layouts become one column. The summary folds into a bar at the top with the total and a "Details" toggle that opens the line items. The brand color stays as the bar's background in the split layout.</p>
+<div class="phones">
+<figure class="shot phone"><img src="img/c-checkout-invoice-phone.webp" alt="Invoice checkout on a phone" width="780" height="3084" loading="lazy"><figcaption><b>Centered, on a phone.</b></figcaption></figure>
+<figure class="shot phone"><img src="img/c-checkout-order-phone.webp" alt="Order checkout on a phone with the summary bar" width="780" height="3222" loading="lazy"><figcaption><b>Split, on a phone.</b> The summary bar in brand green. "Same as billing address" collapses the shipping fields.</figcaption></figure>
+<figure class="shot phone"><img src="img/c-checkout-order-phone-details.webp" alt="Order checkout on a phone with Details open showing the line items" width="780" height="1688" loading="lazy"><figcaption><b>Details open.</b> Lines, subtotal, tax, shipping and total drop down from the bar.</figcaption></figure>
+<figure class="shot phone"><img src="img/c-checkout-donation-phone.webp" alt="Donation checkout on a phone with an amount field and preset chips" width="780" height="2764" loading="lazy"><figcaption><b>Donation, on a phone.</b> The amount input and chips stay at the top in place of the bar.</figcaption></figure>
+<figure class="shot phone"><img src="img/c-checkout-membership-phone.webp" alt="Membership checkout on a phone, dark theme" width="780" height="1780" loading="lazy"><figcaption><b>Dark, on a phone.</b> The brand amber becomes the bar.</figcaption></figure>
+</div>
+
+<h3 id="c-fill">2. Filling in</h3>
+<p>The form is only what the merchant asked for, in a fixed order: contact (email, phone, company), the customer's own references (order ID, PO number), billing address, shipping address, additional information (custom fields), then payment. Consent checkboxes and text blocks sit between payment and the button. Browser autofill works on contact and address fields.</p>
+<p>Validation runs as the customer leaves a field, in plain language, and again on submit. Pressing Pay with the form empty highlights every required field and scrolls to the first.</p>
+<figure class="shot"><img src="img/c-checkout-errors.webp" alt="The invoice checkout after pressing Pay with nothing filled in: every required field shows a message" width="1440" height="1888" loading="lazy"><figcaption><b>Pressing Pay on an empty form.</b> "Enter your email address", "Enter your street address", and so on. Optional fields stay quiet. Nothing is sent.</figcaption></figure>
+
+<h3 id="c-pay">3. Paying</h3>
+<p>The card fields are drawn by NMI's Payment Component, inside iframes, so card numbers never touch this server. The page themes them to match its own inputs. Above them, where they apply, sit the wallet buttons: Apple Pay (only on https, in Safari, once the domain is registered) and Google Pay. The "Name on card" field is the page's own, below the component's three fields.</p>
+<p>Wallets are not offered on subscriptions, or on a checkout with surcharging on, because a wallet shows the customer one total to approve before the card inside it is known.</p>
+<figure class="shot"><img src="img/c-checkout-invoice-filled.webp" alt="The invoice checkout fully filled in with the test card, ready to pay" width="1440" height="1790" loading="lazy"><figcaption><b>Ready to pay.</b> Everything filled in. The card brand mark appears in the number field once the brand is known.</figcaption></figure>
+<p>Paying locks the form and the button shows a spinner, so a double click cannot charge twice. Two other payment states exist that are hard to screenshot:</p>
+<ul class="states">
+  <li><b>A saved card</b>For a returning customer the merchant passed a Customer Vault ID for. The saved card ("Visa ending in 1111, expires 10/29") is preselected as a radio choice, with "Use a different card" beneath.<span class="copy">The customer never sees the vault ID, only brand, last four and expiry.</span></li>
+  <li><b>Wallet approved, form incomplete</b>The customer pressed Google Pay and approved, but a required field is still empty. The approval is kept and the page asks for the rest.<span class="copy">"Your wallet payment is approved. Fill in the highlighted fields, then press Pay to finish." with a "Use a card instead" link.</span></li>
+  <li><b>Save this card</b>When the merchant allows it, a checkbox under the card fields saves the card to the Customer Vault with the sale. Never shown for a wallet payment.</li>
+  <li><b>Checking for a card surcharge</b>On a surcharging checkout, the pay button says this while the card's rate is being looked up. See <a href="#c-surcharge">Surcharging</a>.</li>
+</ul>
+
+<h3 id="c-outcomes">4. What happens next</h3>
+<p>The server answers a payment in one of seven ways, and the page treats each differently. The principle behind all of them: <strong>a customer is never charged a total they did not see, and is never allowed to charge themselves twice.</strong></p>
+<figure class="diagram">
+<svg viewBox="0 0 1000 360" role="img" aria-label="After the customer presses Pay, the server answers. Paid goes to the receipt or the merchant's success link. Declined, invalid and error unlock the form for a new attempt. Surcharge changed shows the new total to confirm on the same attempt. Checkout changed locks the form and offers a reload. In progress or rate limited asks the customer to wait. Unknown locks the form for good.">
+  <defs><marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+  <g class="customer">
+    <rect x="20" y="150" width="130" height="60" rx="8" class="box-tint-c"/>
+    <text x="85" y="176" text-anchor="middle" class="label">Pay pressed</text>
+    <text x="85" y="193" text-anchor="middle" class="small">form locked · spinner</text>
+
+    <rect x="230" y="150" width="130" height="60" rx="8" class="box"/>
+    <text x="295" y="176" text-anchor="middle" class="label">Server</text>
+    <text x="295" y="193" text-anchor="middle" class="small">recomputes the total</text>
+  </g>
+  <path d="M150 180 L230 180" class="edge edge-c" marker-end="url(#arr3)"/>
+  <text x="190" y="230" text-anchor="middle" class="small">token + the total shown</text>
+
+  <!-- outcomes column -->
+  <g>
+    <rect x="470" y="20" width="200" height="44" rx="8" class="box-tint-c"/>
+    <text x="570" y="39" text-anchor="middle" class="label">paid</text>
+    <text x="570" y="55" text-anchor="middle" class="small">success animation</text>
+
+    <rect x="470" y="80" width="200" height="44" rx="8" class="box"/>
+    <text x="570" y="99" text-anchor="middle" class="label">declined · invalid · error</text>
+    <text x="570" y="115" text-anchor="middle" class="small">nothing charged</text>
+
+    <rect x="470" y="140" width="200" height="44" rx="8" class="box"/>
+    <text x="570" y="159" text-anchor="middle" class="label">surcharge changed</text>
+    <text x="570" y="175" text-anchor="middle" class="small">nothing charged</text>
+
+    <rect x="470" y="200" width="200" height="44" rx="8" class="box"/>
+    <text x="570" y="219" text-anchor="middle" class="label">checkout changed</text>
+    <text x="570" y="235" text-anchor="middle" class="small">edited after the page loaded</text>
+
+    <rect x="470" y="260" width="200" height="44" rx="8" class="box"/>
+    <text x="570" y="279" text-anchor="middle" class="label">in progress · rate limited</text>
+    <text x="570" y="295" text-anchor="middle" class="small">same attempt, try later</text>
+
+    <rect x="470" y="320" width="200" height="34" rx="8" class="box"/>
+    <text x="570" y="342" text-anchor="middle" class="label">unknown</text>
+  </g>
+  <path d="M360 170 L470 42" class="edge edge-c" marker-end="url(#arr3)"/>
+  <path d="M360 175 L470 102" class="edge" marker-end="url(#arr3)"/>
+  <path d="M360 180 L470 162" class="edge" marker-end="url(#arr3)"/>
+  <path d="M360 185 L470 222" class="edge" marker-end="url(#arr3)"/>
+  <path d="M360 190 L470 282" class="edge" marker-end="url(#arr3)"/>
+  <path d="M360 195 L470 337" class="edge" marker-end="url(#arr3)"/>
+
+  <!-- what the page does -->
+  <g class="customer">
+    <rect x="760" y="20" width="220" height="44" rx="8" class="box-tint-c"/>
+    <text x="870" y="39" text-anchor="middle" class="label">Receipt, or the success link</text>
+    <text x="870" y="55" text-anchor="middle" class="small">/c/:id/success?payment=…</text>
+  </g>
+  <text x="760" y="99" class="label">Banner above the button.</text>
+  <text x="760" y="115" class="small">Everything typed is kept. New attempt.</text>
+  <text x="760" y="159" class="label">New total shown. "Review it and confirm."</text>
+  <text x="760" y="175" class="small">Pay again on the same attempt.</text>
+  <text x="760" y="219" class="label">Form stays locked. Reload offered.</text>
+  <text x="760" y="235" class="small">"This checkout has changed."</text>
+  <text x="760" y="279" class="label">"Wait a minute and try again."</text>
+  <text x="760" y="295" class="small">Attempt kept, so retrying cannot double charge.</text>
+  <text x="760" y="337" class="label">Form locked for good.</text>
+  <text x="760" y="353" class="small">"Contact the merchant before trying again."</text>
+  <path d="M670 42 L760 42" class="edge edge-c" marker-end="url(#arr3)"/>
+</svg>
+<figcaption><b>Seven answers, five behaviors.</b> Only the answers that plainly say "nothing was charged" unlock the form. Anything unrecognized is treated as unknown, because it might have arrived after the gateway took the money.</figcaption>
+</figure>
+<figure class="shot"><img src="img/c-checkout-declined.webp" alt="A $0.50 checkout showing Your card was declined. Try a different card or contact your bank." width="1440" height="1196" loading="lazy"><figcaption><b>Declined.</b> "Your card was declined. Try a different card or contact your bank." The banner sits directly above the button. Everything the customer typed stays. (Any amount under $1.00 is declined on the test account, which is how this was produced.)</figcaption></figure>
+<h4>The receipt</h4>
+<p>A paid checkout goes to the receipt, with a drawn check mark, the amount, the merchant's thank-you line, the lines paid, how it was paid, the date, the transaction ID, and any order ID or PO number. A subscription receipt adds the next payment date and, when the merchant linked a portal, "Manage your subscription". The receipt is a snapshot: edits to the checkout afterwards do not change it, and it keeps its address if the checkout is deleted. It can be printed.</p>
+<div class="pair">
+<figure class="shot"><img src="img/c-receipt-invoice.webp" alt="Receipt: Payment received, $485.00, Halvorsen Design Studio" width="1440" height="900" loading="lazy"><figcaption><b>Receipt for a one-time payment.</b> In the merchant's brand, with the test ribbon because this was a test payment.</figcaption></figure>
+<figure class="shot"><img src="img/c-receipt-subscription.webp" alt="Dark receipt for a $29 membership with a Next payment row and a Manage your subscription link" width="1440" height="900" loading="lazy"><figcaption><b>Receipt for a subscription.</b> "Next payment November 16, 2026, $29.00 every month", and the manage link that starts the subscriber's journey.</figcaption></figure>
+</div>
+<div class="phones">
+<figure class="shot phone"><img src="img/c-receipt-invoice-phone.webp" alt="Receipt on a phone" width="780" height="1688" loading="lazy"><figcaption><b>Receipt on a phone.</b></figcaption></figure>
+</div>
+<p>If the merchant set a success link, the customer is sent there instead, with the payment and transaction IDs appended to the address. The receipt page still exists at its own address. A cancel link, when set, appears on the checkout page as "Cancel and go back".</p>
+
+<h3 id="c-surcharge">5. Surcharging</h3>
+<p>A surcharge is a fee added to a credit card payment to cover the cost of accepting the card. It applies only on a live checkout, on an account enrolled for it, never on a subscription, and only with a billing address, because what a card may be surcharged depends on where the customer is. Everything the customer learns about it is said in the summary, in one place.</p>
+<div class="pair">
+<figure class="shot"><img src="img/c-surcharge-disclosure.webp" alt="A live $25 checkout whose summary says A surcharge of up to 2.50% applies to credit cards. Debit cards are not surcharged." width="1440" height="1056" loading="lazy"><figcaption><b>Before a card is entered.</b> "A surcharge of up to 2.50% applies to credit cards. Debit cards are not surcharged." The total is $25.00. This checkout is Live, so there is no test ribbon.</figcaption></figure>
+<figure class="shot"><img src="img/c-surcharge-quoted.webp" alt="The same checkout with a credit card typed: Credit card surcharge (2.50%) $0.62, total $25.62, button Pay $25.62" width="1440" height="1056" loading="lazy"><figcaption><b>After a credit card is typed.</b> The sentence gives way to the card's own line, "Credit card surcharge (2.50%)  $0.62". The total and the button become $25.62. Nothing was paid: the button was never pressed.</figcaption></figure>
+</div>
+<p>The rate shown is the one quoted for that card, which can be lower than the account's maximum. For a debit or prepaid card the same place says "No surcharge on this card." and the total stays. While the card is being checked the button reads "Checking for a card surcharge". At payment the server checks again and charges only if its figure matches what the page showed. If not, nothing is charged and the page shows the new total to confirm.</p>
+
+<h3 id="c-edges">6. Edge pages</h3>
+<div class="pair">
+<figure class="shot"><img src="img/c-unavailable.webp" alt="This checkout isn't available" width="1440" height="900" loading="lazy"><figcaption><b>Unknown or deleted checkout.</b> "This checkout isn't available." Neutral, unbranded, because there is no branding to show.</figcaption></figure>
+<ul class="states" style="margin:0">
+  <li><b>Loading</b>A skeleton in the neutral page colors, the shape all three layouts share.</li>
+  <li><b>Couldn't load this page</b>The configuration request failed. "Check your connection and try again." with a Try again button.</li>
+  <li><b>No keys for this mode</b>"This checkout isn't able to take payments right now." Shown when the merchant's account for that mode has no keys.</li>
+  <li><b>Checkout changed</b>The merchant edited the checkout after the page loaded and the total differs. The form locks and a reload is offered.</li>
+</ul>
+</div>
+</div>
+
+<!-- ===================================================== SUBSCRIBER ===================================================== -->
+<h2 id="subscriber"><span class="tag" data-lane="subscriber">Subscriber</span>&nbsp; The subscriber's journey</h2>
+<div class="lane" data-lane="subscriber">
+<h3 id="s-portal">Managing a subscription</h3>
+<p>The subscriber reaches their page from the "Manage your subscription" link on their receipt, or from a link the merchant made for them (in the portal editor, or from code). The link is the only credential. Anyone who has it can manage that subscription. The page reuses the checkout's layouts and theming, so it looks like it belongs to the same merchant. The summary panel shows the plan in place of an amount to pay.</p>
+<figure class="shot"><img src="img/s-manage.webp" alt="Subscriber portal: Your plan, Payment method, Billing history, Cancel subscription" width="1440" height="900" loading="lazy"><figcaption><b>The portal page.</b> Four sections, each hidden when the merchant switched that action off. Your plan with "Change plan", Payment method with "Update card", Billing history with a receipt link for the first payment, and a quiet "Cancel subscription" link last.</figcaption></figure>
+<div class="pair">
+<figure class="shot"><img src="img/s-manage-plan.webp" alt="Change plan open with three plans as radio choices and a sentence saying From 16 November 2026 you'll pay $10.00 every 30 days" width="1440" height="969" loading="lazy"><figcaption><b>Change plan.</b> The allowed plans as a list. Choosing one says what will happen: "From 16 November 2026 you'll pay $10.00 every 30 days." Nothing changes until Confirm. The next payment date stays, so the new price starts from the next payment.</figcaption></figure>
+<figure class="shot"><img src="img/s-manage-card.webp" alt="Update card open with card number and expiry fields" width="1440" height="900" loading="lazy"><figcaption><b>Update card.</b> Two plain fields, card number and expiry, no security code. "Your card is not charged now. It will be used from your next payment." This is the one place a card number passes through the app's own server, a known stopgap (see the open questions).</figcaption></figure>
+<figure class="shot"><img src="img/s-manage-cancel.webp" alt="Cancel your subscription? You won't be charged again. Your plan runs until 16 November 2026. This can't be undone." width="1440" height="900" loading="lazy"><figcaption><b>Cancel, one confirmation.</b> "You won't be charged again. Your plan runs until 16 November 2026. This can't be undone." The red button is the cancel; "Keep subscription" sits beside it.</figcaption></figure>
+<figure class="shot"><img src="img/s-manage-cancelled.webp" alt="Your subscription is cancelled. You won't be charged again. Your plan runs until 16 November 2026." width="1440" height="900" loading="lazy"><figcaption><b>After cancelling.</b> The gateway forgets a cancelled subscription, so the app remembers what was true at that moment and shows it. No actions remain.</figcaption></figure>
+</div>
+<div class="phones">
+<figure class="shot phone"><img src="img/s-manage-phone.webp" alt="Subscriber portal on a phone" width="780" height="1688" loading="lazy"><figcaption><b>On a phone.</b> Same single column as the checkout.</figcaption></figure>
+<figure class="shot"><img src="img/s-manage-gone.webp" alt="This link no longer works. Contact the business you subscribed with for a new one." width="1440" height="900" loading="lazy"><figcaption><b>A dead link.</b> Unknown, expired and revoked links all get the same page, so a guess learns nothing. "This subscription has ended." is the separate case where the subscription is gone from the gateway for another reason.</figcaption></figure>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 1000 220" role="img" aria-label="A subscriber link is made in one of three ways: at payment when the checkout points at a portal, by the merchant in the portal editor, or by an API call. All three lead to the portal page. From there the subscriber can switch plan, update card or cancel, and each change is confirmed at the gateway before the page updates.">
+  <defs><marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+  <g class="subscriber">
+    <rect x="20" y="20" width="200" height="44" rx="8" class="box"/>
+    <text x="120" y="39" text-anchor="middle" class="label">Paid a subscription checkout</text>
+    <text x="120" y="55" text-anchor="middle" class="small">receipt carries the link</text>
+    <rect x="20" y="88" width="200" height="44" rx="8" class="box"/>
+    <text x="120" y="107" text-anchor="middle" class="label">Merchant: Get link</text>
+    <text x="120" y="123" text-anchor="middle" class="small">portal editor, picks a subscription</text>
+    <rect x="20" y="156" width="200" height="44" rx="8" class="box"/>
+    <text x="120" y="175" text-anchor="middle" class="label">API: POST /portals/:id/links</text>
+    <text x="120" y="191" text-anchor="middle" class="small">any subscription in the account</text>
+
+    <rect x="340" y="76" width="170" height="68" rx="8" class="box-tint-s"/>
+    <text x="425" y="104" text-anchor="middle" class="label">/m/:token</text>
+    <text x="425" y="121" text-anchor="middle" class="small">shown once · only a hash kept</text>
+    <text x="425" y="135" text-anchor="middle" class="small">optional expiry · revocable</text>
+
+    <rect x="620" y="20" width="150" height="40" rx="8" class="box"/>
+    <text x="695" y="45" text-anchor="middle" class="label">Switch plan</text>
+    <rect x="620" y="90" width="150" height="40" rx="8" class="box"/>
+    <text x="695" y="115" text-anchor="middle" class="label">Update card</text>
+    <rect x="620" y="160" width="150" height="40" rx="8" class="box"/>
+    <text x="695" y="185" text-anchor="middle" class="label">Cancel</text>
+
+    <rect x="850" y="76" width="130" height="68" rx="8" class="box"/>
+    <text x="915" y="104" text-anchor="middle" class="label">NMI gateway</text>
+    <text x="915" y="121" text-anchor="middle" class="small">update_subscription</text>
+    <text x="915" y="135" text-anchor="middle" class="small">delete_subscription</text>
+  </g>
+  <path d="M220 42 L340 96" class="edge edge-s" marker-end="url(#arr4)"/>
+  <path d="M220 110 L340 110" class="edge edge-s" marker-end="url(#arr4)"/>
+  <path d="M220 178 L340 124" class="edge edge-s" marker-end="url(#arr4)"/>
+  <path d="M510 100 L620 44" class="edge edge-s" marker-end="url(#arr4)"/>
+  <path d="M510 110 L620 110" class="edge edge-s" marker-end="url(#arr4)"/>
+  <path d="M510 120 L620 176" class="edge edge-s" marker-end="url(#arr4)"/>
+  <path d="M770 40 L850 96" class="edge" marker-end="url(#arr4)"/>
+  <path d="M770 110 L850 110" class="edge" marker-end="url(#arr4)"/>
+  <path d="M770 180 L850 124" class="edge" marker-end="url(#arr4)"/>
+  <text x="810" y="100" text-anchor="middle" class="small">confirmed first</text>
+  <text x="810" y="204" text-anchor="middle" class="small">server checks the portal's switches on every action</text>
+</svg>
+<figcaption><b>Three ways to a link, one page, three actions.</b> Each action is sent to the gateway and the page re-reads the subscription afterwards. Billing history is read-only and is not drawn.</figcaption>
+</figure>
+</div>
+
+<!-- ===================================================== REFERENCE ===================================================== -->
+<h2 id="inventory">Screen inventory</h2>
+<p>Every screen and overlay in the product, where it lives in the code, and the states it has. Use this as the checklist for a redesign: if a state is here, it needs a design.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Screen</th><th>Lane</th><th>Component</th><th>States and overlays</th></tr></thead>
+<tbody>
+<tr><td>Connect your NMI account</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/keys/KeysWelcome.tsx</code></td><td>Test card open / connected; live card collapsed / open / connected; continue disabled until one is connected</td></tr>
+<tr><td>Checkouts list</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/HomePage.tsx</code></td><td>Loading skeleton cards; empty; list; could not load; card menu; delete confirm; toast; portals list (loading, empty, rows, delete confirm)</td></tr>
+<tr><td>New checkout dialog</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/TemplatePicker.tsx</code></td><td>Loading; four choices; creating; could not load; could not create</td></tr>
+<tr><td>Builder</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/BuilderPage.tsx</code>, <code>editor/*</code></td><td>Loading; not found; six sections (one open); save state Saved / Saving / Fix fields / Couldn't save; desktop and phone preview; Test / Live; live flag; leave-with-unsaved dialog</td></tr>
+<tr><td>Live switch dialogs</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>BuilderPage.tsx</code> (ModeSwitch)</td><td>Confirm; live keys needed; could not check account</td></tr>
+<tr><td>Get link</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/GetLink.tsx</code></td><td>Ready (test / live); copied / couldn't copy; QR with network link / local only / failed to draw; not ready (invalid field)</td></tr>
+<tr><td>Developers tab</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/dev/DevelopersPanel.tsx</code></td><td>curl / JavaScript / Python; changed lines highlighted; stale (editor invalid); vault ID found / not found; run: response with status, unreachable</td></tr>
+<tr><td>Product picker</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>editor/ProductPicker.tsx</code></td><td>Loading; list; empty; unavailable (no keys or gateway down)</td></tr>
+<tr><td>API keys dialog</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/keys/KeysDialog.tsx</code></td><td>Both account cards; replacing; removing; (hosted) delete workspace asking / failed</td></tr>
+<tr><td>Builder unavailable</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/BuilderUnavailable.tsx</code></td><td>One state</td></tr>
+<tr><td>Portal editor</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>merchant/portal/PortalPage.tsx</code></td><td>Loading; not found; three sections; plans loading / none / could not load; same save states and mode switch as the builder</td></tr>
+<tr><td>Get a subscriber's link</td><td><span class="tag" data-lane="merchant">M</span></td><td><code>portal/PortalLinkDialog.tsx</code></td><td>Ask (subscriptions loading / list / none / could not load / shared account); link shown; error</td></tr>
+<tr><td>Checkout page</td><td><span class="tag" data-lane="customer">C</span></td><td><code>checkout/CheckoutPage.tsx</code> and siblings</td><td>Skeleton; three layouts × light/dark × phone; four charge types; test ribbon; field errors; saved card choice; wallet approved; processing; banners (declined, error, confirm total, changed, wait, unknown); surcharge disclosure / checking / quoted / none on this card; cancel link</td></tr>
+<tr><td>Receipt</td><td><span class="tag" data-lane="customer">C</span></td><td><code>checkout/ReceiptPage.tsx</code></td><td>Skeleton; paid (one-time, items, custom, subscription); surcharge line; schedule setup failed notice; manage link; print; not found</td></tr>
+<tr><td>Notice pages</td><td><span class="tag" data-lane="customer">C</span></td><td><code>checkout/Unavailable.tsx</code>, <code>App.tsx</code></td><td>Unavailable; couldn't load (retry); page not found (merchant shell)</td></tr>
+<tr><td>Subscriber portal page</td><td><span class="tag" data-lane="subscriber">S</span></td><td><code>manage/ManagePage.tsx</code> and sections</td><td>Skeleton; active (plan, card, history, cancel; each optional); change plan open / confirming / error; update card open / saving / errors; cancel asking / cancelling / error; cancelled here; ended elsewhere; link no longer works; couldn't load</td></tr>
+</tbody></table></div>
+<p>Paths are relative to <code>src/web/</code>. Styles live in <code>src/web/styles/</code>: <code>merchant.css</code> for everything purple, <code>checkout.css</code> and <code>receipt.css</code> for the customer, <code>manage.css</code> for the subscriber's additions, <code>tokens.css</code> for the shared scale.</p>
+
+<h2 id="system">The visual system as built</h2>
+<p>There are two visual systems in the product, kept strictly apart in the CSS so neither can leak into the other. The builder's preview renders a whole checkout page inside the merchant interface, which is why that separation exists.</p>
+<h3>The merchant interface</h3>
+<p>A tool. One accent, NMI's purple, used on solid buttons and the top bar. A canvas with a faint purple bias rather than grey. Public Sans at 14px for the interface. Radii of 10, 8 and 6 for panels, controls and items. Live is a green that must not be missed where it matters (the Live button, the live banner) and a tint where it is only a label.</p>
+<ul class="swatches">
+  <li><i style="background:#32165D"></i>#32165D brand</li>
+  <li><i style="background:#281146"></i>#281146 top bar</li>
+  <li><i style="background:#5B2DA6"></i>#5B2DA6 accent</li>
+  <li><i style="background:#F6F5F9"></i>#F6F5F9 canvas</li>
+  <li><i style="background:#1A1523"></i>#1A1523 text</li>
+  <li><i style="background:#0F7B43"></i>#0F7B43 live</li>
+  <li><i style="background:#C4281C"></i>#C4281C danger</li>
+</ul>
+<h3>The customer page</h3>
+<p>The merchant's brand, generated from six choices. Everything else is derived.</p>
+<dl class="kv">
+  <dt>Brand color</dt><dd>Any hex. The page computes the text color on it, a tint for the split panel, and hover states.</dd>
+  <dt>Font</dt><dd>Inter, DM Sans, Manrope, IBM Plex Sans, Source Serif 4. Loaded from Google Fonts. The Payment Component's fields are told the same font.</dd>
+  <dt>Corners</dt><dd>Sharp, rounded, pill. Applied to inputs, buttons, chips and the card.</dd>
+  <dt>Theme</dt><dd>Light or dark. Dark changes the ground, the panel and the ribbon, not the brand color.</dd>
+  <dt>Layout</dt><dd>Split, centered, compact. All three become one column on a phone with a summary bar.</dd>
+  <dt>Logo</dt><dd>Optional image, up to 400 KB, shown above the headline.</dd>
+</dl>
+<p>Shared scale, from <code>tokens.css</code>: spacing on an 8px grid with a 4px half step (4, 8, 12, 16, 24, 32, 48, 64, 96), a 20px gap between fields, type at 13 / 15 / 17 for labels, body and titles, 28 and 40 for amounts, 44px controls, a 440px form column, and motion at 150 or 200ms with one ease-out curve. The neutral pages (loading, unavailable) use a fixed grey set because no branding is known.</p>
+<p>Copy rules that run through every string: plain sentences, no exclamation marks, no em dashes anywhere, errors say what to do. Money is always worked out on the server from the stored configuration, and the pay button always carries the exact total.</p>
+
+<h2 id="questions">Open questions and rough edges</h2>
+<p>Things noticed while taking these screenshots, and things the build knows it has not solved. None are verdicts. They are the places where design attention would change the product most.</p>
+<h3>Seen in the screenshots</h3>
+<ul>
+  <li><strong>The welcome screen's wordmark</strong> is missing its space ("NMICheckout"). Every other merchant page shows the NMI logo image instead. The welcome screen predates the portal look.</li>
+  <li><strong>"Name on card" is visually different from the three fields above it</strong>, because those are the Payment Component's and this one is the page's. The seam shows most on the dark theme.</li>
+  <li><strong>The wallet row</strong> ("Buy with G Pay", then "or" with rules) is the Payment Component's own drawing. It does not take the merchant's corner style and sits heavier than the rest of the page.</li>
+  <li><strong>The portal list on the home page</strong> is rows, not cards, and has no miniature. It reads as an afterthought beside the checkout cards. There is also no empty-state illustration for it, just "No portals yet."</li>
+  <li><strong>The Get link dialog for a portal</strong> shows raw subscription IDs and emails. It is the right information for a concept and probably the wrong presentation for a product.</li>
+  <li><strong>The phone preview frame</strong> in the builder shows the page at phone width, but a merchant cannot scroll it with a wheel as naturally as the desktop frame; "More below" hints at it.</li>
+  <li><strong>The compact layout's single summary line</strong> ("Consultation") can read as a heading rather than a summary when there is also a headline.</li>
+  <li><strong>The subscriber portal has no identity of its own</strong> beyond the merchant's branding. A subscriber arriving from an old email may not know what page they are on until they read "Your plan".</li>
+</ul>
+<h3>Known limits of the build</h3>
+<ul>
+  <li>Updating a card in the subscriber portal passes the card number through this server. The checkout page never does. The replacement is the Payment Component's token on the same gateway call, which is untested. A design should assume the component's fields will be used there too.</li>
+  <li>No login, no accounts, no API tokens. Links are the only credentials, for customers and subscribers alike.</li>
+  <li>No refunds, no pausing, no proration, no resubscribing after a cancel.</li>
+  <li>Surcharging is not available on subscriptions, and never in Test.</li>
+  <li>Apple Pay and Google Pay are not offered on subscriptions or on surcharging checkouts, and a real wallet approval has not been run end to end.</li>
+  <li>Billing history from the gateway has not been seen against a real recurring charge. The first payment comes from this app's own record.</li>
+  <li>Products are US dollars only, and product images are not shown on the checkout page.</li>
+</ul>
+<h3>Questions a redesign will run into</h3>
+<ul>
+  <li>Should the merchant interface keep imitating the NMI portal, or is this a standalone product with its own frame?</li>
+  <li>The template question is the only onboarding. Is one question enough, or does a merchant need to see what a checkout is before choosing?</li>
+  <li>Where does "Developers" belong once there are real accounts and API tokens? A tab beside the editor was chosen to make the pitch visible in a demo.</li>
+  <li>Test and Live as a switch per checkout is a concept decision. Stripe keeps it per session. Which is right for NMI's merchants?</li>
+  <li>The receipt carries the merchant's brand fully. Should it carry more NMI, or none?</li>
+</ul>
+
+<h2 id="claude">Notes for your Claude</h2>
+<p>This section is for the Claude instance working alongside the designer. It is written to be pasted into a CLAUDE.md or given at the start of a session. The designer can skim it; Claude should read all of it.</p>
+<div class="pre-head"><span class="muted">Everything below the line is the handoff text.</span><button class="copy-btn" type="button" data-copy="#claude-notes">Copy the notes</button></div>
+<pre id="claude-notes"><code># NMI Checkout: context for design work
+
+## What this is
+A concept build of a hosted checkout for NMI merchants: one Bun server, a React front end,
+real payments on the NMI test gateway. A merchant builds a checkout in the browser (or creates
+it with one API call) and shares a link; a customer pays at that link. Subscriptions get a
+separate "portal" page where the subscriber manages their plan. The full walkthrough with
+screenshots is docs/design-brief/index.html. The README is thorough and current; read it first.
+
+## Hard rules
+- Never charge a card on the LIVE gateway. Checkouts default to Test; leave them there. A live
+  checkout may be opened to look at surcharge quotes (typing a card number only looks it up)
+  but the pay button must never be pressed. The .env may hold LIVE_* keys; treat them as
+  read-only for surcharge lookups and nothing else.
+- No em dashes in any user-facing text, copy, or docs. Rephrase instead.
+- Do not commit .env, data/, or anything with keys. Both are gitignored; keep them so.
+- Keep the merchant CSS and the checkout CSS apart. Every merchant rule is scoped with
+  :where(.merchant) and must not use a class the checkout also uses (.field, .control,
+  .select, .check, .summary, .amount, .section-title). The builder's preview renders the real
+  checkout component inside the merchant page, so a shared class restyles the preview.
+
+## Run it
+  bun install
+  bun run dev          # http://localhost:3000, hot reload
+  bun test             # unit and API tests, gateway stubbed
+  bun run typecheck
+Set PORT to use another port. The first run seeds four sample checkouts. The database is
+data/checkout.sqlite; set DATA_DIR to work on a throwaway copy. Keys come from .env or are
+entered on the "Connect your NMI account" screen. Test card: 4111 1111 1111 1111, any future
+expiry, CVV 999. Amounts under $1.00 are declined, which is how to see the decline state.
+With no keys at all (start with TEST_API= TEST_PUBLIC= LIVE_API= LIVE_V4= LIVE_PUBLIC= empty)
+the builder shows the welcome screen. The builder answers only localhost; customer pages
+answer the network.
+
+## Where things are
+  src/shared/config.ts         the checkout schema: every setting, limit and error message
+  src/shared/templates.ts      the four templates and sample data
+  src/shared/portal.ts         the portal schema
+  src/web/App.tsx              routes: / builder/:id portal/:id c/:id c/:id/success m/:token
+  src/web/merchant/            the purple interface (HomePage, BuilderPage, TemplatePicker,
+                               GetLink, editor/*, dev/*, keys/*, portal/*)
+  src/web/checkout/            the customer page (CheckoutPage, Summary, PaymentSection,
+                               PayButton, ReceiptPage, Unavailable)
+  src/web/manage/              the subscriber portal page
+  src/web/styles/              tokens.css (shared scale), merchant.css, checkout.css,
+                               receipt.css, manage.css
+  docs/superpowers/specs/      the two design specs (checkout, subscription portal)
+  docs/gateway-notes.md        what the NMI gateway actually does, observed
+Copy strings live in the components, not in a strings file. Validation messages a merchant can
+reach are in config.ts. The receipt's wording is in ReceiptPage.tsx and receiptFormat.ts.
+
+## How the pieces fit
+- A checkout is one JSON config, validated by src/shared/config.ts on every write. The builder,
+  the API and the checkout page all use the same schema. Add a setting there first.
+- The builder autosaves through a queue (merchant/saveQueue.ts). The top bar's state is
+  Saved / Saving / Fix the highlighted fields / Couldn't save.
+- The customer page's totals are always recomputed on the server (shared/amount.ts). The pay
+  request carries the total the page showed only so the server can refuse a mismatch.
+- Card fields are NMI's Payment Component (@nmipayments/nmi-pay-react), drawn in iframes from
+  secure.nmi.com. Card numbers never reach this server on the checkout page. Styling them means
+  passing options through checkout/paymentAppearance.ts, not CSS.
+- Branding becomes CSS variables via checkout/theme.ts (themeVars). Layouts are data-layout on
+  the .checkout root. Light/dark is data-theme on the same root.
+- The subscriber page reuses the checkout's layout classes with additions in manage.css.
+
+## Taking screenshots
+Playwright works against the running server. Chromium headless renders the Payment Component
+fields. Use a 1440x900 viewport at deviceScaleFactor 2 for desktop, 390x844 for phone. The
+card iframes can be filled with page.frameLocator('iframe[src*="elementId=ccnumber"]') and
+the same for ccexp and cvv, then fill "Name on card" (the page's own input) before paying.
+Wait a second or two after typing the card before pressing Pay or the component reports it
+incomplete. The screenshot script used for the brief is not in the repo; it is a short
+Playwright file and easy to rewrite from this description.
+
+## Working style here
+- Small focused commits with plain-language messages, one coherent step each.
+- Branch per piece of work, PR to main. Do not merge without being asked with the word "merge".
+- Before claiming a visual change works, run it in the browser and look. Run bun test and
+  bun run typecheck before a PR.
+- The README's "What works" and "Not yet built" lists are kept honest. If you change what
+  works, change the README.
+
+## Ask Matt before
+- Anything that touches Live mode, keys, or money.
+- Changing the merchant interface away from the NMI portal look.
+- Adding a dependency. The project has five.
+</code></pre>
+
+<p class="muted" style="margin-top:28px">Screenshots in this document were taken on 16 October 2026 from commit <code>0596d92</code>, on the test gateway account, with a throwaway database. Names, amounts and businesses are the sample data that ships with the app.</p>
+
+</div>
+</main>
+</div>
+
+<dialog class="lightbox" id="lightbox" aria-label="Enlarged screenshot"><img alt="" id="lightbox-img"></dialog>
+<script>
+(function () {
+  var box = document.getElementById('lightbox');
+  var img = document.getElementById('lightbox-img');
+  if (box && typeof box.showModal === 'function') {
+    document.querySelectorAll('figure.shot img').forEach(function (el) {
+      el.addEventListener('click', function () {
+        img.src = el.currentSrc || el.src;
+        img.alt = el.alt;
+        box.showModal();
+      });
+    });
+    box.addEventListener('click', function () { box.close(); });
+  }
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.querySelector(btn.getAttribute('data-copy'));
+      var text = target ? target.innerText : '';
+      var done = function (ok) { var was = btn.textContent; btn.textContent = ok ? 'Copied' : 'Select and copy manually'; setTimeout(function () { btn.textContent = was; }, 1800); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { selectAll(); done(false); });
+      } else { selectAll(); done(false); }
+      function selectAll() {
+        if (!target) return;
+        var range = document.createRange(); range.selectNodeContents(target);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>
