@@ -188,10 +188,8 @@ td code { white-space: nowrap; }
 .states li b { display: block; font-weight: 600; margin-bottom: 4px; }
 .states li .copy { display: block; font-style: italic; color: var(--ink-2); margin-top: 6px; }
 .cast { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; max-width: 100%; }
-.cast > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; border-top: 4px solid var(--line-2); }
-.cast > div[data-lane="merchant"] { border-top-color: var(--accent); }
-.cast > div[data-lane="customer"] { border-top-color: var(--customer); }
-.cast > div[data-lane="subscriber"] { border-top-color: var(--subscriber); }
+.cast > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+.cast .tag { margin-bottom: 10px; }
 .cast h4 { margin: 0 0 6px; font-family: var(--display); font-size: 18px; }
 .cast p { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; list-style: none; max-width: 100%; }
@@ -275,10 +273,10 @@ dialog.lightbox img { max-height: 92vh; max-width: 96vw; width: auto; border-rad
 
 <h2 id="cast">Who is in it</h2>
 <div class="cast">
-  <div data-lane="merchant"><h4>The merchant</h4><p>Owns an NMI gateway account. Wants to get paid without building a website. Builds checkouts in the browser, shares links, watches payments land in their gateway. Lives in the purple interface.</p></div>
-  <div data-lane="merchant"><h4>The integrator</h4><p>A developer at the merchant. Wants the same checkout from code. Reads the Developers tab, copies the request, posts it from their own system. Same screens as the merchant, different tab.</p></div>
-  <div data-lane="customer"><h4>The customer</h4><p>Receives a link by email, text, or QR code. Has never heard of NMI. Sees the merchant's brand, pays, gets a receipt. Should never have to think about any of this.</p></div>
-  <div data-lane="subscriber"><h4>The subscriber</h4><p>A customer who paid for a subscription. Later needs to change their card, switch plans, or cancel. Follows a private link to a portal the merchant set up. No login.</p></div>
+  <div data-lane="merchant"><span class="tag" data-lane="merchant">Merchant</span><h4>The merchant</h4><p>Owns an NMI gateway account. Wants to get paid without building a website. Builds checkouts in the browser, shares links, watches payments land in their gateway. Lives in the purple interface.</p></div>
+  <div data-lane="merchant"><span class="tag" data-lane="merchant">Merchant</span><h4>The integrator</h4><p>A developer at the merchant. Wants the same checkout from code. Reads the Developers tab, copies the request, posts it from their own system. Same screens as the merchant, different tab.</p></div>
+  <div data-lane="customer"><span class="tag" data-lane="customer">Customer</span><h4>The customer</h4><p>Receives a link by email, text, or QR code. Has never heard of NMI. Sees the merchant's brand, pays, gets a receipt. Should never have to think about any of this.</p></div>
+  <div data-lane="subscriber"><span class="tag" data-lane="subscriber">Subscriber</span><h4>The subscriber</h4><p>A customer who paid for a subscription. Later needs to change their card, switch plans, or cancel. Follows a private link to a portal the merchant set up. No login.</p></div>
 </div>
 <p>Behind all of them is <strong>the gateway</strong>: NMI's payment platform, where the keys live, where sales and subscriptions are recorded, and where surcharge rules come from. The app asks it questions and sends it instructions. It is never shown to the customer.</p>
 
