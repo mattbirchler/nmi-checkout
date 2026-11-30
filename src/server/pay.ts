@@ -1,3 +1,4 @@
+import { lineItemParams, lineItems } from "./lineItems";
 import type { CheckoutConfig } from "../shared/config";
 import { AmountError, MAX_AMOUNT, computeTotals, toGatewayAmount, type Totals } from "../shared/amount";
 import { frequencyParams, gatewayDate, nextBillingDate, recurs } from "../shared/schedule";
@@ -72,11 +73,14 @@ export async function serverSurcharge(
   }
 }
 
-/** The customer's PO number and order ID, each only when the checkout asks for it: a switched-off field is not on the page. */
-function references(config: CheckoutConfig, body: Pick<PayBody, "poNumber" | "orderId">): { poNumber: string; orderId: string } {
+/**
+  The PO number and order ID of a payment. Each is the merchant's own when the checkout was made with one, and
+  otherwise the customer's, only when the checkout asks for it: a switched-off field is not on the page.
+*/
+function references(config: CheckoutConfig, body?: Pick<PayBody, "poNumber" | "orderId">): { poNumber: string; orderId: string } {
   return {
-    poNumber: config.fields.poNumber !== "off" ? body.poNumber : "",
-    orderId: config.fields.orderId !== "off" ? body.orderId : "",
+    poNumber: config.references.poNumber || (body && config.fields.poNumber !== "off" ? body.poNumber : ""),
+    orderId: config.references.orderId || (body && config.fields.orderId !== "off" ? body.orderId : ""),
   };
 }
 
@@ -96,7 +100,7 @@ export function receiptSnapshot(
   config: CheckoutConfig, surcharge: Pick<ServerSurcharge, "amount" | "percent"> = NO_SURCHARGE,
   body?: Pick<PayBody, "poNumber" | "orderId">,
 ): ReceiptSnapshot {
-  const refs = body ? references(config, body) : { poNumber: "", orderId: "" };
+  const refs = references(config, body);
   return {
     ...(refs.poNumber ? { poNumber: refs.poNumber } : {}), ...(refs.orderId ? { orderId: refs.orderId } : {}),
     headline: config.content.headline, thankYou: config.content.thankYou,
@@ -172,8 +176,13 @@ export function saleParams(
   for (const f of ["email", "phone", "company"] as const) if (config.fields[f] !== "off") p[f] = body[f];
   if (refs.orderId) p[PAYMENT_ID_FIELD] = paymentId;
   if (refs.poNumber) p.ponumber = refs.poNumber;
-  if (totals.tax) p.tax = toGatewayAmount(totals.tax);
+  // Tax is always said, even when it is nothing: a card that reads Level II data needs the figure. Any negative
+  // amount is how the gateway is told an order is exempt.
+  p.tax = config.charge.type === "items" && config.charge.taxExempt ? "-1.00" : toGatewayAmount(totals.tax);
   if (totals.shipping) p.shipping = toGatewayAmount(totals.shipping);
+  if (config.charge.type === "items" && config.charge.commodityCode) p.summary_commodity_code = config.charge.commodityCode;
+  // What was bought, line by line, for cards that read Level III data.
+  Object.assign(p, lineItemParams(lineItems(config.charge, totals)));
   if (surcharge) p.surcharge = toGatewayAmount(surcharge);
   // The gateway writes and sends the receipt itself, to the address on the sale.
   if (config.receipt.email && body.email) p.customer_receipt = "true";
@@ -188,6 +197,8 @@ export function saleParams(
       shipping_firstname: first, shipping_lastname: last,
       shipping_address1: a.address1, shipping_address2: a.address2, shipping_city: a.city,
       shipping_state: a.state, shipping_zip: a.zip, shipping_country: a.country || "US",
+      // Level III asks for the delivery ZIP under a name of its own.
+      shipping_postal: a.zip,
     });
   }
   config.fields.custom.forEach((f, i) => {
