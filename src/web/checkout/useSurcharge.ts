@@ -1,3 +1,4 @@
+import { stateCode } from "../../shared/states";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PublicCheckout } from "../../shared/public";
 import { requestSurchargeQuote } from "./api";
@@ -34,7 +35,7 @@ type Options = {
 export function useSurcharge({ checkout, preview, base, billing, useSaved, lookup, quoting, naming }: Options) {
   const surchargeable = checkout.surcharge !== null;
   const customAmount = checkout.charge.type === "custom";
-  const address1 = billing.address1.trim(), city = billing.city.trim(), state = billing.state, zip = billing.zip.trim();
+  const address1 = billing.address1.trim(), city = billing.city.trim(), state = stateCode(billing.state) ?? "", zip = billing.zip.trim();
 
   const [current, setCurrent] = useState(initialSurcharge);
   const dispatch = useCallback((event: SurchargeEvent) => setCurrent((s) => surchargeReducer(s, event)), []);
