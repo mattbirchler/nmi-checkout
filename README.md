@@ -94,6 +94,22 @@ To offer a returning customer their saved card, pass their Customer Vault ID as 
 
 **Do not put a Customer Vault ID on a checkout you share in Live mode.** Anyone who has the link can pay with that saved card, because the link is the only thing the page asks for. A vault ID belongs on a checkout made for one customer and sent only to them, and in this concept build it belongs in Test.
 
+If you already know who the customer is, send what you know as `customer.details` and the page starts with it filled in, so the customer types only their card:
+
+```json
+"customer": {
+  "details": {
+    "name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "billing": { "address1": "1 Main St", "city": "Lawrence", "state": "KS", "zip": "66044" }
+  }
+}
+```
+
+It takes `name` (the name on the card), `email`, `phone`, `company`, `billing` and `shipping`. Every part is optional, the customer can change any of it, and a state can be a code or a name. A detail is shown only if the checkout has that field turned on. **Anyone who has the link can read these details**, so send them only on a checkout made for that one customer.
+
+Every control on the checkout page carries its field path as `name` and `data-field` (`email`, `billing.state`, `custom.<id>` and so on, the same paths the API reports errors against), and the pay button is `[data-action="pay"]`. Browser tests and agents can find fields by those.
+
 To add a surcharge on credit cards, send `"surcharge": { "enabled": true }`. It is accepted only together with `"mode": "live"` and `"fields": { "billingAddress": "required" }`, and never on a subscription. Anything else comes back as a `422` that names the field. See [Surcharging](#surcharging).
 
 A line item can come from the gateway's Product Manager. Send its SKU and quantity alone and the server fills in the name, price and tax from the product:

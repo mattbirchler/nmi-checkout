@@ -1,6 +1,6 @@
 import type { Address, FormValues } from "./formState";
-import { Field, Select, shownError } from "./Field";
-import { US_STATES } from "./states";
+import { Field, shownError } from "./Field";
+import { stateCode } from "../../shared/states";
 
 type Props = {
   kind: "billing" | "shipping";
@@ -39,13 +39,12 @@ export function AddressFields({ kind, required, values, onChange, errors, touche
           />
         </Field>
         <Field label="State" name={`${kind}.state`} error={error("state")}>
-          <Select
-            autoComplete={`${kind} address-level1`} required={required}
+          {/* A text box, not a dropdown: "KS" or "Kansas" can be typed, pasted or autofilled, and is shown as "KS" once the field is left. */}
+          <input
+            className="control" type="text" autoComplete={`${kind} address-level1`} spellCheck={false} autoCapitalize="characters" autoCorrect="off" maxLength={40} required={required}
             value={address.state} onChange={(e) => set({ state: e.target.value })}
-          >
-            <option value="">Select</option>
-            {US_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
-          </Select>
+            onBlur={() => { const code = stateCode(address.state); if (code && code !== address.state) set({ state: code }); }}
+          />
         </Field>
         <Field label="ZIP code" name={`${kind}.zip`} error={error("zip")}>
           <input

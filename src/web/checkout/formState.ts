@@ -10,15 +10,21 @@ export type FormValues = {
   amountText: string; saveCard: boolean; useSavedCard: boolean;
 };
 
+const ADDRESS_PARTS = ["address1", "address2", "city", "state", "zip"] as const;
 const emptyAddress = (): Address => ({ address1: "", address2: "", city: "", state: "", zip: "", country: "US" });
 
 export function initialValues(c: PublicCheckout): FormValues {
   const preset = c.charge.type === "custom" ? c.charge.presets[0] : undefined;
+  // What the merchant already knew about the customer. The customer can change any of it.
+  const known = c.prefill;
+  const billing = { ...emptyAddress(), ...known.billing }, shipping = { ...emptyAddress(), ...known.shipping };
+  // A shipping address the merchant gave that is not the billing one has to be on screen, so its fields start open.
+  const shipsElsewhere = known.shipping !== undefined && ADDRESS_PARTS.some((part) => shipping[part] !== billing[part]);
   return {
-    name: "", email: "", phone: "", company: "", poNumber: "", orderId: "",
-    billing: emptyAddress(), shipping: emptyAddress(),
+    name: known.name ?? "", email: known.email ?? "", phone: known.phone ?? "", company: known.company ?? "", poNumber: "", orderId: "",
+    billing, shipping,
     // Preselected only when billing is always filled in. With optional billing the shipping fields start open.
-    shippingSameAsBilling: c.fields.billingAddress === "required",
+    shippingSameAsBilling: c.fields.billingAddress === "required" && !shipsElsewhere,
     custom: {}, consents: [],
     amountText: preset ? (preset / 100).toFixed(2) : "",
     saveCard: false, useSavedCard: c.savedCard !== null,
@@ -70,7 +76,7 @@ export function toPayBody(
 /** `wallet`: the payment is one approved in Apple Pay or Google Pay, which has no name on a card to give. */
 export function fieldErrors(v: FormValues, c: PublicCheckout, wallet = false): Record<string, string> {
   const body = payBodySchema.parse(toPayBody(v, c, { attemptId: "00000000-0000-4000-8000-000000000000", paymentToken: "x", wallet }));
-  const config = { fields: c.fields, content: c.content, customer: { vaultId: null, offerSave: c.offerSave } };
+  const config = { fields: c.fields, content: c.content };
   const out: Record<string, string> = {};
   for (const e of validateSubmission(config, body, c.savedCard !== null)) {
     if (e.field !== "payment") out[e.field] = e.message;
@@ -90,8 +96,6 @@ export function fieldErrors(v: FormValues, c: PublicCheckout, wallet = false): R
   }
   return out;
 }
-
-const ADDRESS_PARTS = ["address1", "address2", "city", "state", "zip"] as const;
 
 /** Whether shipping is taken from the billing fields, which hides the shipping fields. */
 const shippingFollowsBilling = (v: FormValues, c: PublicCheckout) =>

@@ -18,3 +18,17 @@ export const US_STATES: { code: string; name: string }[] = [
   { code: "VT", name: "Vermont" }, { code: "VA", name: "Virginia" }, { code: "WA", name: "Washington" },
   { code: "WV", name: "West Virginia" }, { code: "WI", name: "Wisconsin" }, { code: "WY", name: "Wyoming" },
 ];
+
+const key = (text: string) => text.toLowerCase().replace(/[^a-z]/g, "");
+const BY_KEY = new Map<string, string>([
+  ...US_STATES.flatMap((s) => [[key(s.code), s.code], [key(s.name), s.code]] as [string, string][]),
+  ["washingtondc", "DC"],
+]);
+
+/**
+  The two-letter code for a state as someone typed it: "KS", "ks", "Kansas" and "kansas " are all "KS". Case,
+  spaces and punctuation are ignored, so "D.C." and "new york" work too. Null for anything that is not a state.
+*/
+export function stateCode(typed: string): string | null {
+  return BY_KEY.get(key(typed)) ?? null;
+}

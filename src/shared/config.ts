@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateCode } from "./states";
 
 export const FONTS = ["Inter", "DM Sans", "Manrope", "IBM Plex Sans", "Source Serif 4"] as const;
 
@@ -22,6 +23,34 @@ export const optionalLink = z.preprocess(
   (v) => (typeof v === "string" && v.trim() === "" ? null : v),
   z.string().trim().max(500, "Use 500 characters or fewer").refine(isWebUrl, "Enter a link that starts with https://").nullable(),
 ).default(null);
+
+export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const PHONE = /^[+()\-.\s\d]{7,}$/;
+
+/** One of the customer's details, as the merchant already knows it. Left out or empty, the customer types it. */
+const detail = (max: number) => z.string().trim().max(max, `Use ${max} characters or fewer`).optional();
+const detailAddress = z.object({
+  address1: detail(100), address2: detail(100), city: detail(60),
+  // "KS" or "Kansas". Kept as the code.
+  state: detail(40).refine((v) => !v || stateCode(v) !== null, "Enter a US state, like KS or Kansas")
+    .transform((v) => (v ? stateCode(v) ?? v : v)),
+  zip: detail(20),
+}).optional();
+/**
+  What the merchant already knows about the customer this checkout is for. The page starts with these filled in,
+  and the customer can change any of them. A detail whose field the checkout does not show is not sent to the page.
+  Anyone who has the checkout's link can read them, so they belong only on a checkout made for one customer.
+*/
+const customerDetails = z.object({
+  /** The name on the card. */
+  name: detail(100),
+  email: detail(200).refine((v) => !v || EMAIL.test(v), "Enter a valid email address"),
+  phone: detail(40).refine((v) => !v || PHONE.test(v), "Enter a valid phone number"),
+  company: detail(100),
+  billing: detailAddress,
+  shipping: detailAddress,
+}).default({});
+export type CustomerDetails = z.infer<typeof customerDetails>;
 
 const fieldMode = z.enum(["off", "optional", "required"]);
 export type FieldMode = z.infer<typeof fieldMode>;
@@ -128,6 +157,7 @@ export const checkoutConfigSchema = z.object({
   customer: z.object({
     vaultId: z.string().trim().min(1).max(64).nullable().default(null),
     offerSave: z.boolean().default(false),
+    details: customerDetails,
   }).default({}),
   surcharge: z.object({ enabled: z.boolean().default(false) }).default({}),
   /**

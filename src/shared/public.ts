@@ -17,9 +17,31 @@ export type PublicCheckout = {
   surcharge: { displayPercent: string } | null;
   /** The wallet buttons the page may draw. Empty when the checkout offers none. */
   wallets: Wallet[];
+  /** What the merchant already knows about the customer, for the fields this checkout shows. The form starts with it. */
+  prefill: Prefill;
   /** Where "Cancel" on the page leads, or null when the merchant gave no such link. */
   cancelUrl: string | null;
 };
+
+type PrefillAddress = { address1?: string; address2?: string; city?: string; state?: string; zip?: string };
+export type Prefill = { name?: string; email?: string; phone?: string; company?: string; billing?: PrefillAddress; shipping?: PrefillAddress };
+
+/** The customer's details the page may start with: only those with a value, and only for fields the checkout shows. */
+function prefillOf(config: CheckoutConfig): Prefill {
+  const { details } = config.customer, { fields } = config;
+  const filled = <T extends object>(o: T | undefined): T | undefined => {
+    const kept = Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v));
+    return Object.keys(kept).length ? kept as T : undefined;
+  };
+  return filled({
+    name: details.name,
+    email: fields.email !== "off" ? details.email : undefined,
+    phone: fields.phone !== "off" ? details.phone : undefined,
+    company: fields.company !== "off" ? details.company : undefined,
+    billing: fields.billingAddress !== "off" ? filled(details.billing) : undefined,
+    shipping: fields.shippingAddress !== "off" ? filled(details.shipping) : undefined,
+  }) ?? {};
+}
 
 export function toPublicCheckout(
   id: string, config: CheckoutConfig, tokenizationKey: string | null, savedCard: SavedCard | null,
@@ -29,6 +51,7 @@ export function toPublicCheckout(
     id, mode: config.mode, tokenizationKey, savedCard,
     charge: config.charge, fields: config.fields, content: config.content, branding: config.branding,
     offerSave: config.customer.offerSave, surcharge, wallets: offeredWallets(config), cancelUrl: config.redirects.cancelUrl,
+    prefill: prefillOf(config),
   };
 }
 

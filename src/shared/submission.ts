@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { MAX_CUSTOM_FIELDS, offeredWallets, type CheckoutConfig, type FieldError, type FieldMode } from "./config";
+import { stateCode } from "./states";
+import { EMAIL, MAX_CUSTOM_FIELDS, PHONE, offeredWallets, type CheckoutConfig, type FieldError, type FieldMode } from "./config";
 
 const text = (max: number) => z.string().trim().max(max).default("");
 const address = z.object({
   address1: text(100), address2: text(100), city: text(60),
-  state: text(40), zip: text(20), country: text(2),
+  // A state arrives as its code however it was typed. Text that is no state is kept, for the error to name.
+  state: text(40).transform((typed) => stateCode(typed) ?? typed), zip: text(20), country: text(2),
 }).default({});
 
 export const payBodySchema = z.object({
@@ -35,11 +37,8 @@ export const payBodySchema = z.object({
 });
 export type PayBody = z.infer<typeof payBodySchema>;
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^[+()\-.\s\d]{7,}$/;
-
 export function validateSubmission(
-  config: Pick<CheckoutConfig, "fields" | "content" | "customer"> & Partial<Pick<CheckoutConfig, "charge" | "surcharge" | "wallets">>,
+  config: Pick<CheckoutConfig, "fields" | "content"> & Partial<Pick<CheckoutConfig, "charge" | "surcharge" | "wallets">>,
   body: PayBody,
   hasSavedCard: boolean,
 ): FieldError[] {
@@ -66,7 +65,8 @@ export function validateSubmission(
     if (mode === "optional" && !started) continue;
     if (!a.address1) add(`${kind}.address1`, "Enter a street address");
     if (!a.city) add(`${kind}.city`, "Enter a city");
-    if (!a.state) add(`${kind}.state`, "Choose a state");
+    if (!a.state) add(`${kind}.state`, "Enter a state");
+    else if (!stateCode(a.state)) add(`${kind}.state`, "Enter a US state, like KS or Kansas");
     if (!a.zip) add(`${kind}.zip`, "Enter a ZIP code");
   }
 
