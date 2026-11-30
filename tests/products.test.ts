@@ -185,7 +185,7 @@ test("a price change in Product Manager reaches the page and the charge, and a p
   const paid = await pay(data.id, { expectedTotal: 6500 });
   expect(paid.data.status).toBe("paid");
   expect(s.calls[0]).toMatchObject({ amount: "65.00", shipping: "5.00" });
-  expect("tax" in s.calls[0]!).toBe(false);
+  expect(s.calls[0]!.tax).toBe("0.00");
 });
 
 test("a linked product's tax is charged and sent as tax", async () => {

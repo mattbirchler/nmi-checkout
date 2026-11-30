@@ -110,6 +110,34 @@ It takes `name` (the name on the card), `email`, `phone`, `company`, `billing` a
 
 Every control on the checkout page carries its field path as `name` and `data-field` (`email`, `billing.state`, `custom.<id>` and so on, the same paths the API reports errors against), and the pay button is `[data-action="pay"]`. Browser tests and agents can find fields by those.
 
+### Level II and Level III data
+
+Every sale goes to the gateway with what a card needs for Level II and Level III rates: the tax (always, `0.00` when there is none), shipping, the delivery ZIP, the order ID and PO number, and one line item for each thing sold with its code, description, quantity, unit cost, total and tax. A charge that is not a list of items goes as a single line. Nothing extra is needed for this, and none of it is shown to the customer.
+
+To make that data your own, add any of these:
+
+```json
+"charge": {
+  "type": "items",
+  "items": [
+    { "name": "Stoneware mug", "unitAmount": 2800, "quantity": 2,
+      "productCode": "MUG-12", "commodityCode": "48236900", "unitOfMeasure": "EACH", "taxAmount": 462 }
+  ],
+  "tax": 462,
+  "commodityCode": "5499"
+},
+"references": { "orderId": "10432", "poNumber": "PO-77" }
+```
+
+- `productCode` is your own code for the item. Left out, it is the SKU of a Product Manager item, or the line's place in the order (`001`, `002`).
+- `commodityCode` on an item, and the 4 character one on the charge for the order as a whole, come from your processor's list.
+- `unitOfMeasure` defaults to `EACH`.
+- `taxAmount` is the part of the order's `tax` on that line. It does not change what is charged, and the lines cannot add up to more than `tax`. When no line has one, the order's tax is shared among the lines by price.
+- `"taxExempt": true` on the charge tells the gateway the order is exempt from sales tax. It cannot be combined with a tax amount.
+- `references.orderId` and `references.poNumber` set the sale's order ID and PO number, and come back on the receipt. Use them, or ask the customer with `fields.orderId` and `fields.poNumber`, not both.
+
+Whether a sale then earns a Level II or III rate also depends on the card and on your processor, which a test account cannot show.
+
 To add a surcharge on credit cards, send `"surcharge": { "enabled": true }`. It is accepted only together with `"mode": "live"` and `"fields": { "billingAddress": "required" }`, and never on a subscription. Anything else comes back as a `422` that names the field. See [Surcharging](#surcharging).
 
 A line item can come from the gateway's Product Manager. Send its SKU and quantity alone and the server fills in the name, price and tax from the product:

@@ -71,9 +71,22 @@ const charge = z.discriminatedUnion("type", [
       sku: z.string().trim().min(1, "Enter a SKU").max(64).optional(),
       /** The product's own tax for one unit, in cents. Only a linked item has one. */
       unitTax: cents.optional(),
+      /**
+        What the gateway is told about the line, for cards that read line items (Level III). None of it is shown to
+        the customer or changes what is charged. `productCode` is the merchant's own code for the item, and is the
+        SKU of a linked item when left out. `taxAmount` is the part of the order's `tax` that is on this line.
+      */
+      productCode: text(64).optional(),
+      commodityCode: text(12).optional(),
+      unitOfMeasure: text(12).optional(),
+      taxAmount: cents.optional(),
     })).min(1, "Add at least one item").max(50, "A checkout can have up to 50 items"),
     tax: cents.default(0),
     shipping: cents.default(0),
+    /** The order is exempt from sales tax, which the gateway is told in place of a tax amount. */
+    taxExempt: z.boolean().optional(),
+    /** The 4 character code for the goods as a whole, from the merchant's processor. For Level III. */
+    commodityCode: z.string().trim().length(4, "Enter the 4 character code from your processor").optional(),
   }),
   z.object({
     type: z.literal("custom"),
@@ -159,6 +172,12 @@ export const checkoutConfigSchema = z.object({
     offerSave: z.boolean().default(false),
     details: customerDetails,
   }).default({}),
+  /**
+    The merchant's own order ID and the customer's PO number, when the merchant already knows them. They go to
+    the gateway with the sale and come back on the receipt. Each is either set here or asked for on the page
+    (`fields.orderId`, `fields.poNumber`), never both.
+  */
+  references: z.object({ orderId: text(50).default(""), poNumber: text(50).default("") }).default({}),
   surcharge: z.object({ enabled: z.boolean().default(false) }).default({}),
   /**
     Where the customer goes when they leave the page. With a success link they are sent there after paying, in
@@ -200,7 +219,18 @@ export const checkoutConfigSchema = z.object({
       + c.charge.tax + c.charge.shipping;
     if (total < 1) issue(["charge", "items"], "The total must be more than zero");
     if (total > 99_999_999) issue(["charge", "items"], "The total is too large");
+
+    // The tax named for each line is part of the order's tax, so together they cannot come to more than it.
+    const onLines = c.charge.items.reduce((sum, item) => sum + (item.taxAmount ?? 0), 0);
+    if (onLines > c.charge.tax) issue(["charge", "tax"], "The tax on the items adds up to more than the order's tax");
+    if (c.charge.taxExempt && (c.charge.tax > 0 || c.charge.items.some((item) => item.unitTax)))
+      issue(["charge", "taxExempt"], "A tax exempt order cannot have tax");
   }
+
+  if (c.references.orderId && c.fields.orderId !== "off")
+    issue(["references", "orderId"], "Turn off the order ID field to set the order ID yourself");
+  if (c.references.poNumber && c.fields.poNumber !== "off")
+    issue(["references", "poNumber"], "Turn off the PO number field to set the PO number yourself");
 
   if (c.charge.type === "custom") {
     const min = c.charge.minimum;
