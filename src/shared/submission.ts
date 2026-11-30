@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { stateCode } from "./states";
-import { MAX_CUSTOM_FIELDS, offeredWallets, type CheckoutConfig, type FieldError, type FieldMode } from "./config";
+import { EMAIL, MAX_CUSTOM_FIELDS, PHONE, offeredWallets, type CheckoutConfig, type FieldError, type FieldMode } from "./config";
 
 const text = (max: number) => z.string().trim().max(max).default("");
 const address = z.object({
@@ -37,11 +37,8 @@ export const payBodySchema = z.object({
 });
 export type PayBody = z.infer<typeof payBodySchema>;
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^[+()\-.\s\d]{7,}$/;
-
 export function validateSubmission(
-  config: Pick<CheckoutConfig, "fields" | "content" | "customer"> & Partial<Pick<CheckoutConfig, "charge" | "surcharge" | "wallets">>,
+  config: Pick<CheckoutConfig, "fields" | "content"> & Partial<Pick<CheckoutConfig, "charge" | "surcharge" | "wallets">>,
   body: PayBody,
   hasSavedCard: boolean,
 ): FieldError[] {
