@@ -26,7 +26,7 @@ export function PayButton({ state, label, disabled, checking }: Props) {
   return (
     <>
       <button
-        type="submit" className="pay-button" data-state={state} data-checking={waiting || undefined}
+        type="submit" className="pay-button" data-action="pay" data-state={state} data-checking={waiting || undefined}
         disabled={disabled || state !== "ready"} aria-busy={state === "processing" || waiting || undefined}
       >
         {waiting && (
